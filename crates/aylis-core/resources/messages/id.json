@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "tidak ada yang terekam: tidak ada bingkai kunci yang diterima",
   "o pacote de AAC está cortado": "paket AAC terpotong",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "AAC tiba pada {0} Hz, sedangkan rekaman dibuka dengan {1} Hz",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Akses diblokir sementara karena terlalu banyak permintaan yang ditolak"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Akses diblokir sementara karena terlalu banyak permintaan yang ditolak",
+  "outro app está usando o som agora": "aplikasi lain sedang menggunakan suara"
 }

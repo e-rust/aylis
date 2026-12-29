@@ -9,6 +9,9 @@ use aylis_core::{
     Ui, properties,
 };
 
+use aylis_core::platform::AudioContent;
+
+use crate::AudioFocusChange;
 use crate::audio::{AudioOpener, AudioPlayer, AudioSource, SymphoniaSource, open_audio_location};
 use crate::output::{Tap, WeakTap, parse_outputs};
 use crate::video::{DecodeThread, Frame, FrameSink, Frames, MediaSource, VideoDecode};
@@ -125,13 +128,22 @@ pub struct MediaPlayer {
     /// A velocidade, de 0,25 a 3 (1: a normal; 2: o dobro), com o tom preservado. A `position`
     /// fica no tempo do arquivo.
     pub rate: f32,
+    /// Pede a vez do som ao tocar: a música de outro app para (ou abaixa), e o player pausa quando
+    /// outro app toma a vez ou quando o fone sai, avisado pelo `on_audio_focus_change`. No Android;
+    /// nas outras plataformas não muda nada. Sem volume, não pede. Desligado: toca junto com os
+    /// outros, e o app cuida do som.
+    pub audio_focus: bool,
+    /// O que toca: `music`, `movie`, `speech` (um podcast) ou `message` (uma mensagem de voz; a
+    /// música de outro app volta quando ela termina). O sistema decide por ele se abaixa ou para.
+    pub audio_content: AudioContent,
     player: Option<AudioPlayer>,
     loaded: String,
     /// O arquivo que está abrindo em segundo plano (a saída de áudio pode levar segundos).
     opening: Option<String>,
     /// O `play` chegou antes de abrir: toca quando ficar pronto.
-    play_when_ready: bool,
+    pub(crate) play_when_ready: bool,
     listeners: Listeners,
+    pub(crate) focus_hold: crate::focus::FocusHold,
 }
 
 impl Default for MediaPlayer {
@@ -143,11 +155,14 @@ impl Default for MediaPlayer {
             autoplay: false,
             output: String::new(),
             rate: 1.0,
+            audio_focus: true,
+            audio_content: AudioContent::Music,
             player: None,
             loaded: String::new(),
             opening: None,
             play_when_ready: false,
             listeners: Listeners::default(),
+            focus_hold: Default::default(),
         }
     }
 }
@@ -155,6 +170,12 @@ impl Default for MediaPlayer {
 impl MediaPlayer {
     pub fn new(file: impl Into<String>) -> Self {
         Self { file: file.into(), ..Default::default() }
+    }
+
+    /// Já aberto, sem saída de som ([`AudioPlayer::silent`]).
+    #[cfg(test)]
+    pub(crate) fn silent(name: &str) -> Self {
+        Self { file: name.into(), loaded: name.into(), player: Some(AudioPlayer::silent()), ..Default::default() }
     }
 
     fn sync(&mut self, name: &str) {
@@ -196,6 +217,7 @@ impl MediaPlayer {
             let on_end: Box<dyn Fn() + Send> = Box::new(move || ended.post(move |ui| {
                 ui.fire(id, "on_end", &EventArgs::None);
                 crate::playlist::Playlist::player_ended(ui, id);
+                crate::focus::settle(ui, id);
                 crate::session::MediaSession::player_changed(ui, id);
             }));
             let opened = AudioPlayer::open_on(source, Some(on_end), parse_outputs(&output));
@@ -231,6 +253,7 @@ impl MediaPlayer {
             Err(e) => {
                 report(ui, id, &e);
                 crate::playlist::Playlist::player_failed(ui, id, &e);
+                crate::focus::settle(ui, id);
             }
         }
     }
@@ -333,6 +356,7 @@ impl MediaPlayer {
                 return Err(e);
             }
         }
+        crate::focus::before_play(ui, id)?;
         if let Some(p) = Self::with(ui, id) {
             p.play();
         }
@@ -354,6 +378,7 @@ impl MediaPlayer {
         if let Some(p) = Self::with(ui, id) {
             p.pause();
         }
+        crate::focus::left(ui, id);
         crate::session::MediaSession::player_changed(ui, id);
     }
 
@@ -366,6 +391,7 @@ impl MediaPlayer {
         if let Some(p) = Self::with(ui, id) {
             p.stop();
         }
+        crate::focus::left(ui, id);
         crate::session::MediaSession::player_changed(ui, id);
     }
 
@@ -409,13 +435,16 @@ impl Component for MediaPlayer {
         looping: bool => "Behavior",
         autoplay: bool => "Behavior",
         output: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
-        rate: f32 => "Behavior";
-        events: on_ready: (), on_end: (), on_error: String;
+        rate: f32 => "Behavior",
+        audio_focus: bool => "Behavior",
+        audio_content: AudioContent => "Behavior";
+        events: on_ready: (), on_end: (), on_error: String, on_audio_focus_change: AudioFocusChange;
         on_set: sync
     }
 
     /// O `autoplay` ligado (o form carregado, de onde for): toca, fora do designer.
     fn property_changed(&mut self, ctx: &mut aylis_core::EventCtx<'_>, name: &str) {
+        crate::focus::property_changed(ctx.ui, ctx.id, name);
         if name == "autoplay" && self.autoplay && !ctx.ui.design_mode() {
             let id = ctx.id;
             ctx.ui.poster().post(move |ui| {
@@ -512,6 +541,11 @@ pub struct VideoPlayer {
     /// As saídas do som (como no [`MediaPlayer`]). No navegador, o `<video>` toca na saída
     /// padrão.
     pub output: String,
+    /// Pede a vez do som ao tocar, como no [`MediaPlayer`]. Mudo ou sem som, não pede: as câmeras
+    /// ao vivo sem áudio não param a música de outro app.
+    pub audio_focus: bool,
+    /// O que toca, para o sistema dividir o som com os outros apps (como no [`MediaPlayer`]).
+    pub audio_content: AudioContent,
     /// Pinta o quadro no próprio lugar (o padrão). Desligado, o player só decodifica e segue
     /// o relógio: o app pinta o [`current_frame`](VideoPlayer::current_frame) onde quiser, na
     /// ordem da cena (a letra por cima do vídeo), avisado por `on_frame`. O relatório do
@@ -575,7 +609,8 @@ pub struct VideoPlayer {
     /// O arquivo que está abrindo em segundo plano.
     opening: Option<String>,
     /// O `play` chegou antes de abrir: toca quando ficar pronto.
-    play_when_ready: bool,
+    pub(crate) play_when_ready: bool,
+    pub(crate) focus_hold: crate::focus::FocusHold,
     /// O `seek` chegou antes de abrir: vale quando ficar pronto.
     seek_when_ready: Option<f64>,
     /// Com o foco, o teclado comanda o vídeo: Espaço toca e pausa, ← e → andam 5 s (com
@@ -611,6 +646,8 @@ impl Default for VideoPlayer {
             rate: 1.0,
             mirror: false,
             output: String::new(),
+            audio_focus: true,
+            audio_content: AudioContent::Movie,
             show_video: true,
             frames_ahead: 0,
             decoder: VideoDecode::Auto,
@@ -642,6 +679,7 @@ impl Default for VideoPlayer {
             poster: None,
             opening: None,
             play_when_ready: false,
+            focus_hold: Default::default(),
             seek_when_ready: None,
             keyboard_controls: false,
             open_error: None,
@@ -958,12 +996,14 @@ impl VideoPlayer {
         ui.damage(id);
         report(ui, id, error);
         crate::playlist::Playlist::player_failed(ui, id, error);
+        crate::focus::settle(ui, id);
     }
 
     /// O vídeo chegou ao fim (sem `looping`): o `on_end`, a `Playlist` e os controles do sistema.
     fn ended(ui: &mut Ui, id: ComponentId) {
         ui.fire(id, "on_end", &EventArgs::None);
         crate::playlist::Playlist::player_ended(ui, id);
+        crate::focus::settle(ui, id);
         crate::session::MediaSession::player_changed(ui, id);
     }
 
@@ -988,6 +1028,7 @@ impl VideoPlayer {
                 return Err(e);
             }
         }
+        crate::focus::before_play(ui, id)?;
         let now = ui.time();
         #[cfg(target_arch = "wasm32")]
         if let Some(w) = ui.get::<VideoPlayer>(id).and_then(|v| v.web.as_ref()) {
@@ -1078,6 +1119,7 @@ impl VideoPlayer {
                 a.pause();
             }
         }
+        crate::focus::left(ui, id);
         crate::session::MediaSession::player_changed(ui, id);
     }
 
@@ -1211,6 +1253,11 @@ impl VideoPlayer {
         ui.get::<VideoPlayer>(id).is_some_and(|v| v.clock.borrow().playing)
     }
 
+    /// O arquivo aberto tem som.
+    pub(crate) fn has_sound(&self) -> bool {
+        self.audio.is_some()
+    }
+
     /// Já tem de onde tirar os quadros (decodificador ou, no navegador, o `<video>`).
     fn has_source(&self) -> bool {
         #[cfg(target_arch = "wasm32")]
@@ -1328,6 +1375,8 @@ impl Component for VideoPlayer {
         rate: f32 => "Behavior",
         mirror: bool => "Appearance",
         output: String as RecordList(&crate::OUTPUT_SPEC_RECORD) => "Behavior",
+        audio_focus: bool => "Behavior",
+        audio_content: AudioContent => "Behavior",
         show_video: bool => "Appearance",
         frames_ahead: u32 => "Behavior",
         decoder: VideoDecode => "Behavior",
@@ -1347,7 +1396,7 @@ impl Component for VideoPlayer {
         color_gain_green: f32 => "Color",
         color_gain_blue: f32 => "Color",
         keyboard_controls: bool => "Behavior";
-        events: on_ready: (), on_end: (), on_error: String, on_frame: f64;
+        events: on_ready: (), on_end: (), on_error: String, on_frame: f64, on_audio_focus_change: AudioFocusChange;
         on_set: sync
     }
 
@@ -1381,6 +1430,7 @@ impl Component for VideoPlayer {
     /// Nova velocidade: o relógio continua de onde está; o som acompanha com o tom
     /// preservado (de 0,25x a 3x), e fora disso para e volta no lugar certo.
     fn property_changed(&mut self, ctx: &mut aylis_core::EventCtx<'_>, name: &str) {
+        crate::focus::property_changed(ctx.ui, ctx.id, name);
         if name == "autoplay" && self.autoplay && !ctx.ui.design_mode() {
             let id = ctx.id;
             ctx.ui.poster().post(move |ui| {

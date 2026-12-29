@@ -25,8 +25,7 @@ use crate::ImageView;
 /// | Plataforma | Guarda no sistema | Fica no app (até outro copiar) |
 /// |---|---|---|
 /// | Windows | tudo (outra instância cola o formato do app) | nada |
-/// | Linux, macOS | texto, HTML, imagem | o formato do app |
-/// | Android | texto, HTML | imagem, o formato do app |
+/// | Linux, macOS, Android | texto, HTML, imagem | o formato do app |
 /// | Navegador | texto, HTML | imagem, o formato do app |
 #[derive(Default)]
 pub struct Clipboard {

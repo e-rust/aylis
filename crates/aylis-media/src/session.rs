@@ -68,7 +68,31 @@ impl Target {
         }
     }
 
-    fn pause(self, ui: &mut Ui) {
+    /// O `play` chegou antes de o arquivo abrir: vai tocar.
+    pub(crate) fn will_play(self, ui: &Ui) -> bool {
+        match self {
+            Target::Audio(p) => ui.get::<MediaPlayer>(p).is_some_and(|m| m.play_when_ready),
+            Target::Video(p) => ui.get::<VideoPlayer>(p).is_some_and(|v| v.play_when_ready),
+        }
+    }
+
+    /// O tipo do som para pedir a vez ao sistema (`None`: sem som, ou com o `audio_focus`
+    /// desligado).
+    pub(crate) fn focus_content(self, ui: &Ui) -> Option<aylis_core::platform::AudioContent> {
+        match self {
+            Target::Audio(p) => ui.get::<MediaPlayer>(p).filter(|m| m.audio_focus && m.volume > 0.0).map(|m| m.audio_content),
+            Target::Video(p) => ui.get::<VideoPlayer>(p).filter(|v| v.audio_focus && !v.muted && v.volume > 0.0 && v.has_sound()).map(|v| v.audio_content),
+        }
+    }
+
+    pub(crate) fn focus_hold(self, ui: &mut Ui) -> Option<&mut crate::focus::FocusHold> {
+        match self {
+            Target::Audio(p) => ui.get_mut::<MediaPlayer>(p).map(|m| &mut m.focus_hold),
+            Target::Video(p) => ui.get_mut::<VideoPlayer>(p).map(|v| &mut v.focus_hold),
+        }
+    }
+
+    pub(crate) fn pause(self, ui: &mut Ui) {
         match self {
             Target::Audio(p) => MediaPlayer::pause(ui, p),
             Target::Video(p) => VideoPlayer::pause(ui, p),

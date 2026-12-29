@@ -241,6 +241,17 @@ impl Ui {
         }
     }
 
+    /// O próximo Voltar tem o que fazer dentro do app: um form aberto por cima do principal, uma
+    /// tela para fechar na pilha ou um `on_back` ligado. Sem nada disso, ele sai do app, e a
+    /// plataforma deixa o gesto com o sistema (o Android 13 em diante mostra a prévia da saída).
+    pub fn back_stays_inside(&self) -> bool {
+        let Some(form) = self.open_forms().last().copied() else { return false };
+        if self.is_modal(form) || Some(form) != self.main_form() || self.listens(form, "on_back") {
+            return true;
+        }
+        self.top_hosted_form(form).is_some_and(|(screen, first)| !first || self.listens(screen, "on_back"))
+    }
+
     /// O `on_back` de `form`; sem o `handled`, o `default`.
     fn ask_back(&mut self, form: ComponentId, default: impl FnOnce(&mut Ui) + 'static) {
         let handled = |answer: &Answer| answer.is_refused() || answer.flag("handled", false);

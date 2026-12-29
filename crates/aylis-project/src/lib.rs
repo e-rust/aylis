@@ -852,6 +852,18 @@ pub struct AndroidOptions {
     /// arm64 e x86_64 (o emulador).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub abis: Vec<String>,
+    /// A cor da janela antes do primeiro quadro e da tela de abertura do Android 12 em diante
+    /// (`#RRGGBB`), com o aparelho no tema claro. Só uma das duas cores: vale para os dois temas.
+    /// Vazias: o fundo do sistema.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub window_color: String,
+    /// A mesma, com o aparelho no tema escuro.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub window_color_dark: String,
+    /// O ícone de uma cor (SVG ou PNG de fundo transparente), que o Android 13 em diante pinta
+    /// com as cores do aparelho quando a pessoa liga os ícones temáticos.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub monochrome_icon: String,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -861,6 +873,20 @@ fn is_zero(n: &u32) -> bool {
 impl AndroidOptions {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// As cores da janela inicial, a do tema claro e a do escuro (`None`: nenhuma escolhida).
+    /// Uma cor escrita errada é erro.
+    pub fn window_colors(&self) -> Result<Option<[aylis_core::Color; 2]>, String> {
+        let (light, dark) = (self.window_color.trim(), self.window_color_dark.trim());
+        if light.is_empty() && dark.is_empty() {
+            return Ok(None);
+        }
+        let color = |own: &str, other: &str| {
+            let text = if own.is_empty() { other } else { own };
+            aylis_core::Color::from_hex(text).filter(|_| text.len() == 7).ok_or_else(|| format!("a cor da janela inicial é #RRGGBB, e não '{text}'"))
+        };
+        Ok(Some([color(light, dark)?, color(dark, light)?]))
     }
 }
 

@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "कुछ भी रिकॉर्ड नहीं हुआ: कोई मुख्य फ़्रेम नहीं आया",
   "o pacote de AAC está cortado": "AAC पैकेट अधूरा है",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "AAC {0} Hz पर आया, पर रिकॉर्डिंग {1} Hz पर खुली थी",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "बहुत अधिक अस्वीकृत अनुरोधों के कारण पहुँच कुछ समय के लिए रोकी गई है"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "बहुत अधिक अस्वीकृत अनुरोधों के कारण पहुँच कुछ समय के लिए रोकी गई है",
+  "outro app está usando o som agora": "अभी कोई दूसरा ऐप ध्वनि का उपयोग कर रहा है"
 }

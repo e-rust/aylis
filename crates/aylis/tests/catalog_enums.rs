@@ -24,6 +24,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ApiTableActions> = None;
     let _: Option<aylis::prelude::AppBarSize> = None;
     let _: Option<aylis::prelude::ApplyMode> = None;
+    let _: Option<aylis::prelude::AudioContent> = None;
     let _: Option<aylis::prelude::AvatarInitials> = None;
     let _: Option<aylis::prelude::BadgeAnchor> = None;
     let _: Option<aylis::prelude::BadgePosition> = None;

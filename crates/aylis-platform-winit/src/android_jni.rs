@@ -20,6 +20,10 @@ pub(crate) enum Edit {
     Text { before: usize, after: usize, text: String },
     /// Código de tecla do Android (`KeyEvent.KEYCODE_*`) e os modificadores (`getMetaState()`).
     Key(i32, i32),
+    /// Uma imagem do teclado (a figurinha, o GIF), já gravada no cache do app: o caminho.
+    Image(String),
+    /// O gesto ou o botão Voltar do Android 13 em diante.
+    Back,
 }
 
 struct State {
@@ -67,6 +71,8 @@ fn register(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<()> {
         &[
             NativeMethod { name: "nativeEdit".into(), sig: "(IILjava/lang/String;)V".into(), fn_ptr: native_edit as *mut _ },
             NativeMethod { name: "nativeKey".into(), sig: "(II)V".into(), fn_ptr: native_key as *mut _ },
+            NativeMethod { name: "nativeKeyboardImage".into(), sig: "(Ljava/lang/String;)V".into(), fn_ptr: native_keyboard_image as *mut _ },
+            NativeMethod { name: "nativeBack".into(), sig: "()V".into(), fn_ptr: native_back as *mut _ },
             NativeMethod { name: "nativeWebEvent".into(), sig: "(JILjava/lang/String;)V".into(), fn_ptr: native_web_event as *mut _ },
             NativeMethod {
                 name: "nativeNotification".into(),
@@ -107,6 +113,16 @@ extern "system" fn native_edit(mut env: JNIEnv, _class: JClass, before: jint, af
 
 extern "system" fn native_key(_env: JNIEnv, _class: JClass, code: jint, meta: jint) {
     push(Edit::Key(code, meta));
+}
+
+extern "system" fn native_keyboard_image(mut env: JNIEnv, _class: JClass, path: JString) {
+    if let Ok(path) = env.get_string(&path) {
+        push(Edit::Image(path.into()));
+    }
+}
+
+extern "system" fn native_back(_env: JNIEnv, _class: JClass) {
+    push(Edit::Back);
 }
 
 extern "system" fn native_web_event(mut env: JNIEnv, _class: JClass, id: jni::sys::jlong, kind: jint, text: JString) {
@@ -304,13 +320,17 @@ pub(crate) fn with_env<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::
 }
 
 /// Mostra ou esconde o teclado completo. `false` se a Activity não é a `AylisActivity`
-/// (a plataforma usa então o teclado simples do winit).
-pub(crate) fn show_keyboard(show: bool, kind: i32) -> bool {
+/// (a plataforma usa então o teclado simples do winit). `images`: os tipos de imagem que o campo
+/// aceita do teclado.
+pub(crate) fn show_keyboard(show: bool, kind: i32, images: &[String]) -> bool {
     if !STATE.get().is_some_and(|s| s.aylis_activity) {
         return false;
     }
-    with_env(|env, activity| env.call_method(activity, "showKeyboard", "(ZI)V", &[JValue::Bool(show.into()), JValue::Int(kind)]).map(|_| ()))
-        .is_some()
+    with_env(|env, activity| {
+        let images = string_array(env, images.iter().map(String::as_str))?;
+        env.call_method(activity, "showKeyboard", "(ZI[Ljava/lang/String;)V", &[JValue::Bool(show.into()), JValue::Int(kind), (&images).into()]).map(|_| ())
+    })
+    .is_some()
 }
 
 /// As faixas das barras do sistema são do núcleo com a `AylisActivity`: a `NativeActivity` toma
@@ -379,6 +399,24 @@ pub(crate) fn move_task_to_back() -> bool {
     with_env(|env, activity| env.call_method(activity, "moveTaskToBack", "(Z)Z", &[JValue::Bool(1)])?.z()).unwrap_or(false)
 }
 
+/// O primeiro quadro saiu: a tela de abertura do sistema pode sair.
+pub(crate) fn first_frame() {
+    static TOLD: std::sync::Once = std::sync::Once::new();
+    TOLD.call_once(|| {
+        with_env(|env, a| env.call_method(a, "firstFrame", "()V", &[]).map(|_| ()));
+    });
+}
+
+/// O app pega o próximo Voltar (`true`) ou o deixa com o sistema. Só fala com o Java quando muda.
+pub(crate) fn catch_back(inside: bool) {
+    static NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if NOW.load(std::sync::atomic::Ordering::Relaxed) != inside
+        && with_env(|env, a| env.call_method(a, "catchBack", "(Z)V", &[JValue::Bool(inside.into())]).map(|_| ())).is_some()
+    {
+        NOW.store(inside, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Pede ao Android a mesma Activity (a mesma intenção) numa tarefa nova; o processo atual
 /// sai em seguida e o sistema cria outro para ela.
 pub(crate) fn restart_activity(app: &AndroidApp) -> jni::errors::Result<()> {
@@ -401,6 +439,43 @@ fn clipboard_manager<'a>(env: &mut JNIEnv<'a>, activity: &JObject) -> jni::error
     env.call_method(activity, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", &[(&name).into()])?.l()
 }
 
+/// Publica a imagem (com o texto e o HTML do mesmo conteúdo) para os outros apps. `false`: não
+/// deu, e só o texto vai.
+fn set_clip_image(image: &aylis_core::Image, content: &aylis_core::clipboard::ClipboardContent) -> bool {
+    use aylis_core::image::ImageSource;
+    // Um arquivo de imagem vai como está; os pixels, em PNG (quem codifica é o Android).
+    let (bytes, width, height, extension): (std::borrow::Cow<'_, [u8]>, u32, u32, &str) = match image.source() {
+        ImageSource::Encoded(b) => {
+            let extension = match b.as_slice() {
+                [0x89, b'P', b'N', b'G', ..] => "png",
+                [0xFF, 0xD8, ..] => "jpg",
+                [b'G', b'I', b'F', ..] => "gif",
+                [b'R', b'I', b'F', b'F', ..] => "webp",
+                _ => return false,
+            };
+            (b.as_slice().into(), 0, 0, extension)
+        }
+        _ => match aylis_core::clipboard::rgba(image) {
+            Some((w, h, pixels)) => (pixels, w, h, "png"),
+            None => return false,
+        },
+    };
+    with_env(|env, a| {
+        let data = env.byte_array_from_slice(&bytes)?;
+        let extension = env.new_string(extension)?;
+        let text = |t: &Option<String>| -> jni::errors::Result<JObject> { t.as_ref().map_or(Ok(JObject::null()), |t| env.new_string(t).map(JObject::from)) };
+        let (plain, html) = (text(&content.text)?, text(&content.html)?);
+        env.call_method(
+            a,
+            "clipImage",
+            "([BIILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z",
+            &[(&data).into(), JValue::Int(width as i32), JValue::Int(height as i32), (&extension).into(), (&plain).into(), (&html).into()],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
 impl aylis_core::platform::ClipboardService for Clipboard {
     fn get_text(&mut self) -> Option<String> {
         with_env(|env, activity| {
@@ -410,6 +485,16 @@ impl aylis_core::platform::ClipboardService for Clipboard {
                 return Ok(None);
             }
             let item = env.call_method(&clip, "getItemAt", "(I)Landroid/content/ClipData$Item;", &[JValue::Int(0)])?.l()?;
+            // Uma imagem ou um arquivo copiado: o endereço `content://` não é texto de ninguém.
+            if env.call_method(&item, "getText", "()Ljava/lang/CharSequence;", &[])?.l()?.is_null() {
+                let uri = env.call_method(&item, "getUri", "()Landroid/net/Uri;", &[])?.l()?;
+                if !uri.is_null() {
+                    let scheme = env.call_method(&uri, "getScheme", "()Ljava/lang/String;", &[])?.l()?;
+                    if !scheme.is_null() && String::from(env.get_string(&JString::from(scheme))?) == "content" {
+                        return Ok(None);
+                    }
+                }
+            }
             let text = env.call_method(&item, "coerceToText", "(Landroid/content/Context;)Ljava/lang/CharSequence;", &[activity.into()])?.l()?;
             if text.is_null() {
                 return Ok(None);
@@ -424,9 +509,12 @@ impl aylis_core::platform::ClipboardService for Clipboard {
         self.set_content(&aylis_core::clipboard::ClipboardContent::text(text));
     }
 
-    /// O texto, com o HTML junto (`newHtmlText`) quando houver. A imagem e os formatos do app
-    /// ficam na cópia do processo (o Android só passa conteúdo por `content://`).
+    /// O texto, com o HTML junto (`newHtmlText`) quando houver, e a imagem por `content://` (o
+    /// provedor `Files` da `AylisActivity`). Os formatos do app ficam na cópia do processo.
     fn set_content(&mut self, content: &aylis_core::clipboard::ClipboardContent) {
+        if content.image.as_ref().is_some_and(|image| set_clip_image(image, content)) {
+            return;
+        }
         let text = content.text.as_deref().unwrap_or("");
         with_env(|env, activity| {
             let cm = clipboard_manager(env, activity)?;
@@ -453,6 +541,32 @@ impl aylis_core::platform::ClipboardService for Clipboard {
             env.call_method(&cm, "setPrimaryClip", "(Landroid/content/ClipData;)V", &[(&clip).into()])?;
             Ok(())
         });
+    }
+
+    fn get_image(&mut self) -> Option<aylis_core::Image> {
+        if !self.has(aylis_core::clipboard::IMAGE) {
+            return None;
+        }
+        let bytes = with_env(|env, a| {
+            let bytes = env.call_method(a, "clipReadImage", "()[B", &[])?.l()?;
+            if bytes.is_null() { Ok(None) } else { env.convert_byte_array(jni::objects::JByteArray::from(bytes)).map(Some) }
+        })
+        .flatten()?;
+        Some(aylis_core::Image::encoded(bytes))
+    }
+
+    /// A imagem, só pela descrição: conferir se há o que colar não baixa a foto.
+    fn has(&mut self, format: &str) -> bool {
+        match format {
+            aylis_core::clipboard::HTML => self.get_html().is_some(),
+            aylis_core::clipboard::IMAGE => with_env(|env, a| env.call_method(a, "clipHasImage", "()Z", &[])?.z()).unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    /// A hora da última cópia, de qualquer app (sem o foco, o Android não diz: `None`).
+    fn sequence(&mut self) -> Option<u64> {
+        with_env(|env, a| env.call_method(a, "clipStamp", "()J", &[])?.j()).filter(|&t| t > 0).map(|t| t as u64)
     }
 
     fn get_html(&mut self) -> Option<String> {

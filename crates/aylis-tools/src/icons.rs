@@ -106,6 +106,17 @@ impl Icon {
         if n == 0 { [255, 255, 255] } else { [(r / n) as u8, (g / n) as u8, (b / n) as u8] }
     }
 
+    /// A forma da imagem, toda branca: o ícone temático do Android só usa a transparência e pinta
+    /// com as cores do aparelho. Uma imagem sem transparência sairia um quadrado cheio: erro.
+    pub fn silhouette(&self) -> Result<Icon, String> {
+        let mut img = self.render(IDEAL_SIZE);
+        if img.pixels().all(|p| p[3] > 250) {
+            return Err("o ícone de uma cor precisa de fundo transparente: o Android usa só a forma dele".into());
+        }
+        img.pixels_mut().for_each(|p| *p = Rgba([255, 255, 255, p[3]]));
+        Ok(Icon::Raster(img))
+    }
+
     /// O adaptativo do Android (só a frente): a imagem nos 66% do meio (a área segura) de um
     /// quadrado de `size` transparente.
     pub fn adaptive_foreground(&self, size: u32) -> RgbaImage {
@@ -230,17 +241,22 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// O ícone do Android em `res/`: os 5 tamanhos e o adaptativo (frente + cor de fundo).
-/// `background`: a cor do fundo (`None`: a da borda da imagem).
-pub fn android(icon: &Icon, res: &Path, background: Option<[u8; 3]>) -> Result<(), String> {
+/// `background`: a cor do fundo (`None`: a da borda da imagem). `monochrome`: o ícone de uma cor
+/// dos ícones temáticos do Android 13 em diante; sem ele, o app fica com o ícone de sempre.
+pub fn android(icon: &Icon, res: &Path, background: Option<[u8; 3]>, monochrome: Option<&Icon>) -> Result<(), String> {
     for (dpi, size, adaptive) in ANDROID {
         write(&res.join(format!("mipmap-{dpi}/ic_launcher.png")), &png(&icon.render(size)))?;
         write(&res.join(format!("mipmap-{dpi}/ic_launcher_foreground.png")), &png(&icon.adaptive_foreground(adaptive)))?;
+        if let Some(m) = monochrome {
+            write(&res.join(format!("mipmap-{dpi}/ic_launcher_monochrome.png")), &png(&m.silhouette()?.adaptive_foreground(adaptive)))?;
+        }
     }
+    let themed = if monochrome.is_some() { "    <monochrome android:drawable=\"@mipmap/ic_launcher_monochrome\"/>\n" } else { "" };
     let [r, g, b] = background.unwrap_or_else(|| icon.border_color());
     write(&res.join("values/ic_launcher_background.xml"), format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#{r:02X}{g:02X}{b:02X}</color>\n</resources>\n").as_bytes())?;
     write(
         &res.join("mipmap-anydpi-v26/ic_launcher.xml"),
-        b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <background android:drawable=\"@color/ic_launcher_background\"/>\n    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\"/>\n</adaptive-icon>\n",
+        format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n    <background android:drawable=\"@color/ic_launcher_background\"/>\n    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\"/>\n{themed}</adaptive-icon>\n").as_bytes(),
     )
 }
 
@@ -324,11 +340,20 @@ mod tests {
         assert_eq!(icon.border_color(), [200, 30, 30]);
         let dir = std::env::temp_dir().join(format!("aylis-icons-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        android(&icon, &dir.join("res"), None).unwrap();
+        android(&icon, &dir.join("res"), None, None).unwrap();
         let xx = image::open(dir.join("res/mipmap-xxxhdpi/ic_launcher.png")).unwrap();
         assert_eq!((xx.width(), xx.height()), (192, 192));
         let bg = std::fs::read_to_string(dir.join("res/values/ic_launcher_background.xml")).unwrap();
         assert!(bg.contains("#C81E1E"), "{bg}");
+        // O ícone temático: só com a imagem própria, e só a forma dela.
+        let adaptive = || std::fs::read_to_string(dir.join("res/mipmap-anydpi-v26/ic_launcher.xml")).unwrap();
+        assert!(!adaptive().contains("monochrome"), "{}", adaptive());
+        let shape = Icon::from_bytes(br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect x="3" y="3" width="4" height="4" fill="#0000FF"/></svg>"##, true).unwrap();
+        android(&icon, &dir.join("res"), None, Some(&shape)).unwrap();
+        assert!(adaptive().contains("<monochrome android:drawable=\"@mipmap/ic_launcher_monochrome\"/>"), "{}", adaptive());
+        let mono = image::open(dir.join("res/mipmap-xxxhdpi/ic_launcher_monochrome.png")).unwrap().to_rgba8();
+        assert_eq!((mono.width(), *mono.get_pixel(216, 216), mono.get_pixel(80, 80)[3]), (432, Rgba([255, 255, 255, 255]), 0));
+        assert!(android(&icon, &dir.join("res"), None, Some(&icon)).unwrap_err().contains("transparente"), "a imagem cheia");
         let ico_bytes = ico(&icon, &[16, 32, 256]);
         assert_eq!(&ico_bytes[..6], &[0, 0, 1, 0, 3, 0]);
         let mac = icns(&icon);

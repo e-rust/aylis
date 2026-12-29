@@ -108,6 +108,7 @@ mod ringtone;
 #[cfg(target_vendor = "apple")]
 pub mod avf;
 mod components;
+mod focus;
 mod info;
 mod links;
 mod playlist;
@@ -131,6 +132,7 @@ mod web;
 
 pub use audio::{AudioOpener, AudioPlayer, AudioSource, SymphoniaSource, open_audio_location};
 pub use components::{MediaPlayer, PlaybackQuality, VideoPlayer};
+pub use focus::AudioFocusChange;
 pub use grade::{ColorGrade, HdrTransfer, Lut3d, hdr_to_sdr};
 pub use playlist::{Playlist, RepeatMode};
 pub use scope::{ScopeKind, VideoScope};

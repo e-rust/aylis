@@ -1909,6 +1909,8 @@ impl App {
         if let Some(w) = self.wakes.as_mut() {
             w.count("pintado");
         }
+        #[cfg(target_os = "android")]
+        android_jni::first_frame();
         // A janela mostrada encoberta aparece já com este quadro.
         #[cfg(windows)]
         if let Some(w) = self.windows.get_mut(index).filter(|w| w.uncloak_after_draw) {
@@ -2909,6 +2911,8 @@ impl ApplicationHandler for App {
             w.report(&self.ui);
         }
         self.idle_at = self.started.elapsed().as_secs_f64();
+        #[cfg(target_os = "android")]
+        android_jni::catch_back(self.ui.back_stays_inside());
         if !self.idle_work(event_loop) {
             // Android em segundo plano (sem a janela): sair com o prazo de antes, já vencido, fazia
             // o laço girar gastando um núcleo inteiro (medido em 28/12). E não dá para dormir de

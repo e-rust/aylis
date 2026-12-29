@@ -512,6 +512,15 @@ fn icons_project(project: &Project, code: &[(std::path::PathBuf, String)]) -> Ve
             out.push(Issue::warning("", "", format!("o ícone do app ({app_icon}) não existe no projeto")));
         }
     }
+    let monochrome = project.publish.android.monochrome_icon.trim();
+    if !monochrome.is_empty() && !project.file(monochrome).is_file() {
+        out.push(Issue::warning("", "", format!("o ícone de uma cor do Android ({monochrome}) não existe no projeto")));
+    } else if !monochrome.is_empty() && project.publish.icon.is_empty() {
+        out.push(Issue::warning("", "", "o ícone de uma cor do Android só entra junto com o ícone do app (Projeto → Opções)".to_string()));
+    }
+    if let Err(e) = project.publish.android.window_colors() {
+        out.push(Issue::warning("", "", e));
+    }
     for item in project.icons.iter().map(|i| i.trim()).filter(|i| !i.is_empty()) {
         let Some((pack, name)) = item.split_once(':') else {
             out.push(Issue::warning("", "", format!("a lista icons do projeto tem '{item}', que não é pacote:nome (material:add)")));

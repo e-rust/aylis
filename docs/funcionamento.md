@@ -185,6 +185,40 @@ trabalho que precisa continuar vai no `BackgroundService`. A janela pequena (Pic
 ainda conta como a frente. No computador e no navegador os dois não disparam;
 ali, o `on_visibility_change` do form diz se a janela aparece.
 
+### A vez do som no celular
+
+Ao tocar, o `MediaPlayer` e o `VideoPlayer` pedem ao Android a vez do som, e a devolvem quando param:
+a música de outro app para, e o player pausa numa ligação. O `audio_content` diz o que toca (`music`,
+`movie`, `speech` ou `message`), e o sistema decide por ele se abaixa ou para. O
+`on_audio_focus_change` conta o que houve: `paused` (perdeu por um tempo) e `resumed` (voltou
+sozinho), `lost` (outro app ficou com o som), `unplugged` (o fone saiu) e `denied` (o sistema não
+deixou tocar, e o `play` devolve um erro). Só volta sozinho o que o sistema pausou. O player sem
+volume, ou o vídeo sem som, não pede. Com o `audio_focus` desligado, ele toca junto com os outros
+apps. Nas outras plataformas nada muda.
+
+### A imagem que vem do teclado
+
+O teclado do Android manda figurinhas, GIFs e imagens copiadas. O `Edit` e o `Memo` as recebem com o
+`on_keyboard_image` ligado: o evento traz o caminho de uma cópia no cache do app, que some depois de
+um dia (copie a que quiser guardar). Os tipos aceitos ficam no `keyboard_image_types`; vazio, são PNG,
+JPEG, GIF e WebP. Sem o evento, o teclado diz que o app não aceita. O `Clipboard` também copia e cola
+imagens com os outros apps no Android (`copy_image` e `paste_image`).
+
+### O gesto de voltar com a prévia
+
+Do Android 13 em diante, o gesto de voltar pode mostrar a tela para onde ele vai. O Aylis fica com o
+gesto enquanto há para onde voltar dentro do app: um form aberto por cima, uma tela na pilha do
+`FormStack` ou um `on_back` ligado no form da frente. Sem nada disso, o gesto é do sistema, que mostra
+a prévia da tela de início. Ligue o `on_back` só nos forms que precisam dele: com ele, a prévia não
+aparece.
+
+### A cor ao abrir e o ícone de uma cor
+
+Em Projeto → Opções → Android, a **Cor ao abrir** (uma para o tema claro e outra para o escuro) é a cor
+da janela antes do primeiro desenho do app, inclusive na abertura do Android 12 em diante. O **Ícone de
+uma cor** (SVG ou PNG com fundo transparente) é o que o Android 13 pinta com as cores do papel de
+parede; sem ele, o app fica com o ícone de sempre.
+
 ### A área segura e a rolagem do form
 
 A área segura (o entalhe, as barras do sistema, o teclado) já entra no layout. Quem posiciona pelo

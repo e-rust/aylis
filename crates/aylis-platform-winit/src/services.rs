@@ -351,6 +351,9 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
         if services.media_session.is_none() {
             services.media_session = Some(Box::new(android_media::AndroidMediaSession::default()));
         }
+        if services.audio_focus.is_none() {
+            services.audio_focus = Some(Box::new(android_media::AndroidAudioFocus));
+        }
         android_device::install_files();
     }
     let _ = poster;

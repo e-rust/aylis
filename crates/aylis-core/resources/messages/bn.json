@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "কিছুই রেকর্ড হয়নি: কোনো কী-ফ্রেম আসেনি",
   "o pacote de AAC está cortado": "AAC প্যাকেটটি অসম্পূর্ণ",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "AAC {0} Hz-এ এসেছে, কিন্তু রেকর্ডিং {1} Hz-এ খোলা হয়েছে",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "অনেক প্রত্যাখ্যাত অনুরোধের কারণে কিছু সময়ের জন্য প্রবেশ বন্ধ"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "অনেক প্রত্যাখ্যাত অনুরোধের কারণে কিছু সময়ের জন্য প্রবেশ বন্ধ",
+  "outro app está usando o som agora": "এখন অন্য একটি অ্যাপ শব্দ ব্যবহার করছে"
 }

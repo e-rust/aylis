@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "未录制任何内容：没有收到关键帧",
   "o pacote de AAC está cortado": "AAC 数据包不完整",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "AAC 为 {0} Hz，但录制以 {1} Hz 打开",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "因被拒绝的请求过多，访问已暂时封锁"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "因被拒绝的请求过多，访问已暂时封锁",
+  "outro app está usando o som agora": "另一个应用正在使用声音"
 }

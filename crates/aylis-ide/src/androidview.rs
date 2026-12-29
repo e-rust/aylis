@@ -40,7 +40,7 @@ fn list(text: &str) -> Vec<String> {
 pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let Some(project) = state.borrow().project.clone() else { return };
     let a = project.publish.android.clone();
-    let d = dialogs::new_dialog(ui, "Android", 680.0, 760.0);
+    let d = dialogs::new_dialog(ui, "Android", 680.0, 844.0);
     let line = field(ui, d.body, "Identificador");
     let id = label(ui, line, &format!("{}   (Projeto → Opções)", project.identifier()), Align::Client, 0.0);
     muted(ui, id);
@@ -63,6 +63,15 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let keep_on = check(ui, line, "Manter a tela acesa", a.keep_screen_on);
     let line = field(ui, d.body, "");
     let tablet = check(ui, line, "Só tablets", a.tablet_only);
+    // O que aparece antes de o app pintar o primeiro quadro, no claro e no escuro.
+    let line = field(ui, d.body, "Cor ao abrir");
+    let window_color = edit(ui, line, &a.window_color);
+    let _ = ui.set_prop(window_color, "placeholder", "#F4F6FA (tema claro)");
+    let window_color_dark = edit(ui, line, &a.window_color_dark);
+    let _ = ui.set_prop(window_color_dark, "placeholder", "#101418 (tema escuro)");
+    let line = field(ui, d.body, "Ícone de uma cor");
+    let monochrome = edit(ui, line, &a.monochrome_icon);
+    let _ = ui.set_prop(monochrome, "placeholder", "assets/images/icone-forma.svg (para os ícones temáticos)");
     // A de 32 bits fica fora do padrão (dobra a compilação e o APK; o Skia dela vem do pacote
     // skia-android-armv7); marcada, o APK leva as três.
     let line = field(ui, d.body, "Arquiteturas");
@@ -91,7 +100,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let show = ui.add(aylis_controls::Button::new("Ver o manifesto final"), line);
     ui.control_mut(show).unwrap().set_align(Align::Left).set_width(200.0);
 
-    let abis = a.abis.clone();
+    let (abis, folder) = (a.abis.clone(), project.dir());
     let read = move |ui: &Ui| -> Result<AndroidOptions, String> {
         let features = list(&text_of(ui, features))
             .into_iter()
@@ -100,7 +109,7 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 None => (f, true),
             })
             .collect();
-        Ok(AndroidOptions {
+        let options = AndroidOptions {
             version_code: number(&text_of(ui, version_code))?,
             min_sdk: number(&text_of(ui, min_sdk))?,
             target_sdk: number(&text_of(ui, target_sdk))?,
@@ -117,7 +126,15 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 (false, true) => abis.iter().filter(|x| *x != ARMV7).cloned().collect(),
                 _ => abis.clone(),
             },
-        })
+            window_color: text_of(ui, window_color),
+            window_color_dark: text_of(ui, window_color_dark),
+            monochrome_icon: text_of(ui, monochrome).replace('\\', "/"),
+        };
+        options.window_colors()?;
+        if !options.monochrome_icon.is_empty() && !folder.join(&options.monochrome_icon).is_file() {
+            return Err(format!("{}: arquivo não encontrado no projeto", options.monochrome_icon));
+        }
+        Ok(options)
     };
     {
         let (read, project) = (read.clone(), project.clone());

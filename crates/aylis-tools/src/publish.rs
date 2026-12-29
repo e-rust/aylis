@@ -832,6 +832,7 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
     sink(Event::Step("Montando o APK…".into()));
     let manifest = work.join("AndroidManifest.xml");
     let has_icon = android_icon(project, &work)?;
+    let has_res = android_window_theme(project, &work)? || has_icon;
     std::fs::write(&manifest, android_manifest(project, &package, has_icon)?).map_err(|e| e.to_string())?;
     let bt = |name: &str| tools.build_tools.join(name);
     let mut link = Command::new(bt(&exe("aapt2")));
@@ -842,7 +843,7 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
     if options.debug || options.features.iter().any(|f| f == "dev") {
         link.arg("--debug-mode");
     }
-    if has_icon {
+    if has_res {
         let compiled = work.join("res.zip");
         run_tool(Command::new(bt(&exe("aapt2"))).arg("compile").arg("--dir").arg(work.join("res")).arg("-o").arg(&compiled), control, sink, LineKind::Tool)?;
         link.arg("-R").arg(&compiled).arg("--auto-add-overlay");
@@ -870,7 +871,7 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
         None => (debug_keystore(&tools, control, sink)?, "androiddebugkey".into(), "android".into(), "android".into()),
     };
     if options.android_bundle {
-        return android_bundle(project, &tools, &work, out, has_icon, &manifest, (&keystore, &alias, &store_pass, &key_pass), options.signing.is_some(), control, sink);
+        return android_bundle(project, &tools, &work, out, has_res, &manifest, (&keystore, &alias, &store_pass, &key_pass), options.signing.is_some(), control, sink);
     }
 
     // 3. Alinhar e assinar.
@@ -1768,24 +1769,21 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
         permissions.push_str("    <supports-screens android:smallScreens=\"false\" android:normalScreens=\"false\" android:largeScreens=\"true\" android:xlargeScreens=\"true\" />\n");
     }
     let icon = if icon { "\n        android:icon=\"@mipmap/ic_launcher\"" } else { "" };
-    let theme = if a.fullscreen { "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" } else { "@android:style/Theme.DeviceDefault.NoActionBar" };
+    let theme = if a.window_colors()?.is_some() { "@style/AylisTheme" } else { android_base_theme(project) };
     let orientation = android_screen_orientation(project.orientation()).map_or(String::new(), |o| format!("\n            android:screenOrientation=\"{o}\""));
     let keep_on = if a.keep_screen_on { "\n            android:keepScreenOn=\"true\"" } else { "" };
     // O PictureInPicture: a activity pode ir para a janela pequena (o configChanges já tem o
     // tamanho e o layout da tela, e a activity não reinicia ao entrar nem ao sair).
     let pip = if aylis_build::used_classes(&forms).iter().any(|c| c == "PictureInPicture") { "\n            android:supportsPictureInPicture=\"true\"" } else { "" };
-    // O AppLink: compartilhar arquivos (o provedor deles) e, com o `on_shared` num form, o app
-    // na lista de compartilhar dos outros.
+    // O provedor dos arquivos que o app entrega aos outros: os do AppLink e a imagem copiada, que
+    // qualquer código pode copiar. Fechado (`exported="false"`): só lê quem o sistema deixa.
+    // O AppLink com o `on_shared` num form: o app na lista de compartilhar dos outros.
     let app_link = aylis_build::used_classes(&forms).iter().any(|c| c == "AppLink");
     let receives_shares = app_link && forms_use_event(&forms, "on_shared");
-    let mut provider = if app_link {
-        format!(
+    let mut provider = format!(
             "        <provider android:name=\"dev.aylis.AylisActivity$Files\" android:authorities=\"{}.aylis.files\" android:exported=\"false\" android:grantUriPermissions=\"true\" />\n",
-            project.identifier()
-        )
-    } else {
-        String::new()
-    };
+        project.identifier()
+    );
     // O app de telefone: o InCallService (o sistema entrega as chamadas a ele) e o discador
     // (sem o DIAL, o Android não deixa o app virar o discador padrão).
     let mut dialer = String::new();
@@ -1864,9 +1862,9 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
             "            <intent-filter{verify}>\n                <action android:name=\"android.intent.action.VIEW\" />\n                <category android:name=\"android.intent.category.DEFAULT\" />\n                <category android:name=\"android.intent.category.BROWSABLE\" />\n                <data {data} />\n            </intent-filter>\n"
         ));
     }
-    // Com o alvo na API 36, o Android 16 deixa de mandar a tecla Voltar ao app (o "voltar
-    // preditivo"), e o `on_back` nunca chegaria: o app pede a tecla de sempre.
-    let back = if target_sdk >= 36 { "\n        android:enableOnBackInvokedCallback=\"false\"" } else { "" };
+    // O gesto de voltar com a prévia (Android 13+): a `AylisActivity` pega o Voltar enquanto há
+    // para onde voltar dentro do app, e o sistema fica com o resto. Antes disso, é a tecla.
+    let back = if target_sdk >= 33 { "\n        android:enableOnBackInvokedCallback=\"true\"" } else { "" };
     let base = format!(
         r#"<?xml version="1.0" encoding="utf-8"?>
 <!-- Gerado pelo aylis. A AylisActivity (uma NativeActivity com o teclado completo) carrega lib{package}.so e chama android_main. -->
@@ -1945,7 +1943,37 @@ fn android_icon(project: &Project, work: &Path) -> Result<bool, String> {
     }
     let icon = crate::icons::Icon::open(&project.file(&project.publish.icon))?;
     let background = Color::from_hex(&project.publish.icon_background).map(|c| [c.r, c.g, c.b]);
-    crate::icons::android(&icon, &work.join("res"), background)?;
+    let monochrome = match project.publish.android.monochrome_icon.trim() {
+        "" => None,
+        file => Some(crate::icons::Icon::open(&project.file(file))?),
+    };
+    crate::icons::android(&icon, &work.join("res"), background, monochrome.as_ref())?;
+    Ok(true)
+}
+
+/// O tema do sistema de onde o do app parte.
+fn android_base_theme(project: &Project) -> &'static str {
+    if project.publish.android.fullscreen { "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" } else { "@android:style/Theme.DeviceDefault.NoActionBar" }
+}
+
+/// O tema com a cor da janela inicial (`window_color` e `window_color_dark`) em `res/`: o que
+/// aparece até o app pintar o primeiro quadro e, do Android 12 em diante, o fundo da tela de
+/// abertura. Sem cor escolhida, `false`: o app fica com o tema do sistema.
+fn android_window_theme(project: &Project, work: &Path) -> Result<bool, String> {
+    let Some([light, dark]) = project.publish.android.window_colors()? else { return Ok(false) };
+    let write = |file: &str, body: String| -> Result<(), String> {
+        let path = work.join("res").join(file);
+        std::fs::create_dir_all(path.parent().expect("tem pai")).map_err(|e| e.to_string())?;
+        std::fs::write(&path, format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n{body}</resources>\n")).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let color = |c: Color| format!("    <color name=\"aylis_window\">#{:02X}{:02X}{:02X}</color>\n", c.r, c.g, c.b);
+    write("values/aylis_window.xml", color(light))?;
+    write("values-night/aylis_window.xml", color(dark))?;
+    let theme = |more: &str| {
+        format!("    <style name=\"AylisTheme\" parent=\"{}\">\n        <item name=\"android:windowBackground\">@color/aylis_window</item>\n{more}    </style>\n", android_base_theme(project))
+    };
+    write("values/aylis_theme.xml", theme(""))?;
+    write("values-v31/aylis_theme.xml", theme("        <item name=\"android:windowSplashScreenBackground\">@color/aylis_window</item>\n"))?;
     Ok(true)
 }
 
@@ -1958,7 +1986,7 @@ fn android_bundle(
     tools: &AndroidTools,
     work: &Path,
     out: &Path,
-    has_icon: bool,
+    has_res: bool,
     manifest: &Path,
     (keystore, alias, store_pass, key_pass): (&Path, &str, &str, &str),
     developer_key: bool,
@@ -1971,7 +1999,7 @@ fn android_bundle(
     let proto = work.join("proto.apk");
     let mut link = Command::new(&aapt2);
     link.arg("link").arg("--proto-format").arg("-o").arg(&proto).arg("--manifest").arg(manifest).arg("-I").arg(&tools.platform_jar);
-    if has_icon {
+    if has_res {
         link.arg("-R").arg(work.join("res.zip")).arg("--auto-add-overlay");
     }
     run_tool(&mut link, control, sink, LineKind::Tool)?;
@@ -3044,12 +3072,38 @@ mod tests {
         assert_eq!(ANDROID_TARGET_SDK, 36);
         let manifest = android_manifest_preview(&project).unwrap();
         assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />"#), "{manifest}");
-        assert!(manifest.contains(r#"android:enableOnBackInvokedCallback="false""#), "sem isso, o Voltar não chega ao app no Android 16: {manifest}");
-        project.publish.android.target_sdk = 34;
+        assert!(manifest.contains(r#"android:enableOnBackInvokedCallback="true""#), "{manifest}");
+        project.publish.android.target_sdk = 32;
         project.publish.android.min_sdk = 28;
         let manifest = android_manifest_preview(&project).unwrap();
-        assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />"#), "{manifest}");
+        assert!(manifest.contains(r#"<uses-sdk android:minSdkVersion="28" android:targetSdkVersion="32" />"#), "{manifest}");
         assert!(!manifest.contains("enableOnBackInvokedCallback"), "{manifest}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A cor da janela inicial: o tema do app só entra com uma cor escolhida, e a que falta
+    /// (a do claro ou a do escuro) é a outra.
+    #[test]
+    fn the_first_window_takes_the_project_colors() {
+        let base = std::env::temp_dir().join(format!("aylis_window_color_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let mut project = aylis_project::create(&base, "Cor").unwrap();
+        let read = |file: &str| std::fs::read_to_string(base.join("w/res").join(file)).unwrap();
+        assert!(!android_window_theme(&project, &base.join("w")).unwrap());
+        assert!(android_manifest_preview(&project).unwrap().contains("Theme.DeviceDefault.NoActionBar\""));
+        project.publish.android.window_color = "#F4F6FA".into();
+        project.publish.android.window_color_dark = "#101418".into();
+        assert!(android_window_theme(&project, &base.join("w")).unwrap());
+        assert!(android_manifest_preview(&project).unwrap().contains("android:theme=\"@style/AylisTheme\""));
+        assert!(read("values/aylis_window.xml").contains("#F4F6FA") && read("values-night/aylis_window.xml").contains("#101418"));
+        assert!(!read("values/aylis_theme.xml").contains("Splash") && read("values-v31/aylis_theme.xml").contains("windowSplashScreenBackground"));
+        project.publish.android.window_color_dark.clear();
+        project.publish.android.fullscreen = true;
+        android_window_theme(&project, &base.join("w")).unwrap();
+        assert!(read("values-night/aylis_window.xml").contains("#F4F6FA") && read("values/aylis_theme.xml").contains("NoActionBar.Fullscreen"));
+        project.publish.android.window_color = "azul".into();
+        assert!(android_manifest_preview(&project).unwrap_err().contains("#RRGGBB"));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -3182,9 +3236,10 @@ mod tests {
         assert!(manifest.contains("ACCESS_FINE_LOCATION") && manifest.contains("ACCESS_COARSE_LOCATION"));
         assert!(manifest.contains("USE_BIOMETRIC"));
         assert!(manifest.contains("android.hardware.camera.any"));
-        // Com os deep links, o link chega ao app aberto; sem AppLink, nem provedor nem SEND.
-        assert!(manifest.contains("launchMode=\"singleTask\"") && !manifest.contains("aylis.files") && !manifest.contains("action.SEND"));
-        // O AppLink com on_shared: o provedor dos arquivos e o app na lista de compartilhar.
+        // Com os deep links, o link chega ao app aberto; sem AppLink, sem SEND.
+        assert!(manifest.contains("launchMode=\"singleTask\"") && !manifest.contains("action.SEND"));
+        // O provedor dos arquivos (a imagem copiada) vai sempre, fechado; com o on_shared, o app
+        // entra na lista de compartilhar.
         std::fs::write(dir.join("links.json"), r#"{ "root": { "class": "Form", "children": [ { "class": "AppLink", "name": "lnk", "on_shared": "recebido" } ] } }"#).unwrap();
         let manifest = android_manifest(&project, "fotos", true).unwrap();
         assert!(manifest.contains("AylisActivity$Files") && manifest.contains("android:authorities=\"dev.aylis.fotos.aylis.files\""), "{manifest}");

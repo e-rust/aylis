@@ -28,6 +28,8 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 | `muted` | Mudo | lógico | Sem som, sem perder o `volume`. |
 | `rate` | Velocidade | número | A velocidade: 1 é a normal, 2 o dobro, 0.5 a metade. De 0,25 a 3 o som acompanha com o tom preservado; fora disso fica mudo (volta no lugar certo). A posição fica no tempo do arquivo. No navegador, o `playbackRate` do `<video>` (com `preservesPitch`). |
 | `output` | Saída | lista de `OutputSpec` | As saídas do som (como no `MediaPlayer`). No navegador, o `<video>` toca na saída padrão. |
+| `audio_focus` | Pedir a vez do som | lógico | Pede a vez do som ao tocar, como no `MediaPlayer`. Mudo ou sem som, não pede: as câmeras ao vivo sem áudio não param a música de outro app. |
+| `audio_content` | O que toca | um de: `music`, `movie`, `speech`, `message` | O que toca, para o sistema dividir o som com os outros apps (como no `MediaPlayer`). |
 | `frames_ahead` | Quadros à frente | inteiro | Quantos quadros o decodificador prepara à frente do relógio (0: o padrão, 6; W13). |
 | `decoder` | Decodificador | um de: `auto`, `gpu`, `cpu` | Onde decodificar: `auto` (o padrão) na CPU até 480p e na placa os maiores, `gpu` ou `cpu`. Cada vídeo na placa é uma sessão do decodificador, que pesa (~16 MB no Windows): numa parede de câmeras pequenas, a CPU sai mais leve. Só o Windows escolhe; nas outras plataformas o sistema decide. Vale ao abrir o arquivo (o próximo `file`). |
 | `keyboard_controls` | Controles pelo teclado | lógico | Com o foco, o teclado comanda o vídeo: Espaço toca e pausa, ← e → andam 5 s (com Shift, 10), Home e End vão às pontas. Ligado, o player recebe o foco pelo Tab. |
@@ -60,6 +62,7 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 | `on_end` | — | — |  |
 | `on_error` | — | — |  |
 | `on_frame` | — | — |  |
+| `on_audio_focus_change` | — | — |  |
 
 ## Em código
 

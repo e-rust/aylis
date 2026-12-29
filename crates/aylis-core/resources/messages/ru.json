@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "ничего не записано: не пришёл ни один ключевой кадр",
   "o pacote de AAC está cortado": "пакет AAC обрезан",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "AAC пришёл с частотой {0} Гц, а запись открыта с {1} Гц",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Доступ временно заблокирован: слишком много отклонённых запросов"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Доступ временно заблокирован: слишком много отклонённых запросов",
+  "outro app está usando o som agora": "другое приложение сейчас использует звук"
 }

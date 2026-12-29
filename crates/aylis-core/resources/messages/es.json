@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "no se grabó nada: no llegó ningún fotograma clave",
   "o pacote de AAC está cortado": "el paquete AAC está cortado",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "el AAC llegó a {0} Hz, y la grabación se abrió con {1} Hz",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Acceso bloqueado por un tiempo por demasiadas solicitudes rechazadas"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Acceso bloqueado por un tiempo por demasiadas solicitudes rechazadas",
+  "outro app está usando o som agora": "otra aplicación está usando el sonido ahora"
 }

@@ -339,6 +339,18 @@ impl AudioPlayer {
         }
     }
 
+    /// Sem fonte, thread nem saída de som: só o estado (os testes de quem comanda o player).
+    #[cfg(test)]
+    pub(crate) fn silent() -> Self {
+        let shared = Arc::new(Shared {
+            control: Mutex::new(Control { volume: 1.0, rate: 1.0, effective_rate: 1.0, ..Default::default() }),
+            master: Mutex::new(None),
+            master_delay: AtomicU64::new(0),
+            taps: Taps::default(),
+        });
+        Self { shared, thread: None, duration: None }
+    }
+
     fn control(&self, f: impl FnOnce(&mut Control)) {
         if let Ok(mut c) = self.shared.control.lock() {
             f(&mut c);

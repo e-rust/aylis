@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "nichts wurde aufgenommen: Es kam kein Keyframe an",
   "o pacote de AAC está cortado": "das AAC-Paket ist abgeschnitten",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "das AAC kam mit {0} Hz an, die Aufnahme wurde aber mit {1} Hz geöffnet",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Zugriff vorübergehend gesperrt: zu viele abgelehnte Anfragen"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Zugriff vorübergehend gesperrt: zu viele abgelehnte Anfragen",
+  "outro app está usando o som agora": "eine andere App verwendet gerade den Ton"
 }

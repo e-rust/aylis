@@ -16,6 +16,8 @@ Toca áudio sem tela (sons, música).
 | `autoplay` | Toca sozinho | lógico | Começa a tocar quando o form dele é criado (o principal, ao abrir o app, ou um criado depois, pelo código ou pelo MCP). |
 | `output` | Saída | lista de `OutputSpec` | As saídas: vazio é a padrão; várias tocam o mesmo som sincronizado, cada uma com volume e atraso (a lista de `crate::OUTPUT_SPEC_RECORD`: `[{"name": "Alto-falantes"}, {"name": "Fone BT", "volume": 0.8, "delay_ms": 180}]`). Veja `crate::AudioOutput`. |
 | `rate` | Velocidade | número | A velocidade, de 0,25 a 3 (1: a normal; 2: o dobro), com o tom preservado. A `position` fica no tempo do arquivo. |
+| `audio_focus` | Pedir a vez do som | lógico | Pede a vez do som ao tocar: a música de outro app para (ou abaixa), e o player pausa quando outro app toma a vez ou quando o fone sai, avisado pelo `on_audio_focus_change`. No Android; nas outras plataformas não muda nada. Sem volume, não pede. Desligado: toca junto com os outros, e o app cuida do som. |
+| `audio_content` | O que toca | um de: `music`, `movie`, `speech`, `message` | O que toca: `music`, `movie`, `speech` (um podcast) ou `message` (uma mensagem de voz; a música de outro app volta quando ela termina). O sistema decide por ele se abaixa ou para. |
 
 ## Eventos
 
@@ -24,6 +26,7 @@ Toca áudio sem tela (sons, música).
 | `on_ready` | — | — |  |
 | `on_end` | — | — |  |
 | `on_error` | — | — |  |
+| `on_audio_focus_change` | — | — |  |
 
 ## Em código
 

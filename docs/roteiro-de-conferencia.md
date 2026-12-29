@@ -3950,3 +3950,21 @@ O que precisa de Mac, celular ou outro hardware está em
 
 545. **Texto no `Svg`** (28/12). O `<text>` e o `<tspan>`, com posição, tamanho, cor, negrito, alinhamento e giro. As letras são as do Aylis. Testes em `svg`.
      *Esperado:* um SVG com rótulos (um mapa, um diagrama) mostra os textos no lugar.
+
+546. **A vez do som no Android** (29/12). O `MediaPlayer` e o `VideoPlayer` pedem ao sistema a vez do som ao tocar e a devolvem ao parar: a música de outro app para, uma ligação pausa e o som volta depois dela, outro app tocando pausa de vez, e o fone retirado também. O `on_audio_focus_change` avisa, inclusive em segundo plano; o `audio_content` diz o que toca, e o `audio_focus` desligado deixa como antes. Vem ligado. Conferido no emulador com uma ligação, um segundo app e o aviso do fone simulado; com um fone de verdade, não. Testes em `focus`, no `aylis-media`.
+     *Esperado:* num celular, tocar uma música no app para a do outro; tirar o fone pausa, e o som não sai pelo alto-falante.
+
+547. **A imagem que vem do teclado, no Android** (29/12). O `on_keyboard_image` do `Edit` e do `Memo` traz o caminho da figurinha, do GIF ou da imagem copiada, e o `keyboard_image_types` diz os tipos aceitos. Conferido no emulador com o teclado do Google. Teste `the_keyboard_image_goes_to_the_focused_field`.
+     *Esperado:* com o evento ligado, o teclado oferece GIFs e figurinhas, e tocar num deles dispara o evento.
+
+548. **Copiar e colar imagem entre apps, no Android** (29/12). Antes, a imagem copiada ficava só dentro do app. Conferido no emulador: o sistema mostrou a imagem copiada, e o teclado a ofereceu.
+     *Esperado:* copiar uma foto na galeria e colar no app com o `paste_image`, e o caminho contrário com o `copy_image`.
+
+549. **A cor ao abrir, no Android** (29/12). Duas cores em Projeto → Opções → Android, para o tema claro e o escuro. A tela de abertura agora fica até o app desenhar, com ou sem a cor: antes, passava por um instante preto. Medido no emulador, quadro a quadro. Teste `the_first_window_takes_the_project_colors`.
+     *Esperado:* abrir o app mostra a cor escolhida e, em seguida, a tela dele, sem piscar em preto.
+
+550. **O ícone de uma cor, no Android** (29/12). Um SVG ou PNG com fundo transparente, em Projeto → Opções → Android; o Android 13 em diante o pinta com as cores do papel de parede. Conferido na tela de início do emulador. A verificação avisa se o arquivo não existe ou se falta o ícone do app.
+     *Esperado:* com os ícones temáticos ligados no celular, o do app muda de cor com os outros.
+
+551. **A prévia do gesto de voltar, no Android 13 em diante** (29/12). Na primeira tela, o gesto mostra a tela de início por trás do app; com um form aberto por cima, uma tela na pilha ou um `on_back` ligado, o app volta por dentro, como antes. Conferido no emulador com Android 16. No Android 12 e anteriores nada muda, mas isso não foi conferido num aparelho. Teste `the_back_gesture_belongs_to_the_system_only_on_the_way_out`.
+     *Esperado:* arrastar devagar da borda na primeira tela mostra a prévia; num form aberto, fecha o form.

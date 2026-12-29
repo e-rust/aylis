@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "لم يُسجَّل شيء: لم يصل أي إطار رئيسي",
   "o pacote de AAC está cortado": "حزمة AAC مقطوعة",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "وصل AAC بتردد {0} هرتز بينما فُتح التسجيل بتردد {1} هرتز",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "تم حظر الوصول مؤقتًا بسبب كثرة الطلبات المرفوضة"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "تم حظر الوصول مؤقتًا بسبب كثرة الطلبات المرفوضة",
+  "outro app está usando o som agora": "تطبيق آخر يستخدم الصوت الآن"
 }

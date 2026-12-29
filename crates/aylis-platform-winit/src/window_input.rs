@@ -313,22 +313,7 @@ impl App {
                     && input::is_pressed(event)
                     && matches!(event.logical_key, winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack | winit::keyboard::NamedKey::GoBack)) =>
             {
-                // Antes, o `on_back` do form do topo: o app que troca de tela por dentro (frames)
-                // trata a tecla e nada mais acontece.
-                self.ui.back_pressed(|ui| {
-                    let top = ui.open_forms().last().copied();
-                    match top {
-                        Some(f) if ui.is_modal(f) => ui.set_modal_result(f, aylis_core::ModalResult::Cancel),
-                        Some(f) if Some(f) != ui.main_form() => {
-                            ui.close(f);
-                        }
-                        // Android: o app vai para segundo plano e volta como estava (como os
-                        // apps do Android 12 em diante); no iOS não há "voltar" do sistema.
-                        #[cfg(target_os = "android")]
-                        _ if android_jni::move_task_to_back() => {}
-                        _ => ui.request_close(),
-                    }
-                });
+                self.go_back();
             }
             WindowEvent::KeyboardInput { event, .. }
                 if self.ui.zoom_keys()
@@ -448,6 +433,25 @@ impl App {
         true
     }
 
+    /// O Voltar do celular. Antes, o `on_back` do form do topo: o app que troca de tela por dentro
+    /// (frames) trata a tecla e nada mais acontece.
+    fn go_back(&mut self) {
+        self.ui.back_pressed(|ui| {
+            let top = ui.open_forms().last().copied();
+            match top {
+                Some(f) if ui.is_modal(f) => ui.set_modal_result(f, aylis_core::ModalResult::Cancel),
+                Some(f) if Some(f) != ui.main_form() => {
+                    ui.close(f);
+                }
+                // Android: o app vai para segundo plano e volta como estava (como os
+                // apps do Android 12 em diante); no iOS não há "voltar" do sistema.
+                #[cfg(target_os = "android")]
+                _ if android_jni::move_task_to_back() => {}
+                _ => ui.request_close(),
+            }
+        });
+    }
+
     /// Android: aplica no controle com foco o que o teclado do sistema mandou (texto,
     /// composição, correção, emoji, apagar, Enter).
     #[cfg(target_os = "android")]
@@ -470,6 +474,13 @@ impl App {
                     }
                     if !text.is_empty() {
                         self.ui.text_input(form, &text);
+                    }
+                }
+                android_jni::Edit::Back => self.go_back(),
+                android_jni::Edit::Image(path) => {
+                    // O foco mudou no meio: a cópia no cache não serve a ninguém.
+                    if !aylis_core::clipboard::keyboard_image(&mut self.ui, form, &path) {
+                        let _ = std::fs::remove_file(&path);
                     }
                 }
                 // Com os modificadores: Shift+setas seleciona, Ctrl+A/C/V são os atalhos (o teclado
@@ -627,7 +638,7 @@ impl App {
                 if wanted != self.keyboard || (wanted && tapped) {
                     self.keyboard = wanted;
                     #[cfg(target_os = "android")]
-                    let full = android_jni::show_keyboard(wanted, self.keyboard_kind(w.form));
+                    let full = android_jni::show_keyboard(wanted, self.keyboard_kind(w.form), &aylis_core::clipboard::keyboard_image_types(&self.ui, w.form));
                     #[cfg(not(target_os = "android"))]
                     let full = false;
                     if !full {

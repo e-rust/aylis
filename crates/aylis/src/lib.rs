@@ -227,7 +227,9 @@ pub mod prelude {
     #[cfg(feature = "dbcontrols")]
     pub use aylis_dbcontrols::{BandKind, Column, ColumnKind, ColumnLayout, DBChart, DBImage, DataGrid, DataNavigator, DataRepeater, GridColumn, HorizontalWheel, NavButton};
     #[cfg(feature = "media")]
-    pub use aylis_media::{AudioLevels, AudioSpectrum, PacketAudioCodec, PacketContainer, PacketRecorder, PacketVideoCodec, RecordFormat, VideoPacketDecoder, CameraQuality, CaptureCursor, ScreenCapture, ScreenSource, MediaInfo, MediaPlayer, MediaTagsInfo, MediaSession, Playlist, RepeatMode, ScopeKind, SpectrumStyle, VideoDecode, VideoPlayer, VideoScope};
+    pub use aylis_core::platform::AudioContent;
+    #[cfg(feature = "media")]
+    pub use aylis_media::{AudioFocusChange, AudioLevels, AudioSpectrum, PacketAudioCodec, PacketContainer, PacketRecorder, PacketVideoCodec, RecordFormat, VideoPacketDecoder, CameraQuality, CaptureCursor, ScreenCapture, ScreenSource, MediaInfo, MediaPlayer, MediaTagsInfo, MediaSession, Playlist, RepeatMode, ScopeKind, SpectrumStyle, VideoDecode, VideoPlayer, VideoScope};
     #[cfg(feature = "vector")]
     pub use aylis_vector::{Lottie, Svg};
     #[cfg(feature = "markdown")]

@@ -7,7 +7,7 @@
 use std::sync::Mutex;
 
 use aylis_core::ComponentId;
-use aylis_core::platform::{MediaCommand, MediaCommandSink, MediaSessionService, NowPlaying};
+use aylis_core::platform::{AudioContent, AudioFocusEvent, AudioFocusService, AudioFocusSink, MediaCommand, MediaCommandSink, MediaSessionService, NowPlaying};
 use jni::objects::{JClass, JObject, JValue};
 use jni::sys::{jint, jlong};
 use jni::{JNIEnv, NativeMethod};
@@ -19,7 +19,47 @@ static SINK: Mutex<Option<MediaCommandSink>> = Mutex::new(None);
 
 /// As funções nativas da `AylisActivity` para a sessão de mídia.
 pub(crate) fn natives() -> Vec<NativeMethod> {
-    vec![NativeMethod { name: "nativeMediaCommand".into(), sig: "(IJ)V".into(), fn_ptr: native_media_command as *mut _ }]
+    vec![
+        NativeMethod { name: "nativeMediaCommand".into(), sig: "(IJ)V".into(), fn_ptr: native_media_command as *mut _ },
+        NativeMethod { name: "nativeAudioFocus".into(), sig: "(I)V".into(), fn_ptr: native_audio_focus as *mut _ },
+    ]
+}
+
+/// Quem recebe os avisos da vez do som.
+static FOCUS: Mutex<Option<AudioFocusSink>> = Mutex::new(None);
+
+extern "system" fn native_audio_focus(_env: JNIEnv, _class: JClass, code: jint) {
+    let event = match code {
+        0 => AudioFocusEvent::Gained,
+        1 => AudioFocusEvent::Lost,
+        2 => AudioFocusEvent::LostForNow,
+        3 => AudioFocusEvent::Unplugged,
+        _ => return,
+    };
+    let sink = FOCUS.lock().ok().and_then(|s| s.clone());
+    if let Some(sink) = sink {
+        sink(event);
+    }
+}
+
+/// A vez do som pelo `AudioManager` (a `AylisActivity.audioFocus`), e o aviso do fone que saiu.
+pub(crate) struct AndroidAudioFocus;
+
+impl AudioFocusService for AndroidAudioFocus {
+    fn request(&mut self, content: AudioContent, events: AudioFocusSink) -> bool {
+        if let Ok(mut s) = FOCUS.lock() {
+            *s = Some(events);
+        }
+        // Sem resposta do Java (uma `AylisActivity` antiga), toca como antes.
+        with_env(|env, a| env.call_method(a, "audioFocus", "(I)Z", &[JValue::Int(content as i32)])?.z()).unwrap_or(true)
+    }
+
+    fn release(&mut self) {
+        if let Ok(mut s) = FOCUS.lock() {
+            *s = None;
+        }
+        with_env(|env, a| env.call_method(a, "audioFocusRelease", "()V", &[]).map(|_| ()));
+    }
 }
 
 /// O comando que o Java manda: o código (veja [`command_of`]) e, no `seek`, a posição em ms.

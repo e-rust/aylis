@@ -50,7 +50,13 @@ public class AylisActivity extends NativeActivity {
     /** Resposta de um pedido a outro app: ok 1 = RESULT_OK, com o que ele devolveu. */
     static native void nativeLinkResult(long request, int ok, String text);
     /** Um comando dos controles de mídia do sistema: 0 tocar, 1 pausar, 2 alternar, 3 parar, 4 próxima, 5 anterior, 6 ir para (ms). */
+    /** O Voltar do Android 13 em diante (antes, a tecla chega pelo winit). */
+    static native void nativeBack();
+    /** A imagem que o teclado mandou, já no cache do app. */
+    static native void nativeKeyboardImage(String path);
     static native void nativeMediaCommand(int code, long positionMs);
+    /** A vez do som: 0 voltou, 1 perdida, 2 perdida por um tempo, 3 o fone saiu. */
+    static native void nativeAudioFocus(int code);
     /** A activity entrou (true) ou saiu (false) da janela pequena (Picture-in-Picture). */
     static native void nativePictureInPicture(boolean active);
     static native void nativeWindowSize(int width, int height);
@@ -2720,8 +2726,8 @@ public class AylisActivity extends NativeActivity {
 
     /**
      * Os arquivos que o app compartilha (cache/shared), lidos por outro app pelo content://
-     * (o FileProvider é do androidx, que o aylis não usa). Declarado no manifesto pela
-     * publicação quando o app usa o AppLink.
+     * (o FileProvider é do androidx, que o aylis não usa), e a imagem copiada. Declarado no
+     * manifesto de todo app: qualquer código pode copiar uma imagem.
      */
     public static class Files extends android.content.ContentProvider {
         static String mime(String name) {
@@ -2776,6 +2782,7 @@ public class AylisActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         mediaRelease();
+        audioFocusRelease();
         for (ClipFrame f : webframes.values()) {
             getWindowManager().removeViewImmediate(f);
         }
@@ -4394,6 +4401,230 @@ public class AylisActivity extends NativeActivity {
         }
     }
 
+    // ----- A tela de abertura fica até o primeiro desenho -----
+    // O sistema a tira quando a janela diz que desenhou. A NativeActivity responde logo, com a
+    // superfície ainda preta: aqui a resposta espera o primeiro quadro do aylis.
+
+    /** O app já desenhou uma vez neste processo. */
+    private static boolean drawn;
+    private Runnable drawingFinished;
+
+    @Override
+    public void surfaceRedrawNeededAsync(android.view.SurfaceHolder holder, Runnable finished) {
+        surfaceRedrawNeeded(holder);
+        if (drawn) {
+            finished.run();
+            return;
+        }
+        finishDrawing();
+        drawingFinished = finished;
+        // Um app que não desenha (um erro ao abrir) não fica preso na tela de abertura.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                finishDrawing();
+            }
+        }, 5000);
+    }
+
+    private void finishDrawing() {
+        Runnable finished = drawingFinished;
+        drawingFinished = null;
+        if (finished != null) {
+            finished.run();
+        }
+    }
+
+    /** O aylis apresentou o primeiro quadro. */
+    public void firstFrame() {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                drawn = true;
+                finishDrawing();
+            }
+        });
+    }
+
+    // ----- O Voltar do Android 13 em diante (o gesto com a prévia de para onde ele vai) -----
+
+    /** Numa classe à parte: antes do Android 13 os tipos do sistema não existem. */
+    private static final class Back implements android.window.OnBackInvokedCallback {
+        @Override
+        public void onBackInvoked() {
+            nativeBack();
+        }
+    }
+
+    private Object back;
+
+    /**
+     * Pega o Voltar para o app só enquanto há para onde voltar dentro dele. Solto, o gesto é do
+     * sistema, que mostra a prévia da tela inicial e põe o app em segundo plano.
+     */
+    public void catchBack(final boolean inside) {
+        if (Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (inside == (back != null)) {
+                    return;
+                }
+                if (inside) {
+                    back = new Back();
+                    getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, (Back) back);
+                } else {
+                    getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((Back) back);
+                    back = null;
+                }
+            }
+        });
+    }
+
+    // ----- A imagem na área de transferência (o texto é do Rust, pelo ClipboardManager) -----
+
+    private android.content.ClipDescription clipDescription() {
+        return ((android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClipDescription();
+    }
+
+    /** Há uma imagem copiada (de qualquer app)? Só pela descrição, sem ler. */
+    public boolean clipHasImage() {
+        android.content.ClipDescription d = clipDescription();
+        return d != null && d.hasMimeType("image/*");
+    }
+
+    /** A hora da última cópia (0: o Android não diz, com o app sem o foco). */
+    public long clipStamp() {
+        android.content.ClipDescription d = clipDescription();
+        return d == null ? 0 : d.getTimestamp();
+    }
+
+    /** Os bytes da imagem copiada (null: nenhuma, ou o outro app não a entregou). */
+    public byte[] clipReadImage() {
+        android.content.ClipData clip = ((android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).getPrimaryClip();
+        for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+            android.net.Uri uri = clip.getItemAt(i).getUri();
+            if (uri != null && "content".equals(uri.getScheme())) {
+                String type = getContentResolver().getType(uri);
+                if (type == null || type.startsWith("image/")) {
+                    return readUri(uri.toString());
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Copia uma imagem para os outros apps: data é o arquivo (width 0) ou os pixels RGBA. Fica em
+     * cache/shared, lida pelo provedor Files; o sistema dá a leitura a quem cola.
+     */
+    public boolean clipImage(byte[] data, int width, int height, String extension, String text, String html) {
+        try {
+            java.io.File dir = new java.io.File(getCacheDir(), "shared");
+            dir.mkdirs();
+            java.io.File[] old = dir.listFiles();
+            for (int i = 0; old != null && i < old.length; i++) {
+                if (old[i].getName().startsWith("aylis-clip-")) {
+                    old[i].delete();
+                }
+            }
+            java.io.File to = new java.io.File(dir, "aylis-clip-" + System.currentTimeMillis() + "." + extension);
+            try (java.io.OutputStream out = new java.io.FileOutputStream(to)) {
+                if (width > 0) {
+                    android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
+                    b.setPremultiplied(false);
+                    b.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(data));
+                    b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
+                    b.recycle();
+                } else {
+                    out.write(data);
+                }
+            }
+            android.net.Uri uri = android.net.Uri.parse("content://" + getPackageName() + ".aylis.files/" + to.getName());
+            java.util.ArrayList<String> types = new java.util.ArrayList<String>();
+            types.add(Files.mime(to.getName()));
+            if (html != null) {
+                types.add("text/html");
+            }
+            if (text != null) {
+                types.add("text/plain");
+            }
+            android.content.ClipData.Item item = html != null ? new android.content.ClipData.Item(text == null ? "" : text, html, null, uri)
+                : new android.content.ClipData.Item(text, null, uri);
+            ((android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE))
+                .setPrimaryClip(new android.content.ClipData("aylis", types.toArray(new String[0]), item));
+            return true;
+        } catch (Exception e) {
+            android.util.Log.w("aylis", "a imagem não foi copiada", e);
+            return false;
+        }
+    }
+
+    // ----- A vez do som (o foco de áudio): o MediaPlayer e o VideoPlayer pedem ao tocar -----
+    // O aviso de um pedido já trocado ou devolvido não vale (o próprio app, ao pedir de novo,
+    // perderia a vez para ele mesmo).
+
+    private android.media.AudioFocusRequest focusRequest;
+    private android.content.BroadcastReceiver focusNoisy;
+
+    /** Pede a vez: 0 música, 1 filme, 2 fala, 3 mensagem curta. false: o sistema não deu. */
+    public synchronized boolean audioFocus(int content) {
+        audioFocusRelease();
+        final android.media.AudioManager audio = (android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        android.media.AudioAttributes attributes = new android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(content == 0 ? android.media.AudioAttributes.CONTENT_TYPE_MUSIC
+                : content == 1 ? android.media.AudioAttributes.CONTENT_TYPE_MOVIE : android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build();
+        final android.media.AudioFocusRequest[] mine = new android.media.AudioFocusRequest[1];
+        mine[0] = new android.media.AudioFocusRequest.Builder(content == 3 ? android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT : android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes)
+            // Na fala, abaixar o som perde palavras: o sistema avisa, e o player pausa.
+            .setWillPauseWhenDucked(content >= 2)
+            .setOnAudioFocusChangeListener(new android.media.AudioManager.OnAudioFocusChangeListener() {
+                @Override
+                public void onAudioFocusChange(int change) {
+                    if (focusRequest != mine[0]) {
+                        return;
+                    }
+                    if (change > 0) {
+                        nativeAudioFocus(0);
+                    } else {
+                        nativeAudioFocus(change == android.media.AudioManager.AUDIOFOCUS_LOSS ? 1 : 2);
+                    }
+                }
+            }, new android.os.Handler(android.os.Looper.getMainLooper()))
+            .build();
+        if (audio.requestAudioFocus(mine[0]) != android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            return false;
+        }
+        focusRequest = mine[0];
+        focusNoisy = new android.content.BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, android.content.Intent intent) {
+                nativeAudioFocus(3);
+            }
+        };
+        // Só o sistema manda este aviso.
+        registerReceiver(focusNoisy, new android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        return true;
+    }
+
+    /** Devolve a vez do som. */
+    public synchronized void audioFocusRelease() {
+        android.media.AudioFocusRequest old = focusRequest;
+        focusRequest = null;
+        if (focusNoisy != null) {
+            unregisterReceiver(focusNoisy);
+            focusNoisy = null;
+        }
+        if (old != null) {
+            ((android.media.AudioManager) getSystemService(Context.AUDIO_SERVICE)).abandonAudioFocusRequest(old);
+        }
+    }
+
     // ----- MediaSession (os controles de mídia do sistema) -----
     // A sessão (android.media.session) recebe os botões do fone, do Bluetooth e do sistema; a
     // notificação de mídia (MediaStyle) põe o player na tela bloqueada e nas configurações
@@ -4730,7 +4961,7 @@ public class AylisActivity extends NativeActivity {
      * Mostra ou esconde o teclado (o aylis chama de qualquer thread). kind: 0 texto,
      * 1 senha, 2 número, 3 e-mail.
      */
-    public void showKeyboard(final boolean show, final int kind) {
+    public void showKeyboard(final boolean show, final int kind, final String[] images) {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -4740,6 +4971,7 @@ public class AylisActivity extends NativeActivity {
                 }
                 if (show) {
                     input.kind = kind;
+                    input.images = images;
                     input.requestFocus();
                     imm.restartInput(input);
                     imm.showSoftInput(input, 0);
@@ -4862,6 +5094,8 @@ public class AylisActivity extends NativeActivity {
 
     static class InputView extends View {
         int kind;
+        /** Os tipos de imagem que o campo aceita do teclado (vazio: nenhum). */
+        String[] images = new String[0];
 
         InputView(Context context) {
             super(context);
@@ -4897,6 +5131,7 @@ public class AylisActivity extends NativeActivity {
             info.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_DONE;
             info.initialSelStart = 0;
             info.initialSelEnd = 0;
+            info.contentMimeTypes = images;
             return new Connection(this);
         }
     }
@@ -4908,9 +5143,75 @@ public class AylisActivity extends NativeActivity {
     static class Connection extends BaseInputConnection {
         /** Os modificadores apertados que chegaram como tecla própria (o Shift antes da letra). */
         private int held;
+        private final InputView view;
 
-        Connection(View view) {
+        Connection(InputView view) {
             super(view, true);
+            this.view = view;
+        }
+
+        /**
+         * A figurinha, o GIF ou a imagem do teclado: copiada para o cache do app (o content://
+         * dele só vale agora) numa thread, e o campo recebe o caminho.
+         */
+        @Override
+        public boolean commitContent(final android.view.inputmethod.InputContentInfo content, int flags, android.os.Bundle opts) {
+            final android.content.ClipDescription description = content.getDescription();
+            final Context context = view.getContext();
+            String accepted = null;
+            for (String type : view.images) {
+                if (description.hasMimeType(type)) {
+                    // O tipo de verdade: o campo pode aceitar image/* de uma vez.
+                    accepted = description.filterMimeTypes(type)[0];
+                    break;
+                }
+            }
+            if (accepted == null) {
+                return false;
+            }
+            final boolean granted = (flags & INPUT_CONTENT_GRANT_READ_URI_PERMISSION) != 0;
+            if (granted) {
+                try {
+                    content.requestPermission();
+                } catch (Exception e) {
+                    return false;
+                }
+            }
+            final String extension = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(accepted);
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    java.io.File dir = new java.io.File(context.getCacheDir(), "keyboard");
+                    dir.mkdirs();
+                    // As de ontem já foram usadas (o app copia a que quiser guardar).
+                    java.io.File[] old = dir.listFiles();
+                    long limit = System.currentTimeMillis() - 24L * 3600 * 1000;
+                    for (int i = 0; old != null && i < old.length; i++) {
+                        if (old[i].lastModified() < limit) {
+                            old[i].delete();
+                        }
+                    }
+                    java.io.File to = new java.io.File(dir, java.util.UUID.randomUUID() + "." + (extension == null ? "img" : extension));
+                    try (java.io.InputStream in = context.getContentResolver().openInputStream(content.getContentUri());
+                         java.io.OutputStream out = new java.io.FileOutputStream(to)) {
+                        byte[] buf = new byte[1 << 16];
+                        int n;
+                        while ((n = in.read(buf)) > 0) {
+                            out.write(buf, 0, n);
+                        }
+                        out.close();
+                        nativeKeyboardImage(to.getPath());
+                    } catch (Exception e) {
+                        android.util.Log.w("aylis", "a imagem do teclado não abriu", e);
+                        to.delete();
+                    } finally {
+                        if (granted) {
+                            content.releasePermission();
+                        }
+                    }
+                }
+            }, "aylis-keyboard-image").start();
+            return true;
         }
 
         /** O lado do Shift, do Ctrl, do Alt ou da tecla Meta; 0: não é modificador. */

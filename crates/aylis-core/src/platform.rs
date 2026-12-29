@@ -2236,6 +2236,8 @@ pub struct Services {
     /// Os controles de mídia do sistema (`MediaSession`): o SMTC do Windows, o MPRIS do Linux,
     /// o Media Session do navegador, o `MPNowPlayingInfoCenter` do macOS e do iOS.
     pub media_session: Option<Box<dyn MediaSessionService>>,
+    /// A vez do som entre os apps (o `MediaPlayer` e o `VideoPlayer` pedem ao tocar): o Android.
+    pub audio_focus: Option<Box<dyn AudioFocusService>>,
     /// As ações do aparelho (`WakeAppAction`, `NotifyAction`) e as regras do `PushTrigger`
     /// executadas pela plataforma, também com o app fechado. Sem ele, os componentes fazem o
     /// que dá com o app aberto (mostrar o form, a notificação comum).
@@ -2518,6 +2520,57 @@ pub trait MediaSessionService {
     fn update(&mut self, now: &NowPlaying);
     /// Termina a sessão (o app sai dos controles do sistema).
     fn stop(&mut self);
+}
+
+/// O que o player toca, para o sistema saber como dividir o som com os outros apps (a
+/// propriedade `audio_content` do `MediaPlayer` e do `VideoPlayer`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AudioContent {
+    /// Música: um aviso curto de outro app só abaixa o som, sem parar.
+    #[default]
+    Music,
+    /// O som de um filme ou de um vídeo.
+    Movie,
+    /// Fala (um podcast, uma aula): um aviso curto de outro app pausa, para nada se perder.
+    Speech,
+    /// Uma mensagem de voz ou um trecho curto: o app que tocava música volta quando ela termina.
+    Message,
+}
+
+impl crate::prop::PropEnum for AudioContent {
+    const NAMES: &'static [&'static str] = &["music", "movie", "speech", "message"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Music, Self::Movie, Self::Speech, Self::Message].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// O que o sistema avisa a quem está com a vez do som.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioFocusEvent {
+    /// A vez voltou, depois de um [`LostForNow`](Self::LostForNow).
+    Gained,
+    /// Outro app tomou a vez e não vai devolver.
+    Lost,
+    /// Outro app tomou a vez por um tempo.
+    LostForNow,
+    /// O fone (com ou sem fio) saiu: o som iria para o alto-falante.
+    Unplugged,
+}
+
+/// Quem recebe os avisos da vez do som (de qualquer thread).
+pub type AudioFocusSink = std::sync::Arc<dyn Fn(AudioFocusEvent) + Send + Sync>;
+
+/// A vez do som entre os apps (o foco de áudio do Android). Uma por app: os players dividem. Onde
+/// o sistema não tem isso, o serviço fica vazio e os players tocam direto.
+pub trait AudioFocusService {
+    /// Pede a vez. `false`: o sistema não deu (uma ligação em curso). Os avisos chegam por
+    /// `events` até o [`release`](Self::release) ou outro pedido.
+    fn request(&mut self, content: AudioContent, events: AudioFocusSink) -> bool;
+    /// Devolve a vez.
+    fn release(&mut self);
 }
 
 static PUSH_EVENTS: std::sync::Mutex<Vec<PushEvent>> = std::sync::Mutex::new(Vec::new());

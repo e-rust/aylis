@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "何も録画されませんでした。キーフレームが届いていません",
   "o pacote de AAC está cortado": "AAC パケットが途中で切れています",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "AAC は {0} Hz で届きましたが、録画は {1} Hz で開かれています",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "拒否されたリクエストが多すぎるため、アクセスを一時的にブロックしました"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "拒否されたリクエストが多すぎるため、アクセスを一時的にブロックしました",
+  "outro app está usando o som agora": "別のアプリが現在音声を使用しています"
 }

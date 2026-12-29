@@ -3,7 +3,7 @@
   "summary": {
     "targets": 549,
     "failed": 0,
-    "tests": 3386,
+    "tests": 3393,
     "skipped": 45
   },
   "targets": {
@@ -1029,7 +1029,7 @@
     },
     "aylis-controls/questions": {
       "status": "ok",
-      "passed": 7,
+      "passed": 9,
       "failed": 0,
       "ignored": 0
     },
@@ -2463,7 +2463,7 @@
     },
     "aylis-media/lib": {
       "status": "ok",
-      "passed": 61,
+      "passed": 65,
       "failed": 0,
       "ignored": 1
     },
@@ -2886,7 +2886,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 264,
+      "passed": 265,
       "failed": 0,
       "ignored": 2
     },

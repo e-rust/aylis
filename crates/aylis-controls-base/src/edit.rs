@@ -125,6 +125,9 @@ pub struct Edit {
     /// Celular: a faixa de sugestões e a correção automática do teclado do sistema
     /// (desligue em códigos, logins, identificadores).
     pub keyboard_suggestions: bool,
+    /// Os tipos de imagem que o teclado do celular pode mandar (`image/gif`, `image/png`), com o
+    /// `on_keyboard_image` ligado; vazio: PNG, JPEG, GIF e WebP.
+    pub keyboard_image_types: Vec<String>,
     /// O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no
     /// toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre
     /// quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão.
@@ -244,6 +247,7 @@ impl Default for Edit {
             language: String::new(),
             spell_provider: None,
             keyboard_suggestions: true,
+            keyboard_image_types: Vec::new(),
             text_menu: true,
             caret_color: None,
             caret_width: 1.5,
@@ -1086,12 +1090,13 @@ impl Component for Edit {
         language: String => "Behavior",
         spell_provider: Option<ComponentId> => "Behavior",
         keyboard_suggestions: bool => "Behavior",
+        keyboard_image_types: Vec<String> => "Behavior",
         text_menu: bool => "Behavior",
         caret_color: Option<Color> => "Caret",
         caret_width: f32 => "Caret",
         caret_style: CaretStyle => "Caret",
         caret_blink: u32 as Duration => "Caret";
-        events: on_change: String, on_caret_move: (), on_paste: String;
+        events: on_change: String, on_caret_move: (), on_paste: String, on_keyboard_image: String;
         computed: sel_start: usize => sel_start / set_sel_start,
             sel_length: usize => sel_length / set_sel_length,
             sel_text: String => sel_text / set_sel_text;

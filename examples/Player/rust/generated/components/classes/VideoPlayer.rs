@@ -79,6 +79,18 @@ impl VideoPlayer {
     pub fn set_output(self, ui: &mut Ui, value: &[OutputSpec]) {
         handles::write(ui, self.id, "output", PropValue::String(OutputSpec::list_text(value)))
     }
+    pub fn audio_focus(self, ui: &Ui) -> bool {
+        handles::read(ui, self.id, "audio_focus").and_then(|v| v.to_bool().ok()).unwrap_or_default()
+    }
+    pub fn set_audio_focus(self, ui: &mut Ui, value: bool) {
+        handles::write(ui, self.id, "audio_focus", value)
+    }
+    pub fn audio_content(self, ui: &Ui) -> aylis::prelude::AudioContent {
+        handles::read_enum::<aylis::prelude::AudioContent>(ui, self.id, "audio_content")
+    }
+    pub fn set_audio_content(self, ui: &mut Ui, value: aylis::prelude::AudioContent) {
+        handles::write(ui, self.id, "audio_content", PropValue::enum_value(value))
+    }
     pub fn show_video(self, ui: &Ui) -> bool {
         handles::read(ui, self.id, "show_video").and_then(|v| v.to_bool().ok()).unwrap_or_default()
     }
@@ -216,6 +228,12 @@ impl VideoPlayer {
     }
     pub fn set_on_frame(self, ui: &mut Ui, value: impl Into<String>) {
         handles::write(ui, self.id, "on_frame", Into::<String>::into(value))
+    }
+    pub fn on_audio_focus_change(self, ui: &Ui) -> String {
+        handles::text(ui, handles::read(ui, self.id, "on_audio_focus_change"))
+    }
+    pub fn set_on_audio_focus_change(self, ui: &mut Ui, value: impl Into<String>) {
+        handles::write(ui, self.id, "on_audio_focus_change", Into::<String>::into(value))
     }
     pub fn left(self, ui: &Ui) -> f64 {
         handles::read(ui, self.id, "left").and_then(|v| v.to_f64().ok()).unwrap_or_default()

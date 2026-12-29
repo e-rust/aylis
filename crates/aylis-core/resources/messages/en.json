@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "nothing was recorded: no keyframe arrived",
   "o pacote de AAC está cortado": "the AAC packet is truncated",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "the AAC arrived at {0} Hz, but the recording was opened with {1} Hz",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Access blocked for a while because of too many refused requests"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Access blocked for a while because of too many refused requests",
+  "outro app está usando o som agora": "another app is using the sound right now"
 }

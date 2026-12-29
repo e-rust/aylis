@@ -36,6 +36,7 @@ Editor de código com realce de sintaxe, números de linha, minimapa e dobra de 
 | `language` | Idioma | texto | Idioma da correção e das sugestões; vazio: o do sistema. |
 | `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
+| `keyboard_image_types` | Imagens aceitas do teclado | lista de textos (`["a", "b"]`) | Os tipos de imagem que o teclado do celular pode mandar (`image/gif`, `image/png`), com o `on_keyboard_image` ligado; vazio: PNG, JPEG, GIF e WebP. |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 | `suggest_triggers` | Gatilhos de sugestão | texto | Os caracteres que, no começo de uma palavra, pedem sugestões ao app (`@#`, por exemplo): o `on_suggest` leva o trecho do gatilho até o cursor, e o app responde com o `show_suggestions`. O `@` no meio de um e-mail não pede. Vazio (o padrão): nenhum. |
 
@@ -97,6 +98,7 @@ Editor de código com realce de sintaxe, números de linha, minimapa e dobra de 
 | `on_bookmarks_change` | — | — |  |
 | `on_line_marks_change` | — | — |  |
 | `on_paste` | — | — | sim (recusar com a exceção) |
+| `on_keyboard_image` | — | — |  |
 | `on_suggest` | — | — |  |
 | `on_suggestion_pick` | — | — |  |
 | `on_hover_word` | o mouse parou numa palavra pelo tempo da dica (`word` e `index`; uma vez por palavra) | — |  |

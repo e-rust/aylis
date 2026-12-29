@@ -6,7 +6,7 @@
 //! que quer ([`text`], [`html`], [`image`], [`data`]).
 //!
 //! A plataforma ([`ClipboardService`]) guarda o que souber: o Windows guarda tudo; o Linux e
-//! o macOS, texto, HTML e imagem; o Android, texto e HTML; o navegador, o texto. O que ela
+//! o macOS, texto, HTML e imagem; o Android também; o navegador, o texto. O que ela
 //! não guardar fica numa cópia no próprio processo, que vale enquanto ninguém copiar outra
 //! coisa (a plataforma conta as mudanças ou, sem isso, o texto dela continua o mesmo). Sem
 //! serviço nenhum (testes, o designer), só a cópia do processo.
@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 use crate::image::{Image, ImageSource};
 use crate::platform::ClipboardService;
-use crate::Ui;
+use crate::{ComponentId, Ui};
 
 /// O texto simples.
 pub const TEXT: &str = "text/plain";
@@ -28,6 +28,27 @@ pub const COMPONENTS: &str = "application/x-aylis-components+json";
 /// Os arquivos copiados (no Explorer, no Finder): a lista de `file://`, um por linha. No
 /// Windows vira o `CF_HDROP`; no navegador, fica no processo.
 pub const FILES: &str = "text/uri-list";
+
+/// Os tipos de imagem aceitos do teclado do celular quando o campo não diz os seus.
+pub const KEYBOARD_IMAGES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+/// Os tipos de imagem que o campo com o foco aceita do teclado (a figurinha, o GIF): os do
+/// `keyboard_image_types` dele, ou os de sempre. Sem o `on_keyboard_image` ligado, nenhum, e o
+/// teclado diz que o app não aceita.
+pub fn keyboard_image_types(ui: &Ui, form: ComponentId) -> Vec<String> {
+    let Some(field) = ui.focused(form).filter(|&f| ui.listens(f, "on_keyboard_image")) else { return Vec::new() };
+    let own = ui.get_prop(field, "keyboard_image_types").and_then(|v| v.to_list()).unwrap_or_default();
+    let own: Vec<String> = own.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    if own.is_empty() { KEYBOARD_IMAGES.iter().map(|t| t.to_string()).collect() } else { own }
+}
+
+/// O teclado mandou uma imagem: a plataforma já a gravou em `path` (o cache do app), e o campo
+/// com o foco avisa no `on_keyboard_image`. `false`: o campo de agora não recebe imagem.
+pub fn keyboard_image(ui: &mut Ui, form: ComponentId, path: &str) -> bool {
+    let Some(field) = ui.focused(form).filter(|&f| ui.listens(f, "on_keyboard_image")) else { return false };
+    ui.fire(field, "on_keyboard_image", &crate::EventArgs::Text(path.to_string()));
+    true
+}
 
 /// Os pixels RGBA (sem pré-multiplicar) de uma imagem: os RGBA como estão, os BGRA
 /// convertidos. Um arquivo codificado fica para quem sabe decodificar (a plataforma, o

@@ -542,5 +542,6 @@
   "nada foi gravado: nenhum quadro-chave chegou": "rien n'a été enregistré : aucune image clé n'est arrivée",
   "o pacote de AAC está cortado": "le paquet AAC est tronqué",
   "o AAC chegou a {0} Hz, e a gravação foi aberta com {1} Hz": "l'AAC est arrivé à {0} Hz, mais l'enregistrement a été ouvert à {1} Hz",
-  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Accès bloqué pour un temps : trop de requêtes refusées"
+  "Acesso bloqueado por um tempo, por muitos pedidos recusados": "Accès bloqué pour un temps : trop de requêtes refusées",
+  "outro app está usando o som agora": "une autre application utilise le son en ce moment"
 }

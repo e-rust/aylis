@@ -188,3 +188,47 @@ fn the_back_key_asks_the_top_form_first() {
     ui2.answer(token, Answer::Accepted(vec![]));
     assert_eq!(*ran.borrow(), 3, "sem `handled`: o de sempre");
 }
+
+/// O Voltar fica com o sistema (a prévia do Android) só quando sairia do app.
+#[test]
+fn the_back_gesture_belongs_to_the_system_only_on_the_way_out() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    assert!(!ui.back_stays_inside(), "sem tela aberta");
+    let main = ui.add_root(Form::new("principal", 200.0, 200.0));
+    ui.show(main).unwrap();
+    assert!(!ui.back_stays_inside());
+    let other = ui.add_root(Form::new("detalhe", 200.0, 200.0));
+    ui.show(other).unwrap();
+    assert!(ui.back_stays_inside(), "fecha a tela de cima");
+    ui.close(other);
+    assert!(!ui.back_stays_inside());
+    ui.on(main, "on_back", |ui, _, _| ui.reply("handled", true));
+    assert!(ui.back_stays_inside(), "o app decide");
+}
+
+/// A imagem do teclado vai para o campo com o foco, só com o evento ligado.
+#[test]
+fn the_keyboard_image_goes_to_the_focused_field() {
+    use aylis_core::clipboard::{KEYBOARD_IMAGES, keyboard_image, keyboard_image_types};
+    for class in ["Edit", "Memo"] {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("conversa", 200.0, 200.0));
+        let field = ui.create(class, Some(form)).unwrap();
+        ui.set_focus(field);
+        assert!(keyboard_image_types(&ui, form).is_empty());
+        assert!(!keyboard_image(&mut ui, form, "a.gif"));
+        let got = Rc::new(RefCell::new(Vec::new()));
+        let g = got.clone();
+        ui.on(field, "on_keyboard_image", move |_, _, args| {
+            let EventArgs::Text(path) = args else { panic!("{args:?}") };
+            g.borrow_mut().push(path.clone());
+        });
+        assert_eq!(keyboard_image_types(&ui, form), KEYBOARD_IMAGES);
+        ui.set_prop(field, "keyboard_image_types", [" image/gif", ""]).unwrap();
+        assert_eq!(keyboard_image_types(&ui, form), ["image/gif"]);
+        assert!(keyboard_image(&mut ui, form, "a.gif"));
+        assert_eq!(*got.borrow(), ["a.gif"]);
+    }
+}
