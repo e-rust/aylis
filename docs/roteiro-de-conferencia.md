@@ -3968,3 +3968,6 @@ O que precisa de Mac, celular ou outro hardware está em
 
 551. **A prévia do gesto de voltar, no Android 13 em diante** (29/12). Na primeira tela, o gesto mostra a tela de início por trás do app; com um form aberto por cima, uma tela na pilha ou um `on_back` ligado, o app volta por dentro, como antes. Conferido no emulador com Android 16. No Android 12 e anteriores nada muda, mas isso não foi conferido num aparelho. Teste `the_back_gesture_belongs_to_the_system_only_on_the_way_out`.
      *Esperado:* arrastar devagar da borda na primeira tela mostra a prévia; num form aberto, fecha o form.
+
+552. **A biblioteca do D-Bus no Linux** (29/12). O zbus foi da 5.13.2 para a 5.19.2, que corrige três falhas de segurança (RUSTSEC-2026-0724, 0740 e 0741); a exceção aceita na 0.33.4 saiu do `deny.toml`. Conferido no WSL: os testes da janela e uma notificação mandada e atualizada pelo barramento. Numa sessão gráfica completa, não.
+     *Esperado:* no Linux, a bandeja, as notificações, o tema claro ou escuro e o leitor de tela continuam funcionando.

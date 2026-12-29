@@ -39,11 +39,6 @@ ignore = [
     # existe compilando com o nightly; o Aylis compila no estável. Nem o snow 0.10 (o mais
     # novo, 29/11) passou para o curve25519-dalek 5; sai quando passar (e o ed25519-dalek 3).
     { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4 via snow e ed25519-dalek: o AVX-512 só existe no nightly" },
-    # zbus 5 (só no Linux: a acessibilidade, a bandeja, o portal da captura e o push): outro
-    # programa do mesmo computador pode mandar uma mensagem que corta o app do D-Bus até ele
-    # reabrir. Só o zbus 6.9 corrige, e nem o accesskit_unix 0.24.2 (o mais novo, 27/12) saiu
-    # do 5. Aceito pelo autor em 27/12 para a 0.33.4; sai quando o accesskit passar para o 6.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5 via accesskit_unix: sem versão corrigida que o accesskit aceite" },
 ]
 
 [licenses]
