@@ -239,6 +239,40 @@ pub fn summary(report: &Report) -> (usize, usize) {
     (hit, total)
 }
 
+/// `coverage`: os handlers dos forms que nenhum uso ou teste do app disparou e, havendo, a cobertura por
+/// linha do último "Executar com cobertura".
+pub fn tool(project: &Project, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    if args.get("clear").and_then(Value::as_bool).unwrap_or(false) {
+        aylis_project::coverage::clear(project)?;
+    }
+    let report = aylis_project::coverage::project_report(project);
+    let mut out = aylis_project::coverage::report_json(project, &report);
+    if report.since_ms == 0 && report.total() > 0 {
+        out["note"] = serde_json::json!("nada rodou ainda: execute o app pela IDE (run_without_debug) e use-o, ou comande pelo app_command; cada handler que disparar sai da lista");
+    }
+    // A cobertura por linha do último "Executar com cobertura" (item 38, 4c), se houver.
+    let lines = load(&report_path(project));
+    if !lines.is_empty() {
+        out["lines"] = report_json(&project.code_dir(), &lines);
+    }
+    Ok(out)
+}
+
+/// A cobertura por linha, por arquivo (relativo à pasta do código): quantas rodaram, quantas
+/// têm código e os trechos que não rodaram (`12-15, 20`).
+pub fn report_json(code_dir: &std::path::Path, report: &Report) -> serde_json::Value {
+    let (hit, total) = summary(report);
+    let files: Vec<serde_json::Value> = report
+        .iter()
+        .map(|(file, lines)| {
+            let shown = file.strip_prefix(code_dir).map(|p| p.display().to_string().replace('\\', "/")).unwrap_or_else(|_| file.display().to_string());
+            let covered = lines.values().filter(|&&c| c > 0).count();
+            serde_json::json!({ "file": shown, "hit": covered, "lines": lines.len(), "missed": missed_ranges(lines) })
+        })
+        .collect();
+    serde_json::json!({ "hit": hit, "lines": total, "files": files })
+}
+
 /// As linhas que não rodaram, em trechos (`12-15, 20`), para o resumo de quem não vê a tela.
 pub fn missed_ranges(lines: &BTreeMap<u32, u64>) -> String {
     let mut parts: Vec<String> = Vec::new();

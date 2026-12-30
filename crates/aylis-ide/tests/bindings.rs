@@ -37,7 +37,16 @@ fn the_old_data_controls_no_longer_exist() {
     let old = json!({ "aylis": 1, "root": { "class": "Form", "name": "frmAntigo", "children": [
         { "class": "DBEdit", "name": "edtNome", "data_source": "ds", "data_field": "nome" }
     ] } });
-    let err = Document::from_json(&old.to_string()).err().expect("o DBEdit não abre mais");
+    // A IDE abre com uma caixa no lugar e o aviso, sem perder o que está no arquivo; o app recusa.
+    let doc = Document::from_json(&old.to_string()).unwrap();
+    assert!(doc.load_warnings.iter().any(|w| w.contains("DBEdit")), "{:?}", doc.load_warnings);
+    let edit = doc.ui.find_in(doc.root, "edtNome").unwrap();
+    assert_eq!(aylis_json::unknown_class(&doc.ui, edit), Some("DBEdit"));
+    let saved: serde_json::Value = serde_json::from_str(&doc.to_json().unwrap()).unwrap();
+    assert_eq!(saved["root"]["children"], old["root"]["children"]);
+    let mut app = aylis_core::Ui::new();
+    aylis_controls::register(&mut app);
+    let err = aylis_json::load_value(&mut app, &old, None).unwrap_err().to_string();
     assert!(err.contains("DBEdit"), "{err}");
 }
 

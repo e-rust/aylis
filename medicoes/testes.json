@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 549,
+    "targets": 552,
     "failed": 0,
-    "tests": 3393,
+    "tests": 3406,
     "skipped": 45
   },
   "targets": {
@@ -1963,6 +1963,18 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-designer/lib": {
+      "status": "ok",
+      "passed": 9,
+      "failed": 0,
+      "ignored": 0
+    },
+    "aylis-designer/other_aylis": {
+      "status": "ok",
+      "passed": 2,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-devlink/lib": {
       "status": "ok",
       "passed": 3,
@@ -2163,7 +2175,7 @@
     },
     "aylis-ide/lib": {
       "status": "ok",
-      "passed": 62,
+      "passed": 51,
       "failed": 0,
       "ignored": 1
     },
@@ -2313,7 +2325,7 @@
     },
     "aylis-json/json": {
       "status": "ok",
-      "passed": 25,
+      "passed": 26,
       "failed": 0,
       "ignored": 0
     },
@@ -2613,7 +2625,7 @@
     },
     "aylis-project/lib": {
       "status": "ok",
-      "passed": 30,
+      "passed": 32,
       "failed": 0,
       "ignored": 0
     },
@@ -2886,7 +2898,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 265,
+      "passed": 272,
       "failed": 0,
       "ignored": 2
     },
@@ -2895,6 +2907,12 @@
       "passed": 0,
       "failed": 0,
       "ignored": 2
+    },
+    "aylis-tools/mcp_without_ide": {
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-tools/prelude_names": {
       "status": "ok",

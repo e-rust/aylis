@@ -19,6 +19,9 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod dev_server;
+pub mod profile_data;
 // Os testes do navegador pelo CDP (o WebSocket do `tungstenite`, só no desktop).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod browser_tests;
@@ -51,6 +54,10 @@ pub mod linux_deps;
 pub mod lsp;
 pub mod library;
 pub mod mcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod mcp_direct;
+pub mod mcp_image;
+pub mod new_project;
 pub mod packages;
 pub mod build;
 pub mod build_index;
@@ -84,6 +91,7 @@ pub mod touched;
 pub mod trust;
 pub mod updates;
 pub mod vcruntime;
+pub mod versions;
 pub mod wsl;
 
 use std::path::{Path, PathBuf};
@@ -174,6 +182,14 @@ impl Target {
             Target::Linux => "linux",
             Target::WindowsArm64 => "windows-arm64",
         }
+    }
+
+    /// O alvo pelo id (`from_id`) ou pelo nome da tela; o erro diz os que valem.
+    pub fn parse(name: &str) -> Result<Target, String> {
+        let wanted = name.trim().to_lowercase();
+        Target::from_id(&wanted)
+            .or_else(|| Target::ALL.into_iter().find(|t| format!("{t:?}").to_lowercase() == wanted || t.name().to_lowercase() == wanted))
+            .ok_or_else(|| format!("alvo desconhecido: {name} (desktop, linux, windows-arm64, android, web, ios)"))
     }
 
     pub fn from_id(id: &str) -> Option<Target> {

@@ -300,8 +300,9 @@ fn references_in(project: &Project, ui: &mut aylis_core::Ui, layouts: &[(&crate:
         out.push(Issue::warning("", "", format!("o estilo '{style}' do tema usa a cor '{name}', que o tema não tem (pinta transparente)")));
     }
     crate::install_font_names(ui, project);
+    let other = crate::catalog::other(project);
     for (entry, layout) in layouts {
-        let root = match aylis_json::load(ui, &layout.to_string(), None) {
+        let root = match load_for(ui, layout, other.as_deref()) {
             Ok(root) => root,
             Err(e) => {
                 // A mensagem começa pelo caminho (`frmX > pnl > btnMenu: ...`): o componente é
@@ -322,7 +323,9 @@ fn references_in(project: &Project, ui: &mut aylis_core::Ui, layouts: &[(&crate:
                 if ui.prop_info(id, key).is_none_or(|p| p.kind != PropKind::Component) {
                     continue;
                 }
-                if !matches!(ui.get_prop(id, key), Ok(PropValue::Component(Some(_)))) {
+                // O alvo de uma classe que só o Aylis do projeto tem não resolve aqui.
+                let newer = other.as_ref().is_some_and(|o| nodes(layout).iter().any(|n| name_of(n) == target && o.newer_class(class_of(n))));
+                if !newer && !matches!(ui.get_prop(id, key), Ok(PropValue::Component(Some(_)))) {
                     out.push(Issue::error(&entry.name, name, format!("o {key} aponta para {target}, que não existe")));
                 }
             }
@@ -349,6 +352,67 @@ fn code_files(project: &Project) -> Vec<(std::path::PathBuf, String)> {
                 }
             } else if let Ok(text) = std::fs::read_to_string(&path) {
                 out.push((path, text));
+            }
+        }
+    }
+    out
+}
+
+/// Carrega o form como o app carregaria. Com o projeto noutro Aylis, o que só ele tem não é erro.
+fn load_for(ui: &mut aylis_core::Ui, layout: &serde_json::Value, other: Option<&crate::catalog::OtherAylis>) -> Result<aylis_core::ComponentId, String> {
+    let Some(other) = other else { return aylis_json::load_value(ui, layout, None).map_err(|e| e.to_string()) };
+    let (root, warnings) = aylis_json::load_value_keeping(ui, layout, None).map_err(|e| e.to_string())?;
+    match warnings.into_iter().find(|w| !only_newer(other, layout, w)) {
+        Some(error) => {
+            ui.free(root);
+            Err(error.to_string())
+        }
+        None => Ok(root),
+    }
+}
+
+/// O erro ao carregar o layout é só de estas ferramentas serem mais antigas que o Aylis do projeto: a
+/// classe, a propriedade ou o valor que ele tem, ou uma referência a um componente de uma dessas classes.
+pub fn only_newer(other: &crate::catalog::OtherAylis, layout: &serde_json::Value, error: &aylis_json::Error) -> bool {
+    use aylis_json::Error;
+    let nodes = nodes(layout);
+    match error {
+        Error::Component { source: aylis_core::Error::UnknownClass(class), .. } => other.newer_class(class),
+        Error::Property { path, property, .. } => {
+            let name = path.rsplit(" > ").next().unwrap_or_default();
+            nodes.iter().filter(|n| name_of(n) == name).any(|n| {
+                let (class, value) = (class_of(n), &n[property.as_str()]);
+                let to_newer = value.as_str().is_some_and(|t| nodes.iter().any(|n| name_of(n) == t && other.newer_class(class_of(n))));
+                other.newer_prop(class, property) || other.value_differs(class, property, value, false) || to_newer
+            })
+        }
+        _ => false,
+    }
+}
+
+fn class_of(node: &serde_json::Value) -> &str {
+    node.get("class").and_then(|c| c.as_str()).unwrap_or_default()
+}
+
+/// O que os forms usam e o Aylis do projeto não tem (uma versão anterior à destas ferramentas): o app
+/// recusaria o form ao abrir.
+fn version_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
+    let Some(other) = crate::catalog::other(project) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (entry, layout) in layouts {
+        for node in nodes(layout) {
+            let class = class_of(node);
+            let mut push = |what: String| out.push(Issue::error(&entry.name, name_of(node), format!("o Aylis do projeto ({}) não tem {what}", other.label)));
+            if other.lacks_class(class) {
+                push(format!("a classe {class}"));
+                continue;
+            }
+            for (key, value) in node.as_object().into_iter().flatten() {
+                if other.lacks_prop(class, key) {
+                    push(format!("{class}.{key}"));
+                } else if other.value_differs(class, key, value, true) {
+                    push(format!("o valor {value} de {class}.{key}"));
+                }
             }
         }
     }
@@ -703,7 +767,8 @@ fn checked_version(project: &Project) -> String {
     settings.forms.clear();
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(&settings).unwrap_or_default().hash(&mut h);
-    format!("{CHECK_VERSION} {} {:016x}", env!("CARGO_PKG_VERSION"), h.finish())
+    let other = crate::catalog::other(project).map(|o| o.label.clone()).unwrap_or_default();
+    format!("{CHECK_VERSION} {} {other} {:016x}", crate::catalog::AYLIS_VERSION, h.finish())
 }
 
 /// Os nomes dos forms do projeto (em minúsculas → como está no projeto).
@@ -801,6 +866,7 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
     found.extend(api_handlers_in(project, &fresh));
     found.extend(assets_in(project, &fresh));
     found.extend(data_fields_in(&loaded));
+    found.extend(version_in(project, &loaded));
     if let Some(ui) = ui.as_deref_mut() {
         found.extend(references_in(project, ui, &loaded));
     }
@@ -839,6 +905,7 @@ fn project_all(project: &Project, ui: Option<&mut aylis_core::Ui>, web: bool, la
     out.extend(api_clients_in(project));
     out.extend(assets_in(project, layouts));
     out.extend(data_fields_in(layouts));
+    out.extend(version_in(project, layouts));
     if let Some(ui) = ui {
         out.extend(references_in(project, ui, layouts));
     }

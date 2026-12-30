@@ -28,8 +28,7 @@ impl ListProperties {
     }
 
     fn load() -> Self {
-        let path = crate::codegen::resources_dir().join("components.json");
-        let catalog: serde_json::Map<String, Value> = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let catalog = crate::catalog::own();
         let of = |props: &Value| -> HashSet<String> {
             props.as_object().into_iter().flatten().filter(|(k, v)| !k.contains('(') && v.as_str() == Some("list")).map(|(k, _)| k.clone()).collect()
         };

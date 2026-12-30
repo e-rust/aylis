@@ -11,6 +11,8 @@ use aylis_core::{Align, ComponentId, Ui};
 use aylis_project::Project;
 use aylis_project::assets::{self, FontEntry};
 
+pub use aylis_designer::project::{IdeResources, register_icons_in, register_used_icons};
+
 use crate::dialogs::{combo_text, field, new_dialog, run, text_of};
 use crate::widgets::{caption, label, muted};
 
@@ -601,64 +603,7 @@ pub fn icons(
     });
 }
 
-/// Os ícones de pacote citados no form `form` (o arquivo dele) e nos forms que ele cita pelo
-/// nome (frames e DataModules) ficam disponíveis no `ui` do designer (só eles; o pacote inteiro
-/// tem milhares), e o pacote do app (`assets/icons/app.txt`) inteiro. Antes eram os citados no
-/// projeto todo, lido a cada form aberto: 320 ms por form no ERP de 1009 forms (07/11).
-pub fn register_used_icons(ui: &mut Ui, project: &Project, form: Option<&std::path::Path>) {
-    let mut used: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> = Default::default();
-    if let Some(text) = form.and_then(|f| std::fs::read_to_string(f).ok()) {
-        let cited = project.forms.iter().filter(|e| text.contains(&format!("\"{}\"", e.name))).map(|e| project.file(&e.file));
-        let texts = std::iter::once(text.clone()).chain(cited.filter(|p| Some(p.as_path()) != form).filter_map(|p| std::fs::read_to_string(p).ok()));
-        for t in texts {
-            for (pack, names) in aylis_project::codegen::icons_cited_in(&t) {
-                used.entry(pack).or_default().extend(names);
-            }
-        }
-    }
-    register_icons(ui, used);
-    if let Ok(text) = std::fs::read_to_string(project.dir().join("assets/icons/app.txt")) {
-        let _ = ui.register_icon_pack("app", &text);
-    }
-}
-
-/// Os ícones de pacote citados num texto (um layout, um valor de propriedade) ficam disponíveis
-/// no `ui` do designer, vindos dos pacotes da IDE. O `set_layout` e o `set_property` do MCP
-/// chamam: antes só os do form salvo apareciam, e os botões ficavam vazios até o primeiro
-/// "Gerar código" (o relatório do player de música, 21/11).
-pub fn register_icons_in(ui: &mut Ui, text: &str) {
-    register_icons(ui, aylis_project::codegen::icons_cited_in(text));
-}
-
-fn register_icons(ui: &mut Ui, used: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>) {
-    for (pack, names) in used {
-        if names.iter().all(|n| ui.icon(&format!("{pack}:{n}")).is_some()) {
-            continue;
-        }
-        let Some(parsed) = assets::icon_pack_text(&pack).and_then(|t| aylis_core::icons::parse_pack(&t).ok()) else { continue };
-        for name in &names {
-            if let Some(icon) = parsed.icon(name) {
-                ui.register_icon(&format!("{pack}:{name}"), icon);
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
-
-/// Os arquivos do projeto para o designer; o que ainda não foi copiado para
-/// `assets/lottie/<pacote>/` vem dos recursos da IDE (a cópia acontece ao salvar).
-pub struct IdeResources(pub std::path::PathBuf);
-
-impl aylis_core::platform::ResourceService for IdeResources {
-    fn read(&self, path: &str) -> Option<Vec<u8>> {
-        if let Some(data) = aylis_project::DirResources(self.0.clone()).read(path) {
-            return Some(data);
-        }
-        let rest = path.strip_prefix("assets/lottie/")?;
-        aylis_project::DirResources(aylis_project::codegen::resources_dir().join("lottie")).read(rest)
-    }
-}
 
 /// Um pacote de animações da IDE (`resources/lottie/<pacote>/catalog.json`).
 pub struct AnimationPack {

@@ -21,6 +21,7 @@ pub mod apigen;
 pub mod apiimport;
 pub mod assets;
 pub mod bindings;
+pub mod catalog;
 pub mod check;
 pub mod codegen;
 pub mod coverage;

@@ -1,7 +1,7 @@
 [package]
 name = "aylis-ide"
 description = "IDE do aylis: paleta, form designer, Object Inspector e estrutura — feita com o próprio aylis"
-version.workspace = true
+version = "0.33.6"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -48,6 +48,8 @@ aylis-project = { path = "../aylis-project" }
 aylis-build = { path = "../aylis-build" }
 # O idioma do sistema (o padrão da IDE).
 sys-locale = "0.3"
+# O documento do designer e as ferramentas de form do MCP (as mesmas do `aylis-tool mcp`).
+aylis-designer = { path = "../aylis-designer" }
 aylis-tools = { path = "../aylis-tools" }
 aylis-devlink = { path = "../aylis-devlink" }
 aylis-automation = { path = "../aylis-automation" }

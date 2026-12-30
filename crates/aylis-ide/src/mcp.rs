@@ -20,6 +20,8 @@ use std::time::Duration;
 
 use aylis_core::{ComponentId, Poster, Ui};
 use aylis_automation::mcp::http::{self, rpc_error as error};
+use aylis_designer::project_tools;
+use aylis_tools::mcp_image::{compare, image_result, unbase64};
 use serde_json::{Value, json};
 
 use crate::app::Ids;
@@ -160,22 +162,6 @@ pub(crate) fn on_ui<R: Send + 'static>(poster: &Poster, f: impl FnOnce(&mut Ui, 
     });
     rx.recv_timeout(crate::mcp_tasks::DEADLINE)
         .map_err(|_| format!("a IDE não respondeu em {} s (ocupada; o pedido pode ainda ser feito): veja status", crate::mcp_tasks::DEADLINE.as_secs()))
-}
-
-/// A árvore do `list_components`: uma linha por componente, `nome Classe`, recuada dois espaços
-/// por nível (o recuo diz o pai). Um objeto por componente custava três vezes mais, e o pai pelo
-/// nome saía vazio debaixo de um componente sem nome (o mesmo vazio do form).
-pub fn component_tree(ui: &Ui, tree: &[(ComponentId, usize)]) -> String {
-    let mut out = String::new();
-    for &(id, depth) in tree {
-        let name = ui.name(id).filter(|n| !n.is_empty()).unwrap_or("(sem nome)");
-        out.push_str(&"  ".repeat(depth));
-        out.push_str(name);
-        out.push(' ');
-        out.push_str(ui.class_name(id).unwrap_or_default());
-        out.push('\n');
-    }
-    out
 }
 
 /// O resultado do MCP de uma ferramenta. O JSON vai compacto: indentado, gastava ~40% a mais de
@@ -375,45 +361,6 @@ fn build_and_wait(tool: &str, args: Value, poster: &Poster) -> Value {
     }
 }
 
-/// Uma resposta com texto e uma imagem PNG.
-fn image_result(text: &str, png: &[u8]) -> Value {
-    json!({ "content": [{ "type": "text", "text": text }, { "type": "image", "data": base64(png), "mimeType": "image/png" }], "isError": false })
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
-        for i in 0..4 {
-            out.push(if i <= chunk.len() { ABC[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
-        }
-    }
-    out
-}
-
-fn unbase64(text: &str) -> Option<Vec<u8>> {
-    let value = |c: u8| -> Option<u32> {
-        Some(match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        } as u32)
-    };
-    let clean: Vec<u8> = text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=').collect();
-    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
-    for chunk in clean.chunks(4) {
-        let n = chunk.iter().enumerate().try_fold(0u32, |n, (i, &c)| Some(n | value(c)? << (18 - 6 * i)))?;
-        for i in 0..chunk.len().saturating_sub(1) {
-            out.push((n >> (16 - 8 * i)) as u8);
-        }
-    }
-    Some(out)
-}
-
 /// O form aberto no designer, em PNG, do tamanho dele.
 fn designer_png(state: &Shared) -> Result<Vec<u8>, String> {
     crate::mcp_project::form_png(state, "", "").map(|(_, png)| png)
@@ -457,7 +404,7 @@ fn run_tests(args: Value, poster: &Poster) -> Value {
         return text_result(format!("os testes de outro projeto ainda estão rodando ({}): chame test de novo depois", other.display()), true);
     }
     match crate::mcp_project::wait_tests(project, wait) {
-        Some(Ok(report)) => text_result(serde_json::to_string(&crate::mcp_project::report_json(&report)).unwrap_or_default(), !report.success),
+        Some(Ok(report)) => text_result(serde_json::to_string(&aylis_tools::project_tests::report_json(&report)).unwrap_or_default(), !report.success),
         Some(Err(e)) => text_result(e, true),
         None => text_result(format!("{{\"running\": true, \"note\": \"os testes ainda estão rodando depois de {wait} s: chame test de novo para esperar o resultado (não começa outra rodada)\"}}"), false),
     }
@@ -481,36 +428,7 @@ fn compare_image(args: &Value, poster: &Poster) -> Value {
     } else {
         on_ui(poster, |_, state, _| designer_png(state)).and_then(|r| r)
     };
-    let result = current.and_then(|png| {
-        let a = image::load_from_memory(&std::fs::read(&reference).map_err(|e| format!("não consegui ler {reference}: {e}"))?).map_err(|e| format!("{reference}: {e}"))?.to_rgba8();
-        let b = image::load_from_memory(&png).map_err(|e| e.to_string())?.to_rgba8();
-        let (w, h) = (a.width().min(b.width()), a.height().min(b.height()));
-        let mut diff = image::RgbaImage::new(b.width(), b.height());
-        let mut different = 0u64;
-        for (x, y, p) in b.enumerate_pixels() {
-            let gray = ((p[0] as u32 + p[1] as u32 + p[2] as u32) / 3 / 2 + 128) as u8;
-            let changed = x >= w || y >= h || {
-                let q = a.get_pixel(x, y);
-                (0..3).any(|i| (p[i] as i32 - q[i] as i32).abs() > 24)
-            };
-            if changed {
-                different += 1;
-                diff.put_pixel(x, y, image::Rgba([230, 30, 30, 255]));
-            } else {
-                diff.put_pixel(x, y, image::Rgba([gray, gray, gray, 255]));
-            }
-        }
-        let total = (b.width() as u64 * b.height() as u64).max(1);
-        let mut out = Vec::new();
-        image::DynamicImage::ImageRgba8(diff).write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png).map_err(|e| e.to_string())?;
-        let text = json!({
-            "different_percent": (different as f64 * 10000.0 / total as f64).round() / 100.0,
-            "reference_size": [a.width(), a.height()],
-            "current_size": [b.width(), b.height()],
-            "note": "a imagem mostra em vermelho onde a tela atual difere da referência (tamanhos diferentes: o que sobra conta como diferente)"
-        });
-        Ok((text.to_string(), out))
-    });
+    let result = current.and_then(|png| compare(&reference, &png));
     match result {
         Ok((text, png)) => image_result(&text, &png),
         Err(e) => text_result(e, true),
@@ -818,15 +736,6 @@ fn menu_items(ui: &Ui, ids: &Ids) -> Vec<Value> {
     out
 }
 
-/// Um alvo pelo nome (`desktop`, `linux`, `android`, `web`, `ios`, ou o nome mostrado).
-fn target_of(name: &str) -> Result<aylis_tools::Target, String> {
-    let wanted = name.trim().to_lowercase();
-    // Os nomes do `aylis-tool --target` (windows-arm64, wasm...) primeiro; depois o nome da tela.
-    aylis_tools::Target::from_id(&wanted)
-        .or_else(|| aylis_tools::Target::ALL.into_iter().find(|t| format!("{t:?}").to_lowercase() == wanted || t.name().to_lowercase() == wanted))
-        .ok_or_else(|| format!("alvo desconhecido: {name} (desktop, linux, windows-arm64, android, web, ios)"))
-}
-
 /// O diálogo por cima (o último form aberto que não é a IDE nem a janela de código).
 fn top_dialog(ui: &Ui) -> Option<aylis_core::ComponentId> {
     let code = crate::codewindow::code_form(ui);
@@ -1070,114 +979,7 @@ fn dialog_select(ui: &mut Ui, form: aylis_core::ComponentId, list: &Value, item:
 
 /// Um fonte: o caminho dado, ou relativo à pasta do código do projeto.
 fn source_file(state: &Shared, path: &str) -> Result<std::path::PathBuf, String> {
-    // As barras de qualquer lado (`rust\\src\\x.rs` e `rust/src/x.rs`; M26 do Tabernáculo).
-    let path = path.replace('\\', "/");
-    let direct = std::path::PathBuf::from(&path);
-    if direct.is_file() {
-        return Ok(direct);
-    }
-    let st = state.borrow();
-    let p = st.project.as_ref().ok_or("abra um projeto antes (open_project)")?;
-    // Relativo à pasta do código (`src/x.rs`) ou à do projeto (`rust/src/x.rs`; M24).
-    let bases = [p.code_dir(), p.dir()];
-    if let Some(found) = bases.iter().map(|b| b.join(&path)).find(|f| f.is_file()) {
-        return Ok(found);
-    }
-    let tried = bases.iter().map(|b| b.display().to_string().replace('\\', "/")).collect::<Vec<_>>().join(" e ");
-    Err(format!("não achei o fonte {path} (procurado em {tried})"))
-}
-
-/// Confere o layout inteiro e devolve **todos** os erros de uma vez; sem erro, troca o form
-/// aberto (com `dry_run`, só confere). Antes parava no primeiro erro, e um layout de 24 KB com
-/// cinco erros ia e voltava cinco vezes (relatório do RTSPlayer, 10/11).
-fn apply_layout(state: &Shared, layout: &str, dry_run: bool) -> Result<Value, String> {
-    // A raiz com o nome de outro form do projeto (um layout copiado do principal): trocar o form
-    // aberto por ele renomearia este para o nome daquele, e o salvar seguinte iria para o form
-    // errado (relatório do InsightDB, 11/11).
-    if let Some(root_name) = serde_json::from_str::<Value>(layout).ok().and_then(|v| v["root"]["name"].as_str().map(str::to_string)) {
-        let st = state.borrow();
-        let open = st.doc.form_name();
-        if !root_name.eq_ignore_ascii_case(&open) && st.project.as_ref().is_some_and(|p| p.form(&root_name).is_some()) {
-            return Err(format!(
-                "a raiz do layout é o form {root_name}, mas o aberto é o {open}: para mudar o {root_name}, abra ele (open_form); para este, use \"name\": \"{open}\" na raiz"
-            ));
-        }
-    }
-    let errors = {
-        let mut st = state.borrow_mut();
-        aylis_json::validate(&mut st.doc.ui, layout)
-    };
-    if !errors.is_empty() {
-        let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        return Err(format!("{} erro(s) no layout (nada foi trocado):\n- {}", list.len(), list.join("\n- ")));
-    }
-    if let Ok(after) = serde_json::from_str::<Value>(layout) {
-        new_param_problems(state, &after)?;
-    }
-    if dry_run {
-        return Ok(Value::String("o layout carrega sem erros (dry_run: nada foi trocado)".into()));
-    }
-    let mut st = state.borrow_mut();
-    crate::assetdialogs::register_icons_in(&mut st.doc.ui, layout);
-    st.doc.replace_json(layout)?;
-    Ok(Value::String("layout trocado".into()))
-}
-
-/// Recusa a mudança que deixa uma rota da API com um parâmetro inválido (o nome, o tipo, o lugar):
-/// a rota sairia do código gerado, e o erro só aparecia ao executar (relatado por um app, 18/12).
-/// Só o erro novo: um form que já tinha um continua aceitando as outras mudanças.
-fn new_param_problems(state: &Shared, after: &Value) -> Result<(), String> {
-    let before: Value = serde_json::from_str(&state.borrow().doc.to_json()?).map_err(|e| e.to_string())?;
-    let old = aylis_api::model::param_problems(&before);
-    let new: Vec<String> = aylis_api::model::param_problems(after).into_iter().filter(|p| !old.contains(p)).collect();
-    if new.is_empty() {
-        return Ok(());
-    }
-    Err(format!("{} erro(s) nas rotas da API (nada foi trocado):\n- {}", new.len(), new.join("\n- ")))
-}
-
-/// O mesmo para mudar propriedades: as das rotas (onde ficam os parâmetros), conferidas no JSON do
-/// form com elas.
-fn refuse_route_params(state: &Shared, targets: &[aylis_core::ComponentId], props: &[(String, Value)]) -> Result<(), String> {
-    let names: Vec<String> = {
-        let st = state.borrow();
-        targets.iter().filter(|&&id| st.doc.ui.class_name(id).is_some_and(|c| c == "ApiRoute")).filter_map(|&id| st.doc.ui.name(id).map(str::to_string)).collect()
-    };
-    if names.is_empty() {
-        return Ok(());
-    }
-    let mut after: Value = serde_json::from_str(&state.borrow().doc.to_json()?).map_err(|e| e.to_string())?;
-    fn set(node: &mut Value, names: &[String], props: &[(String, Value)]) {
-        if node["name"].as_str().is_some_and(|n| names.iter().any(|w| w == n)) {
-            for (key, value) in props {
-                node[key.as_str()] = value.clone();
-            }
-        }
-        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
-            children.iter_mut().for_each(|c| set(c, names, props));
-        }
-    }
-    set(&mut after["root"], &names, props);
-    new_param_problems(state, &after)
-}
-
-/// Troca o nó com o nome `name` (na árvore do JSON do layout) por `node`.
-fn replace_node(at: &mut Value, name: &str, node: Value) -> bool {
-    if at.get("name").and_then(Value::as_str) == Some(name) {
-        *at = node;
-        return true;
-    }
-    let Some(children) = at.get_mut("children").and_then(Value::as_array_mut) else { return false };
-    let mut node = Some(node);
-    for child in children {
-        if let Some(n) = node.take() {
-            if replace_node(child, name, n.clone()) {
-                return true;
-            }
-            node = Some(n);
-        }
-    }
-    false
+    aylis_designer::code::source_file(state.borrow().project.as_ref(), path)
 }
 
 /// O fonte de `read_code`/`edit_code`: `file` (caminho, ou relativo à pasta do código) ou o
@@ -1187,26 +989,6 @@ fn code_target(state: &Shared, args: &Value) -> Result<std::path::PathBuf, Strin
         "" => code_file(state, arg(args, "form")),
         path => source_file(state, path),
     }
-}
-
-/// O nome do handler que o agente manda no `set_property` de um evento: o texto puro
-/// (`btn_click`) ou o nome em JSON, como a descrição da ferramenta diz (`"\"btn_click\""`, que
-/// era recusado como nome inválido). Vazio ou `null` desliga o handler, como apagar no Object
-/// Inspector.
-fn event_value(value: Value) -> Value {
-    let Some(text) = value.as_str().map(str::trim) else { return value };
-    let text = match serde_json::from_str::<Value>(text) {
-        Ok(Value::String(inner)) => inner.trim().to_string(),
-        _ => text.to_string(),
-    };
-    if text.is_empty() || text == "null" { Value::Null } else { Value::String(text) }
-}
-
-/// `property` é um evento de `id`: um dos comuns (`on_click`) ou um declarado pela classe (o
-/// `on_change` do Edit), que também aparece entre as propriedades dela. O `null` deste ligava um
-/// handler chamado "null" (relatado por um app, 24/12).
-fn is_event(state: &Shared, id: aylis_core::ComponentId, property: &str) -> bool {
-    aylis_project::codegen::is_event_key(property) && state.borrow().doc.ui.prop_info(id, property).is_none_or(|i| i.kind == aylis_core::PropKind::Event)
 }
 
 /// Acha o componente pelo nome no form aberto (vazio: o form).
@@ -1345,6 +1127,16 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             ));
         }
     }
+    if let Some(result) = aylis_designer::agent::catalog_tool(name, args) {
+        return result;
+    }
+    if !(name == "set_property" && arg(args, "property") == "name") {
+        let mut st = state.borrow_mut();
+        let st = &mut *st;
+        if let Some(result) = aylis_designer::agent::form_tool(&mut st.doc, st.project.as_ref(), name, args) {
+            return result;
+        }
+    }
     match name {
         "resolve_conflict" => {
             let file = arg(args, "file");
@@ -1365,16 +1157,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             // Fora do modo ao vivo, o aberto é o form do agente (`live` diz qual vale).
             let open = json!({ "form": st.doc.form_name(), "file": st.doc.path.as_ref().map(|p| p.display().to_string()), "modified": st.doc.modified, "live": st.mcp_live });
             let Some(p) = &st.project else { return Ok(json!({ "project": null, "open": open })) };
-            let forms: Vec<Value> = p
-                .forms
-                .iter()
-                .map(|f| {
-                    json!({
-                        "name": f.name, "file": f.file, "main": f.name == p.main_form, "auto_create": f.auto_create,
-                        "data_module": p.is_data_module(&f.name), "variants": p.variants_of(&f.name), "uses": p.uses_of(&f.name),
-                    })
-                })
-                .collect();
+            let forms = project_tools::forms(p);
             Ok(json!({ "project": p.name, "dir": p.dir().display().to_string(), "forms": forms, "open": open }))
         }
         "open_form" => {
@@ -1395,32 +1178,12 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             }
             Ok(Value::String(format!("aberto: {}", st.doc.title())))
         }
-        "list_components" => {
-            let st = state.borrow();
-            Ok(Value::String(component_tree(&st.doc.ui, &st.doc.tree())))
-        }
-        "get_component" => {
+        // O nome muda o designer e o resto do projeto (o código e os outros forms), como no Object
+        // Inspector; as outras propriedades, no `form_tool` do crate do designer (o relatório do
+        // Tabernáculo, M08: só mudava o form).
+        "set_property" if arg(args, "property") == "name" => {
             let id = component(state, arg(args, "component"))?;
-            let st = state.borrow();
-            let mut props = st.doc.props_json(id);
-            props.insert("class".into(), Value::from(st.doc.ui.class_name(id).unwrap_or_default()));
-            Ok(Value::Object(props))
-        }
-        "set_property" => {
-            let id = component(state, arg(args, "component"))?;
-            let property = arg(args, "property");
             let value = args.get("value").cloned().unwrap_or(Value::Null);
-            // Um lado das bordas (`margins.left`) com o número em texto ("4"; M09 do Tabernáculo).
-            let value = match value.as_str().map(str::trim).and_then(|t| t.parse::<f64>().ok()) {
-                Some(n) if property.contains('.') => json!(n),
-                _ => value,
-            };
-            // Um evento vazio (`""` ou `null`, que o agente às vezes manda como texto) desliga o
-            // handler, como apagar no Object Inspector: antes dava erro ou ligava a um "null".
-            // Uma propriedade com nome de evento (o `on_error_response` do `ApiServer`) é texto comum:
-            // o vazio a limpa, e o `null` era recusado (relatado por um app, 22/12).
-            let value = if is_event(state, id, property) { event_value(value) } else { value };
-            if property == "name" {
                 // Como renomear no Object Inspector: o designer, e depois o resto do projeto (o
                 // código e os outros forms; o relatório do Tabernáculo, M08: só mudava o form).
                 let new = value.as_str().unwrap_or_default().to_string();
@@ -1442,192 +1205,6 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                 let started = crate::rename::after_rename(ui, state, ids, kind, &old, &new);
                 let status = state.borrow().status.clone();
                 return Ok(Value::String(if started && !status.is_empty() { format!("name alterado; {status}") } else { "name alterado".into() }));
-            }
-            refuse_route_params(state, &[id], &[(property.to_string(), value.clone())])?;
-            let mut st = state.borrow_mut();
-            if let Some(text) = value.as_str() {
-                crate::assetdialogs::register_icons_in(&mut st.doc.ui, &format!("\"{text}\""));
-            }
-            st.doc.begin_change();
-            st.doc.set_prop(id, property, &value)?;
-            Ok(Value::String(format!("{property} alterado")))
-        }
-        "add_component" => {
-            let class = arg(args, "class");
-            let parent = arg(args, "parent");
-            let mut st = state.borrow_mut();
-            let parent_id = if parent.is_empty() { None } else { Some(st.doc.ui.find_in(st.doc.root, parent).ok_or_else(|| format!("não achei '{parent}'"))?) };
-            // O Frame mostra outro form: o componente vai no form dele, não no Frame.
-            if parent_id.is_some_and(|p| st.doc.ui.class_name(p) == Some("Frame")) {
-                return Err(format!("{parent} é um Frame (mostra o form da propriedade `form`): abra o form dele (open_form) e ponha o componente lá"));
-            }
-            // O dono escolhido vira a seleção: `add` põe os não visuais nele e os visuais
-            // no contêiner sob o ponto (aqui, o canto dele).
-            if let Some(p) = parent_id {
-                st.doc.select(Some(p));
-            }
-            let at = parent_id.and_then(|p| st.doc.rect_of(p)).map(|r| aylis_core::PointF::new(r.x + 8.0, r.y + 8.0));
-            st.doc.begin_change();
-            let id = st.doc.add_in(class, at, parent_id)?;
-            let wanted = arg(args, "name");
-            if !wanted.is_empty() {
-                st.doc.rename_component(id, wanted)?;
-            }
-            st.doc.select(Some(id));
-            Ok(Value::String(st.doc.ui.name(id).unwrap_or_default().to_string()))
-        }
-        // Várias propriedades em vários componentes numa chamada (M15 do Tabernáculo): cada
-        // propriedade é um passo do desfazer, em todos de uma vez.
-        "set_properties" => {
-            let names: Vec<String> = args.get("components").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
-            let props = args.get("properties").and_then(Value::as_object).ok_or("informe `properties`: { \"propriedade\": valor, ... }")?;
-            let targets: Vec<aylis_core::ComponentId> = if names.is_empty() { vec![component(state, "")?] } else { names.iter().map(|n| component(state, n)).collect::<Result<_, _>>()? };
-            let all: Vec<(String, Value)> = props
-                .iter()
-                .map(|(k, v)| (k.clone(), if targets.iter().all(|&t| is_event(state, t, k)) { event_value(v.clone()) } else { v.clone() }))
-                .collect();
-            refuse_route_params(state, &targets, &all)?;
-            let mut done = Vec::new();
-            for (property, value) in &all {
-                if property == "name" {
-                    return Err("o `name` muda por set_property (um componente por vez, com o resto do projeto)".into());
-                }
-                let mut st = state.borrow_mut();
-                crate::assetdialogs::register_icons_in(&mut st.doc.ui, &value.to_string());
-                st.doc.set_prop_many(&targets, property, value).map_err(|e| format!("{property}: {e}"))?;
-                done.push(property.clone());
-            }
-            Ok(json!({ "components": targets.len(), "properties": done }))
-        }
-        "move_component" => {
-            let id = component(state, arg(args, "component"))?;
-            let parent = component(state, arg(args, "parent"))?;
-            let index = args.get("index").and_then(Value::as_u64).map(|i| i as usize);
-            state.borrow_mut().doc.move_component(id, parent, index)?;
-            Ok(Value::String("movido".into()))
-        }
-        "delete_component" => {
-            let id = component(state, arg(args, "component"))?;
-            let mut st = state.borrow_mut();
-            if id == st.doc.root {
-                return Err("o form não pode ser excluído".into());
-            }
-            st.doc.select(Some(id));
-            st.doc.delete_selected();
-            Ok(Value::String("excluído".into()))
-        }
-        "get_layout" => {
-            let json = state.borrow().doc.to_json()?;
-            Ok(serde_json::from_str(&json).map_err(|e| e.to_string())?)
-        }
-        "set_layout" => {
-            // O layout pelo texto, ou por um arquivo (`layout_file`: um layout grande não precisa
-            // ir e voltar inteiro na conversa).
-            let layout = match (args.get("layout"), arg(args, "layout_file")) {
-                (Some(Value::String(s)), _) => s.clone(),
-                (Some(v), _) if !v.is_null() => v.to_string(),
-                (_, file) if !file.is_empty() => std::fs::read_to_string(file).map_err(|e| format!("não consegui ler {file}: {e}"))?,
-                _ => return Err("falta \"layout\" (ou \"layout_file\")".into()),
-            };
-            apply_layout(state, &layout, args.get("dry_run").and_then(Value::as_bool).unwrap_or(false))
-        }
-        "patch_layout" => {
-            // Troca só o componente `component` (e os filhos dele) pelo JSON dado, sem mandar o
-            // form inteiro.
-            let name = arg(args, "component");
-            let node: Value = match args.get("layout") {
-                Some(Value::String(s)) => serde_json::from_str(s).map_err(|e| format!("JSON inválido: {e}"))?,
-                Some(v) if v.is_object() => v.clone(),
-                _ => return Err("falta \"layout\" (o objeto do componente, com class, name, propriedades e children)".into()),
-            };
-            let mut doc: Value = serde_json::from_str(&state.borrow().doc.to_json()?).map_err(|e| e.to_string())?;
-            if !replace_node(&mut doc["root"], name, node) {
-                return Err(format!("o form aberto não tem o componente '{name}'"));
-            }
-            apply_layout(state, &doc.to_string(), args.get("dry_run").and_then(Value::as_bool).unwrap_or(false))
-        }
-        "component_docs" => {
-            // A página do componente na documentação (a mesma do site), sob demanda; com
-            // `property`, só o que é dela: a linha da tabela e a seção escrita à mão, se houver
-            // (decidido com o autor em 11/11: a explicação fica na documentação, e só o essencial
-            // vai para o contexto).
-            let class = arg(args, "class");
-            if !aylis_project::is_identifier(class) {
-                return Err("informe a classe (Button, Panel, Chart...)".into());
-            }
-            // Instalado, em `aylis\docs\referencia` (o instalador não leva os exemplos); no
-            // repositório, nas páginas da Landing.
-            let root = std::path::PathBuf::from(aylis_project::codegen::aylis_root());
-            let dir = [root.join("docs/referencia"), root.join("examples/Landing/assets/docs/componentes")].into_iter().find(|d| d.is_dir()).unwrap_or_default();
-            let page = std::fs::read_to_string(dir.join(format!("{class}.md"))).map_err(|_| format!("não achei a documentação do {class} (aylis-tool docs refaz)"))?;
-            let property = arg(args, "property");
-            if property.is_empty() {
-                return Ok(Value::String(page));
-            }
-            let row = |text: &str| text.lines().find(|l| l.starts_with(&format!("| `{property}` |"))).map(str::to_string);
-            // As comuns a todo controle estão na página delas.
-            let found = row(&page).or_else(|| std::fs::read_to_string(dir.join("controles.md")).ok().and_then(|t| row(&t)));
-            let Some(line) = found else { return Err(format!("o {class} não tem a propriedade '{property}' (class_info lista as que tem)")) };
-            let cells: Vec<&str> = line.trim_matches('|').split(" | ").map(str::trim).collect();
-            let mut out = format!("{property} ({}; {}): {}", cells.get(1).unwrap_or(&""), cells.get(2).unwrap_or(&""), cells.get(3).filter(|c| !c.is_empty()).unwrap_or(&"(sem explicação ainda)"));
-            // A seção `### propriedade` do texto escrito à mão.
-            let lines: Vec<&str> = page.lines().collect();
-            if let Some(start) = lines.iter().position(|l| l.trim_start_matches('#').trim().trim_matches('`') == property && l.starts_with("###")) {
-                let end = lines[start + 1..].iter().position(|l| l.starts_with("##")).map_or(lines.len(), |e| start + 1 + e);
-                out.push_str("\n\n");
-                out.push_str(lines[start + 1..end].join("\n").trim());
-            }
-            Ok(Value::String(out))
-        }
-        "search_icons" => {
-            // Os nomes dos pacotes de ícones (`pacote:nome`, como vão no `icon`), pela palavra;
-            // lidos uma vez (os arquivos somam ~13 MB). Relatório do InsightDB, 11/11: não havia
-            // como achar um ícone pelo MCP.
-            static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-            let names = NAMES.get_or_init(|| {
-                let dir = aylis_project::codegen::resources_dir().join("icons");
-                let mut out = Vec::new();
-                for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                    let path = entry.path();
-                    if path.extension().is_none_or(|e| e != "txt") {
-                        continue;
-                    }
-                    let Some(pack) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
-                    let Ok(text) = std::fs::read_to_string(&path) else { continue };
-                    out.extend(text.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t')).map(|(name, _)| format!("{pack}:{name}")));
-                }
-                out
-            });
-            let words: Vec<String> = arg(args, "query").to_lowercase().split_whitespace().map(str::to_string).collect();
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(40) as usize;
-            let found: Vec<&String> = names.iter().filter(|n| words.iter().all(|w| n.to_lowercase().contains(w))).take(limit).collect();
-            let mut result = json!({ "icons": found, "note": "use no `icon` do componente como está (pacote:nome); no código Rust, a constante (aylis::icons::material::ADD)" });
-            // Os nomes antigos do Material Icons (`expand_more`) que a busca acha: o nome atual
-            // (o app usa os atuais, sem apelidos).
-            let renamed: serde_json::Map<String, Value> = aylis::icons::renamed_names()
-                .filter(|(old, _)| !words.is_empty() && words.iter().all(|w| old.contains(w.trim_start_matches("material:"))))
-                .take(limit)
-                .map(|(old, new)| (format!("material:{old}"), if new.is_empty() { Value::Null } else { Value::from(format!("material:{new}")) }))
-                .collect();
-            if !renamed.is_empty() {
-                result["renamed"] = Value::Object(renamed);
-                result["renamed_note"] = Value::from("nomes antigos do Material Icons que o pacote não tem, com o nome atual (null: sem equivalente); vale igual para material-rounded e material-sharp");
-            }
-            Ok(result)
-        }
-        "class_info" => {
-            let class = arg(args, "class");
-            let st = state.borrow();
-            aylis_json::class_info(&st.doc.ui, class, args.get("inherited").and_then(Value::as_bool).unwrap_or(false)).ok_or_else(|| format!("não há a classe '{class}' (list_classes mostra as da paleta)"))
-        }
-        "list_classes" => {
-            let st = state.borrow();
-            let mut by_category: std::collections::BTreeMap<String, Vec<Value>> = Default::default();
-            for c in st.doc.ui.registry().iter().filter(|c| c.name != "Form" && c.name != "DataModule") {
-                let variants: Vec<String> = st.doc.ui.variants_of(c.name).into_iter().map(|v| v.name).collect();
-                by_category.entry(c.category.to_string()).or_default().push(json!({ "class": c.name, "variants": variants }));
-            }
-            Ok(json!(by_category))
         }
         "save" => {
             if args.get("all").and_then(Value::as_bool).unwrap_or(false) {
@@ -1655,21 +1232,9 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         }
         "generate_code" => {
             let files = crate::actions::generate_code(ui, state)?;
-            let files: Vec<String> = files.iter().map(|f| f.display().to_string()).collect();
-            // A classe com nome errado (G02 do Tabernáculo): o agente fica sabendo e corrige.
-            let suspicious = state.borrow().project.as_ref().map(aylis_project::bindings::suspicious_classes).unwrap_or_default();
-            // A conferência do projeto, a mesma do `check` e do Executar: o erro de uma rota (um
-            // parâmetro com nome inválido) aparecia só ao executar (relatado por um app, 18/12).
-            let issues = crate::mcp_project::check_issues(state)?;
-            if suspicious.is_empty() && issues.is_empty() {
-                return Ok(json!(files));
-            }
-            let errors = issues.iter().filter(|i| i["level"] == "error").count();
-            let mut out = json!({"files": files, "errors": errors, "issues": issues});
-            if !suspicious.is_empty() {
-                out["warnings"] = json!(suspicious);
-            }
-            Ok(out)
+            let st = state.borrow();
+            let project = st.project.as_ref().ok_or("abra um projeto antes (open_project)")?;
+            Ok(project_tools::generated(project, &files, st.run_target == aylis_tools::Target::Web))
         }
         "open_project" => {
             let path = std::path::PathBuf::from(arg(args, "path"));
@@ -1703,16 +1268,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                 }
                 None => (std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?, false),
             };
-            // Sempre com `\n` (o arquivo inteiro e o trecho), e a quebra do arquivo no `eol`: o
-            // `edit_code` acha o trecho com `\n` e grava com a quebra do arquivo.
-            let eol = crate::codewindow::line_ending(&text);
-            let text = if text.contains('\r') { text.replace("\r\n", "\n") } else { text };
-            let total = text.lines().count();
-            let from = args.get("start_line").and_then(Value::as_u64).unwrap_or(1).max(1) as usize;
-            let to = args.get("end_line").and_then(Value::as_u64).map_or(total, |n| n as usize).min(total);
-            let part = if from == 1 && to == total { text } else { text.lines().skip(from - 1).take(to.saturating_sub(from - 1)).collect::<Vec<_>>().join("\n") };
-            let generated = file.components().any(|c| c.as_os_str() == "generated");
-            Ok(json!({ "file": file.display().to_string(), "lines": total, "start_line": from, "end_line": to, "unsaved": unsaved, "read_only": generated, "eol": eol, "text": part }))
+            Ok(aylis_designer::code::read_reply(&file, text, unsaved, args))
         }
         "edit_code" => {
             // Um fonte que ainda não existe, com `old` vazio: é criado com `new` (o arquivo por
@@ -1725,9 +1281,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
                 return Ok(json!({ "file": file.display().to_string(), "created": true, "note": note }));
             }
             let file = code_target(state, args)?;
-            if file.extension().is_some_and(|e| e == "json") && file.components().any(|c| c.as_os_str() == "forms") {
-                return Err("os forms mudam pelo designer: set_property, add_component, set_layout (o arquivo é regravado ao salvar)".into());
-            }
+            aylis_designer::code::refuse_form_file(&file)?;
             let all = args.get("all").and_then(Value::as_bool).unwrap_or(false);
             let (count, line) = crate::codewindow::edit_text(ui, &file, arg(args, "old"), arg(args, "new"), all)?;
             let saved = if args.get("save").and_then(Value::as_bool).unwrap_or(false) {
@@ -1836,31 +1390,11 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         "sources" => {
             let st = state.borrow();
             let p = st.project.as_ref().ok_or("abra um projeto antes (open_project)")?;
-            let dir = p.code_dir();
-            let list: Vec<String> = aylis_project::symbols::sources(p)
-                .iter()
-                .map(|f| f.strip_prefix(&dir).unwrap_or(f).to_string_lossy().replace('\\', "/"))
-                .collect();
-            Ok(json!({ "dir": dir.display().to_string(), "files": list }))
+            Ok(project_tools::sources(p))
         }
         "usages" => {
             let project = state.borrow().project.clone().ok_or("abra um projeto antes (open_project)")?;
-            let target = match (arg(args, "handler"), arg(args, "form"), arg(args, "component")) {
-                (h, _, _) if !h.is_empty() => crate::usages::Target::Handler { name: h.to_string() },
-                (_, form, component) if !form.is_empty() && !component.is_empty() => {
-                    let entry = project.form(form).ok_or_else(|| format!("o projeto não tem o form '{form}'"))?;
-                    let file = project.file(&entry.file);
-                    let text = crate::projectsearch::open_forms(state).remove(&file).or_else(|| std::fs::read_to_string(&file).ok());
-                    let layout: Value = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-                    crate::usages::target_of(&layout, form, component)
-                }
-                _ => return Err("informe `form` e `component`, ou `handler`".into()),
-            };
-            let results = crate::usages::find(&project, &target, &crate::projectsearch::open_forms(state))?;
-            let dir = project.dir();
-            let code: Vec<Value> = results.text.iter().map(|h| json!({ "file": h.file.strip_prefix(&dir).unwrap_or(&h.file).to_string_lossy().replace('\\', "/"), "line": h.line + 1, "text": h.text.trim() })).collect();
-            let forms: Vec<Value> = results.forms.iter().map(|h| json!({ "form": h.form, "component": h.component, "property": h.property, "value": h.value })).collect();
-            Ok(json!({ "target": target.label(), "code": code, "forms": forms }))
+            project_tools::usages(&project, args, &crate::projectsearch::open_forms(state))
         }
         "breakpoint" => {
             let file = code_file(state, arg(args, "file"))?;
@@ -1916,45 +1450,8 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         "output" => output_json(&state.borrow(), args),
         "ide_menus" => Ok(Value::Array(menu_items(ui, ids))),
         "new_project" => {
-            let dir = std::path::PathBuf::from(arg(args, "dir"));
-            let kind = match arg(args, "kind") {
-                "" => aylis_project::ProjectKind::App,
-                k => aylis_project::ProjectKind::parse(k).ok_or_else(|| format!("tipo de projeto desconhecido: {k} (app, console, service ou library)"))?,
-            };
-            let api = match arg(args, "template") {
-                "" => false,
-                t if t.eq_ignore_ascii_case(aylis_project::new_project::API_TEMPLATE) => {
-                    aylis_project::new_project::check_api(kind)?;
-                    true
-                }
-                t => return Err(format!("modelo desconhecido: {t} (use api)")),
-            };
-            std::fs::create_dir_all(&dir).map_err(|e| format!("não consegui criar {}: {e}", dir.display()))?;
-            // `here`: o projeto direto em `dir`, que pode já ter outras coisas (o app dentro de um
-            // repositório); sem ele, numa pasta nova `dir/<nome>`.
-            let here = args.get("here").and_then(Value::as_bool).unwrap_or(false);
-            let mut project = if here { aylis_project::create_at_kind(&dir, arg(args, "name"), kind)? } else { aylis_project::create_kind(&dir, arg(args, "name"), kind)? };
-            if api {
-                aylis_project::new_project::add_api(&mut project)?;
-            }
-            // Criado aqui: confiável (um projeto que já existia não passa por este caminho).
-            aylis_tools::trust::trust(&project.dir())?;
-            // O guia para agentes, como no Novo projeto (marcado por padrão).
-            let guide = if args.get("agent_guide").and_then(Value::as_bool).unwrap_or(true) {
-                aylis_project::agents::write_guide(&project, crate::wizard::aylis_tool().as_deref())?
-            } else {
-                Vec::new()
-            };
+            let (project, notes) = aylis_tools::new_project::create(args, crate::wizard::aylis_tool().as_deref())?;
             crate::actions::open_recent(ui, state, ids, &project.path);
-            let mut notes = vec!["Confiável nesta pasta: mover o projeto para outra pasta conta como projeto de fora (modo restrito até o usuário confiar). Para criar onde ele vai ficar, use `here`.".to_string()];
-            if !guide.is_empty() {
-                let names: Vec<String> = guide.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string())).collect();
-                notes.push(format!("Guia para agentes gravado: {} (leia o AGENTS.md: as regras do código deste projeto).", names.join(", ")));
-            }
-            // O gancho que impede gravar direto nos arquivos que a IDE guarda (com o MCP ligado).
-            if project.dir().join(".claude").join("settings.local.json").is_file() {
-                notes.push("Criado .claude/settings.local.json: o gancho que impede o agente de gravar direto nos arquivos que a IDE guarda (fora do git, pelo .claude/.gitignore).".into());
-            }
             Ok(json!({ "project": project.name, "path": project.path.display().to_string(), "status": state.borrow().status, "notes": notes }))
         }
         "close_project" => {
@@ -2015,13 +1512,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         "project_settings" => {
             let st = state.borrow();
             let p = st.project.as_ref().ok_or("abra um projeto antes (open_project)")?;
-            let mut v = serde_json::to_value(p).map_err(|e| e.to_string())?;
-            v["path"] = Value::from(p.path.display().to_string());
-            // A lista dos ícones montados em execução aparece vazia também (o `.aylisproj` não grava
-            // a vazia): o agente vê a chave que o `set_project_setting` muda.
-            if v.get("icons").is_none() {
-                v["icons"] = json!([]);
-            }
+            let mut v = project_tools::settings(p)?;
             // As opções da IDE (não do projeto) que o `set_project_setting` muda com `ide.`.
             v["ide"] = ide_options(&st);
             Ok(v)
@@ -2037,28 +1528,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             }
             let mut st = state.borrow_mut();
             let p = st.project.as_ref().ok_or("abra um projeto antes (open_project)")?;
-            let with = |value: Value| -> Result<aylis_project::Project, String> {
-                let mut v = serde_json::to_value(p).map_err(|e| e.to_string())?;
-                let mut slot = &mut v;
-                for part in key.split('.') {
-                    if !slot.is_object() {
-                        *slot = json!({});
-                    }
-                    slot = &mut slot[part];
-                }
-                *slot = value;
-                serde_json::from_value(v).map_err(|e| format!("valor inválido para {key}: {e}"))
-            };
-            // O valor como veio; um texto que é JSON (`"\"Meu App\""`, `"[1,2]"`), também lido como
-            // JSON: o agente manda das duas formas (conferência de 08/11).
-            let parsed = value.as_str().and_then(|t| serde_json::from_str::<Value>(t).ok());
-            let mut updated = match parsed {
-                Some(parsed) if value.as_str().is_some_and(|t| t.trim_start().starts_with(['"', '[', '{'])) => with(parsed).or_else(|_| with(value.clone()))?,
-                Some(parsed) => with(value.clone()).or_else(|_| with(parsed))?,
-                None => with(value)?,
-            };
-            updated.path = p.path.clone();
-            updated.save()?;
+            let updated = project_tools::with_setting(p, key, &value)?;
             st.status = format!("{key} alterado e salvo");
             st.project = Some(updated);
             Ok(Value::String(st.status.clone()))
@@ -2069,7 +1539,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             Ok(Value::Array(list))
         }
         "set_target" => {
-            let target = target_of(arg(args, "target"))?;
+            let target = aylis_tools::Target::parse(arg(args, "target"))?;
             state.borrow_mut().run_target = target;
             Ok(Value::String(format!("alvo: {}", target.name())))
         }
@@ -2094,7 +1564,7 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
         "publish" => {
             let target = match arg(args, "target") {
                 "" => state.borrow().run_target,
-                t => target_of(t)?,
+                t => aylis_tools::Target::parse(t)?,
             };
             let out_dir = Some(arg(args, "out_dir")).filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
             restricted(state)?;
@@ -2109,11 +1579,6 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             let extras = crate::jobs::PublishExtras { bundle: flag("bundle"), installer: flag("installer"), key_password: None, abis, unsigned, ..Default::default() };
             crate::jobs::publish_with(state, target, out_dir, extras);
             Ok(Value::String(state.borrow().status.clone()))
-        }
-        "undo" | "redo" => {
-            let mut st = state.borrow_mut();
-            let done = if name == "undo" { st.doc.undo() } else { st.doc.redo() };
-            Ok(Value::String(if done { format!("{name} feito") } else { "nada a fazer".into() }))
         }
         "select" => {
             let names: Vec<String> = args.get("components").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
@@ -2224,21 +1689,11 @@ pub fn output_json(st: &crate::state::State, args: &Value) -> Result<Value, Stri
 /// dizer ao usuário (a confiança é só dele, pelo diálogo da IDE; o MCP não confirma).
 pub(crate) fn restricted(state: &Shared) -> Result<(), String> {
     if state.borrow().restricted {
-        return Err("o projeto está em modo restrito (não foi criado nem confiado nesta pasta; um projeto movido de pasta também conta como de fora): compilar, executar e publicar ficam desligados até o usuário confiar nele na IDE (o diálogo \"Confiar neste projeto?\" ou Projeto → Opções do projeto → Confiar neste projeto). Peça isso ao usuário; o MCP não confirma.".into());
+        return Err(aylis_tools::trust::RESTRICTED.into());
     }
     Ok(())
 }
 
-#[cfg(test)]
-mod image_tests {
-    /// A captura do app chega em base64 e a comparação a lê de volta.
-    #[test]
-    fn base64_round_trips() {
-        for bytes in [vec![], vec![1u8], vec![1, 2], vec![1, 2, 3], (0..=255u8).collect::<Vec<_>>()] {
-            assert_eq!(super::unbase64(&super::base64(&bytes)).unwrap(), bytes);
-        }
-    }
-}
 #[cfg(test)]
 mod wait_tests {
     use super::*;
@@ -2250,20 +1705,5 @@ mod wait_tests {
         assert_eq!(args_wait(&serde_json::json!({})), 45);
         assert_eq!(args_wait(&serde_json::json!({ "max_wait": 20 })), 20);
         assert_eq!(args_wait(&serde_json::json!({ "max_wait": 200 })), MAX_WAIT);
-    }
-
-    /// O `set_property` de um evento aceita o nome em JSON (`"\"btn_click\""`, como a descrição
-    /// da ferramenta diz) e o texto puro; vazio e `null` desligam.
-    #[test]
-    fn the_event_handler_comes_as_json_or_as_plain_text() {
-        use serde_json::json;
-        assert_eq!(event_value(json!("\"btn_click\"")), json!("btn_click"));
-        assert_eq!(event_value(json!(" \"btn_click\" ")), json!("btn_click"));
-        assert_eq!(event_value(json!("btn_click")), json!("btn_click"));
-        for off in [json!(""), json!("null"), json!("\"\""), json!("\"null\""), Value::Null] {
-            assert_eq!(event_value(off.clone()), Value::Null, "{off}");
-        }
-        // O que não é texto segue para o set_prop, que recusa com a mensagem dele.
-        assert_eq!(event_value(json!(3)), json!(3));
     }
 }

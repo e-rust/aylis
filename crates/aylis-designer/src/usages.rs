@@ -10,7 +10,7 @@
 //!   o nome do campo entre aspas (`"saldo"`, como o código pede o valor);
 //! - **handler** (`btn_salvar_click`): os eventos dos forms ligados a ele e o nome no código.
 //!
-//! O resultado vem no formato da pesquisa no projeto ([`crate::projectsearch`]), que mostra a
+//! O resultado vem no formato da pesquisa no projeto ([`crate::search`]), que mostra a
 //! lista e leva ao lugar com um clique.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +19,7 @@ use aylis_controls::search::SearchOptions;
 use aylis_project::Project;
 use serde_json::Value;
 
-use crate::projectsearch::{FormHit, Results};
+use crate::search::{FormHit, Results};
 
 /// O que procurar.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -224,8 +224,8 @@ pub fn find(project: &Project, target: &Target, open: &std::collections::HashMap
         })
         .collect();
     let form_files: Vec<PathBuf> = forms.iter().map(|(_, f, _)| f.clone()).collect();
-    let code = crate::projectsearch::files(&project.dir(), "", "*.json", &form_files);
-    let mut results = crate::projectsearch::search(&code_options(target), &code, &[])?;
+    let code = crate::search::files(&project.dir(), "", "*.json", &form_files);
+    let mut results = crate::search::search(&code_options(target), &code, &[])?;
     // O código gerado pela IDE repete os nomes de todos os componentes: fica de fora.
     results.text.retain(|h| !h.file.components().any(|c| c.as_os_str() == "generated"));
     results.forms = in_forms(&forms, target);

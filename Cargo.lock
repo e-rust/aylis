@@ -740,6 +740,7 @@ version = "0.33.6"
 dependencies = [
  "aylis-3d",
  "aylis-api",
+ "aylis-build",
  "aylis-controls",
  "aylis-controls-system",
  "aylis-core",
@@ -934,6 +935,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "aylis-designer"
+version = "0.33.6"
+dependencies = [
+ "aylis-3d",
+ "aylis-api",
+ "aylis-automation",
+ "aylis-controls",
+ "aylis-core",
+ "aylis-docview",
+ "aylis-icons",
+ "aylis-json",
+ "aylis-project",
+ "serde_json",
+]
+
+[[package]]
 name = "aylis-devlink"
 version = "0.33.6"
 dependencies = [
@@ -971,6 +988,7 @@ dependencies = [
  "aylis-core",
  "aylis-d2d",
  "aylis-data",
+ "aylis-designer",
  "aylis-devlink",
  "aylis-docview",
  "aylis-json",
@@ -1234,10 +1252,12 @@ dependencies = [
  "aylis-build",
  "aylis-controls",
  "aylis-core",
+ "aylis-designer",
  "aylis-devlink",
  "aylis-docview",
  "aylis-json",
  "aylis-project",
+ "aylis-skia",
  "base64 0.22.1",
  "brotli",
  "ed25519-dalek",

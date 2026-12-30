@@ -475,7 +475,7 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
             return;
         }
         let first = targets[targets.len() - 1];
-        let class = doc.ui.class_name(first).unwrap_or_default().to_string();
+        let class = aylis_designer::document::class_of(&doc.ui, first).to_string();
         let title = if targets.len() == 1 {
             format!("{}: {class}", doc.ui.name(first).unwrap_or_default())
         } else {
@@ -490,7 +490,7 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
             .ui
             .prop_infos(first)
             .into_iter()
-            .filter(|i| (i.kind == PropKind::Event) == st.events_tab && !i.read_only && !i.runtime)
+            .filter(|i| (i.kind == PropKind::Event) == st.events_tab && !i.read_only && !i.runtime && doc.offers_prop(first, i.name))
             // A busca acha pelo nome técnico e pelo legível (em português e no idioma da IDE).
             .filter(|i| {
                 let label = crate::lang::property_label(i.name);

@@ -65,11 +65,32 @@ pub fn build(project: &Project, options: &Options, ui: Option<&mut aylis_core::U
     result
 }
 
+/// Com o projeto fixado numa versão do Aylis que o cargo ainda não baixou, baixa antes de gerar: o
+/// catálogo dela, que vem no crate, diz o que o código pode usar.
+pub(crate) fn fetch_aylis(project: &Project, control: &Control, sink: &mut dyn FnMut(Event)) -> Result<(), String> {
+    if !aylis_project::catalog::needs_download(project) {
+        return Ok(());
+    }
+    // O Cargo.toml com a versão.
+    aylis_project::codegen::generate(project)?;
+    sink(Event::Line(format!("Baixando o Aylis {}", project.sdk.trim()), LineKind::Tool));
+    let mut cmd = std::process::Command::new("cargo");
+    crate::process::without_package_env(&mut cmd);
+    cmd.arg("fetch").current_dir(project.code_dir());
+    // Sem rede, segue: a compilação diz o que falta.
+    if let Err(e) = crate::process::run_tool(&mut cmd, control, sink, LineKind::Tool) {
+        control.check()?;
+        sink(Event::Line(format!("não baixei o Aylis do projeto: {e}"), LineKind::Tool));
+    }
+    Ok(())
+}
+
 fn steps(project: &Project, options: &Options, ui: Option<&mut aylis_core::Ui>, control: &Control, sink: &mut dyn FnMut(BuildEvent)) -> Result<String, String> {
     // O que mudou, antes de gerar (a geração põe tudo em dia): a verificação confere só isso.
     let changed = aylis_project::codegen::changed_forms(project);
     if options.generate {
         sink(BuildEvent::Event(Event::Step("Gerando o código".into())));
+        fetch_aylis(project, control, &mut |e| sink(BuildEvent::Event(e)))?;
         aylis_project::codegen::generate(project)?;
         sink(BuildEvent::Generated);
         if let Some(note) = aylis_project::codegen::pinned_version_note(project) {

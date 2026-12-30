@@ -547,7 +547,7 @@ pub fn open_at(ui: &mut Ui, state: &Shared, ids: &Ids, tab: &str) {
     let headless = ui.add(CheckBox::new("Abrir uma IDE sem janela para cada agente (aylis-tool mcp)"), mcp);
     ui.control_mut(headless).unwrap().set_align(Align::Top).set_height(30.0);
     let _ = ui.set_prop(headless, "checked", aylis_tools::settings::mcp_headless());
-    let _ = ui.set_prop(headless, "hint", "O agente não usa esta janela: a IDE dele fecha quando a sessão termina. Vale para as sessões que começarem depois");
+    let _ = ui.set_prop(headless, "hint", "Para o que precisa da IDE. O agente só usa esta janela se o projeto dele estiver aberto nela; a IDE que ele abre fecha quando a sessão termina. Vale para as sessões que começarem depois");
     let buttons = ui.add(Layout::default(), mcp);
     ui.control_mut(buttons).unwrap().set_align(Align::Top).set_height(34.0).set_margins([0.0, 8.0, 0.0, 0.0]);
     let code = ui.add(Button::new("Configurar o Claude Code"), buttons);

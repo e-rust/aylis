@@ -30,13 +30,13 @@ pub mod columnsview;
 pub mod debugger;
 pub mod devices;
 #[cfg(feature = "desktop")]
-pub mod devlink;
+pub use aylis_tools::dev_server as devlink;
 #[cfg(not(feature = "desktop"))]
 #[path = "devlink_lite.rs"]
 pub mod devlink;
 pub mod dialogs;
 pub mod disk;
-pub mod document;
+pub use aylis_designer::document;
 /// O guarda que recusa o agente gravando direto num projeto aberto na IDE.
 #[cfg(feature = "desktop")]
 pub mod edit_guard;
@@ -70,7 +70,7 @@ pub mod nonvisual;
 pub mod options;
 pub mod panels;
 pub mod projectsearch;
-pub mod usages;
+pub use aylis_designer::usages;
 pub mod rename;
 pub mod projectsettings;
 pub mod propeditors;

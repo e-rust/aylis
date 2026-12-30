@@ -36,8 +36,9 @@ pelo "Novo projeto" da IDE do Aylis; pode editar à vontade (a IDE não o refaz)
 
 ## Forms e a IDE
 
-Com o projeto aberto na IDE do Aylis, **não grave os arquivos do projeto direto** (forms, temas,
-`.aylisproj`, código): a IDE guarda o que está aberto na memória e perderia a mudança ao salvar.
-O `.mcp.json` desta pasta liga o agente à IDE (`aylis-tool mcp`), e as instruções do servidor
-dizem as ferramentas para mudar os forms e o código, compilar, testar e comandar o app.
-Sem a IDE: `aylis-tool run {project_file}` executa.
+**Não grave os arquivos do projeto direto** (forms, temas, `.aylisproj`, código): use as ferramentas do
+MCP do Aylis, que conferem a mudança. Com o projeto aberto na IDE, ela guarda os arquivos na memória e
+perderia ao salvar o que foi gravado por fora.
+O `.mcp.json` desta pasta liga o agente ao Aylis (`aylis-tool mcp`), com a IDE aberta ou não, e as
+instruções do servidor dizem as ferramentas para mudar os forms e o código, compilar, testar e comandar o
+app. Pela linha de comando: `aylis-tool run {project_file}` executa.

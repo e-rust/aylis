@@ -371,13 +371,19 @@ pub fn entitlements(profile: &Profile, bundle: &str, push: bool) -> String {
 /// Transporter (o TestFlight) e as ferramentas de instalação aceitam. O executável vai com a
 /// permissão de execução, senão o iOS não abre o app.
 pub fn write_ipa(app: &Path, executable: &str, ipa: &Path) -> Result<(), String> {
-    use std::io::Write;
     let app_name = app.file_name().ok_or("o .app sem nome")?.to_string_lossy().to_string();
-    let file = std::fs::File::create(ipa).map_err(|e| format!("{}: {e}", ipa.display()))?;
+    zip_folder(app, &format!("Payload/{app_name}"), &[executable], ipa)
+}
+
+/// A pasta `dir` num zip, como `prefix`. Os de `executables` (relativos, com `/`) com a permissão de
+/// execução.
+pub(crate) fn zip_folder(dir: &Path, prefix: &str, executables: &[&str], out: &Path) -> Result<(), String> {
+    use std::io::Write;
+    let file = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let mut zip = zip::ZipWriter::new(file);
     // Marcado como Unix: gravado no Windows, o zip seria do DOS e a permissão se perderia.
     let deflate = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).system(zip::System::Unix);
-    let mut stack = vec![app.to_path_buf()];
+    let mut stack = vec![dir.to_path_buf()];
     let mut files = Vec::new();
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
@@ -391,9 +397,9 @@ pub fn write_ipa(app: &Path, executable: &str, ipa: &Path) -> Result<(), String>
     }
     files.sort();
     for path in files {
-        let relative = path.strip_prefix(app).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-        let mode = if relative == executable { 0o755 } else { 0o644 };
-        zip.start_file(format!("Payload/{app_name}/{relative}"), deflate.unix_permissions(mode)).map_err(|e| e.to_string())?;
+        let relative = path.strip_prefix(dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
+        let mode = if executables.contains(&relative.as_str()) { 0o755 } else { 0o644 };
+        zip.start_file(format!("{prefix}/{relative}"), deflate.unix_permissions(mode)).map_err(|e| e.to_string())?;
         zip.write_all(&std::fs::read(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     }
     zip.finish().map_err(|e| e.to_string())?;

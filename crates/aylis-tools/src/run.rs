@@ -48,6 +48,11 @@ fn has_dev(project: &Project) -> bool {
     std::fs::read_to_string(project.code_dir().join("Cargo.toml")).is_ok_and(|c| c.contains("\ndev ="))
 }
 
+/// Um passo que já é o programa (ou a instalação dele) rodando: a compilação acabou.
+pub fn starts_program(step: &str) -> bool {
+    ["Executando", "Instalando", "Esperando o depurador", "Depurar ", "Depurando"].iter().any(|p| step.starts_with(p))
+}
+
 /// A linha que vai no stdin do app de desenvolvimento: o roteiro de teste, se houver (o alvo do
 /// canal o app já leva embutido).
 /// O argumento com a porta do canal da IDE (o app só lê com a feature `dev`; nunca por variável

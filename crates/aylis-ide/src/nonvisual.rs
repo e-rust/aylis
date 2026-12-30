@@ -62,7 +62,7 @@ pub fn classes(state: &Shared) -> Vec<(String, String)> {
         .iter()
         // Field, Column e MenuItem são subcomponentes: entram pela janela de campos, pela de
         // colunas e pelo editor de menu.
-        .filter(|c| !matches!(c.name, "Form" | "DataModule" | "Field" | "Column" | "MenuItem") && !st.doc.class_is_visual(c.name))
+        .filter(|c| !matches!(c.name, "Form" | "DataModule" | "Field" | "Column" | "MenuItem") && st.doc.offers_class(c.name) && !st.doc.class_is_visual(c.name))
         .map(|c| (c.name.to_string(), c.category.to_string()))
         .collect();
     out.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));

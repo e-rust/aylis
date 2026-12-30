@@ -13,6 +13,7 @@ Onde está cada coisa:
 | [docs/historico-decisoes.md](docs/historico-decisoes.md) | Os pedidos e as decisões, com o porquê |
 | [docs/roteiro-de-conferencia.md](docs/roteiro-de-conferencia.md) | O que foi feito e espera o autor conferir, item por item; o confirmado sai |
 | [docs/testes-em-dispositivos.md](docs/testes-em-dispositivos.md) | O que só dá para conferir num Mac, num celular ou noutro hardware |
+| [docs/versoes.md](docs/versoes.md) | As três versões (o Aylis, a IDE e o `aylis-tool`): como mudar e publicar cada uma |
 | [medicoes/](medicoes/) | As medições de desempenho (as bases dos testes e os números de antes e depois) |
 
 ## Idioma e estilo
@@ -48,6 +49,7 @@ Onde está cada coisa:
 | `aylis-api` | As APIs do console e do serviço: as rotas como componentes (`ApiServer`, `ApiModule`, `ApiRoute`, `ApiOpenId`, o site do `ApiFiles`, as tarefas do `ApiTask` e as tabelas do `ApiTable`), a conferência delas (usada pelo gerador e pela tela Rotas da IDE), a documentação (OpenAPI e a página) e, na feature `server`, o servidor (hyper) |
 | `aylis-db` | O banco do lado do servidor (`Database` e um provedor por banco, atrás de feature): pool, transações, usuário nas triggers e medidas. Os testes pedem os bancos no ar: [docs/testes-do-banco.md](docs/testes-do-banco.md) |
 | `aylis-project`, `aylis-build`, `aylis-tools` | Projeto `.aylisproj` e gerador de código; empacotar no build; compilar, executar, publicar, verificar ambiente (`aylis-tool`) |
+| `aylis-designer` | O form em edição (`Document`) e as ferramentas do projeto sem janela (forms, código, busca, usos, temas, traduções): o que a IDE e o `aylis-tool mcp` usam. Ferramenta do MCP que não é da janela entra aqui, nunca só na IDE |
 | `aylis-ide`, `aylis-ide-web`, `aylis-demos` | A IDE; a entrada da IDE lite no navegador; os componentes ao vivo da documentação (um wasm por categoria) |
 | `aylis-migrate` | Converte projetos de uma versão anterior do formato |
 | `aylis` | A fachada que os apps usam (`aylis::Application`, `aylis::classes`, `aylis::samples`) |
@@ -69,9 +71,10 @@ Onde mexer em cada caso:
   `aylis_project::sync` (`code-sync.json`) guarda os handlers ligados, para avisar dos que
   saíram do form.
 - **Acesso tipado** (`frmX.comp.Prop`, `FrmX::create`): `aylis_project::bindings`, a partir de
-  `resources/components.json`. Classe ou propriedade nova: `aylis-tool update-catalog` regrava
+  `crates/aylis/components.json`. Classe ou propriedade nova: `aylis-tool update-catalog` regrava
   o catálogo (`cargo test -p aylis-automation --test catalog` confere). Mudou o que o gerador
-  escreve: suba o `GENERATOR_VERSION`, senão os projetos não regeneram. Os exemplos usam só o
+  escreve: suba o `GENERATOR_VERSION`, senão os projetos não regeneram, e mantenha o código compilando com o
+  Aylis anterior (o projeto pode estar nele: `aylis_project::catalog`). Os exemplos usam só o
   acesso tipado, sem procurar componente pelo nome (`examples_typed_access` confere).
 
 ## Diretrizes do projeto

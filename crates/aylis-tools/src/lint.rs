@@ -550,7 +550,7 @@ fn classes(root: &Path, out: &mut Vec<Finding>) {
     };
     #[cfg(not(target_arch = "wasm32"))]
     #[cfg(not(target_arch = "wasm32"))]
-    let catalog = std::fs::read_to_string(root.join("resources/components.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&t).ok()).unwrap_or_default();
+    let catalog = std::fs::read_to_string(root.join("crates/aylis/components.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&t).ok()).unwrap_or_default();
     // A classe de uma feature que o `aylis-automation` não liga (os leitores de documentos do
     // `aylis-providers`) vem do catálogo: sem `width` (o do `ControlBase`), não é visual.
     #[cfg(not(target_arch = "wasm32"))]

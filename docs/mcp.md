@@ -14,7 +14,7 @@ São quatro componentes não visuais da paleta **System**:
 | `McpResource` | Um recurso que o agente lê (filho do servidor), pelo endereço: o texto fixo ou o `on_read` |
 | `McpPrompt` | Um prompt pronto que o cliente oferece ao usuário (filho do servidor), com argumentos |
 
-A IDE tem um MCP próprio (para editar o projeto: veja Ferramentas → Opções da IDE → MCP). Este
+O Aylis tem um MCP próprio para editar o projeto, com ou sem a IDE aberta (Ferramentas → Opções da IDE → MCP). Este
 aqui é diferente: vai **dentro do app publicado**, sem a IDE.
 
 ## Começando

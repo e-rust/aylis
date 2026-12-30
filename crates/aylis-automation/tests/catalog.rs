@@ -1,4 +1,4 @@
-//! `resources/components.json`, o catálogo das classes que a geração de código usa para o
+//! `crates/aylis/components.json`, o catálogo das classes que a geração de código usa para o
 //! acesso tipado (`frmX.pnlLateral.Visible`), em dia com o registro. Depois
 //! de mudar uma classe: `aylis-tool update-catalog`.
 
@@ -11,10 +11,10 @@ fn the_components_catalog_matches_the_registry() {
     // O 3D e os documentos: classes que o `register_all` não registra, mas os forms usam.
     aylis_3d::register(&mut ui);
     aylis_docview::register(&mut ui);
-    let text = aylis_json::catalog(&ui);
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/components.json");
+    let text = aylis_json::catalog(&ui, aylis_build::CLASSES);
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../aylis/components.json");
     let saved = std::fs::read_to_string(path).unwrap_or_default().replace("\r\n", "\n");
-    assert!(saved == text, "resources/components.json desatualizado: rode aylis-tool update-catalog");
+    assert!(saved == text, "crates/aylis/components.json desatualizado: rode aylis-tool update-catalog");
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["Panel"]["visible"], "bool");
     assert_eq!(value["Label"]["text"], "string");

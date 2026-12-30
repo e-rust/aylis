@@ -34,6 +34,7 @@ aylis-controls   aylis-data   aylis-dbcontrols   aylis-media     (componentes)
 | `aylis-api` | as APIs do console e do serviço: as rotas como componentes e o servidor HTTP |
 | `aylis-automation` | os comandos em JSON do Inspetor, dos roteiros de teste e do MCP |
 | `aylis-devlink` | o canal de desenvolvimento entre o app e a IDE (o Inspetor, o hot reload, o rastro) |
+| `aylis-designer` | o form em edição e as ferramentas do projeto, sem janela: o que a IDE e o `aylis-tool mcp` têm em comum |
 | `aylis-ide` | a IDE (feita com o próprio Aylis) |
 | `aylis` | a fachada: junta tudo e tem o `Application` |
 
@@ -1535,7 +1536,7 @@ dele (`FrmCalculadora`) e um campo por componente, com as propriedades no tipo c
 código" escreve o arquivo `components` só com as classes que os forms usam:
 `frmCalculadora.pnlLateral.set_visible(ui, !frmCalculadora.pnlLateral.visible(ui));`.
 
-- As classes e propriedades vêm de `resources/components.json` (o catálogo do registro,
+- As classes e propriedades vêm de `crates/aylis/components.json` (o catálogo do registro,
   `aylis_json::catalog`); mudou uma classe, `aylis-tool update-catalog` regrava (o teste
   `cargo test -p aylis-automation --test catalog` confere que está em dia).
 - Dentro de um handler os componentes são `self.btnSalvar`; fora dele (um módulo
@@ -1602,6 +1603,18 @@ comando: `aylis-tool setup` (com `--target android` ou `--target web`, o que ess
 Como o projeto vira executável, e por que ele só leva os componentes usados, está em
 [Carregamento e app enxuto](carregamento.md).
 
+**A versão do Aylis do projeto.** A IDE, o `aylis-tool` e o Aylis têm cada um o seu número: atualizar a IDE
+não troca o Aylis do projeto. Em Opções do projeto → Aylis do projeto, `crates.io` acompanha o que a IDE
+tem dentro, e uma versão (`0.35.0`) ou uma pasta fixa outra. Com o projeto noutra versão, a IDE lê o catálogo
+dela:
+
+- a paleta, o Object Inspector e o MCP não oferecem a classe, a propriedade nem o evento que ela não tem, e a
+  verificação aponta os que o form já usa;
+- a classe mais nova que a IDE aparece no designer como uma caixa tracejada com o nome. Dá para mover,
+  redimensionar, renomear e excluir, e o resto volta ao arquivo como veio. O agente muda as propriedades
+  dela pelo MCP. No app, ela funciona normalmente;
+- as versões até a 0.33 não levam o catálogo: com o projeto numa delas, vale o da IDE.
+
 **Agentes de IA (MCP).** A IDE abre como servidor do Model Context Protocol (Ferramentas →
 Servidor MCP para agentes de IA liga e desliga, e o desligado é lembrado na próxima vez) em
 `127.0.0.1:7341` (só este computador, com token em
@@ -1621,9 +1634,22 @@ código, abre projetos e o código (`open_project`, `open_code`), executa e lê 
 depura como o usuário (`breakpoint`, `debug`, `debug_command` com continue/step_over/
 step_in/step_out/pause/stop/run_to, e `debug_state`: onde parou, a pilha, as variáveis e o
 "Avaliar") e comanda o app aberto (`app_command`, os mesmos comandos do Inspetor: `tree`,
-`props`, `set`, `click`...; no desktop pela porta de inspeção). Tudo
-passa pelas ações da IDE: o que o agente muda aparece no designer e o Ctrl+Z desfaz. A
+`props`, `set`, `click`...; no desktop pela porta de inspeção). Com a IDE aberta, tudo
+passa pelas ações dela: o que o agente muda aparece no designer e o Ctrl+Z desfaz. A
 escolha fica guardada; `AYLIS_IDE_MCP=porta` liga só naquela execução.
+
+A IDE não precisa estar aberta. O `aylis-tool mcp` escolhe a cada chamada:
+
+- **O projeto está aberto numa IDE:** a chamada vai para ela. Com o servidor MCP dela desligado, é
+  recusada: dois programas gravando o mesmo form perderiam trabalho.
+- **Nenhuma IDE tem o projeto:** o `aylis-tool` trabalha direto no projeto, com as mesmas ferramentas de
+  form, código, tema, tradução, compilar, executar, testar e publicar. Cada mudança é gravada na hora, e o
+  que mudou por fora é relido. Se a IDE abrir o projeto no meio, as chamadas passam para ela, e o app que
+  o agente deixou rodando é encerrado.
+- **Menus, diálogos, editor e depurador** só existem na janela: a recusa diz para usar `open_project` com
+  `ide: true`, que abre a IDE no projeto.
+- **Renomear um componente sem a IDE** muda os forms e devolve os lugares do código para o agente trocar:
+  quem troca o código com segurança é o servidor de linguagem, que está na IDE.
 
 Na paleta, um componente que não funciona em todas as plataformas mostra à direita os
 ícones das que ele atende (Windows, macOS, Linux, Android, iOS, web), e a dica da linha

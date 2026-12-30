@@ -28,6 +28,13 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 
 ## Aprovado, a fazer
 
+- **O Core num repositório separado** (29/12; histórico, 63), só se ele passar a mudar pouco. Hoje muita
+  mudança mexe nele e na IDE. As três versões, no mesmo repositório, já estão feitas.
+- **A IDE que para de responder ao MCP** (29/12). Aberta por horas e minimizada, com uma compilação
+  concluída: o `status` ficou "em andamento" sem fim, também depois de a janela voltar. Pela pilha, a
+  thread da tela esperava mensagens e o pedido agendado não a acordou; fechar pela janela funcionou no
+  segundo pedido. Era a compilação de 25/12: reproduzir na versão atual, começando pelo acorde pendente
+  do `Poster` (`aylis-core/src/post.rs`) com a janela minimizada.
 - **Tirar a conversão do `;` para o array em 30/12/2026** e aceitar só o array (decidido junto, em
   23/12/2026). A conversão é uma exceção de uma semana à regra de não converter formato na 0.x. Saem
   juntos: o `list_from_text` (`aylis-core/src/prop.rs`, com o teste `an_old_list_text_becomes_items`),

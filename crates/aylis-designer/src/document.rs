@@ -194,7 +194,7 @@ fn embed_frames(ui: &mut Ui, root: ComponentId, source: &dyn Fn(&str) -> Option<
         if let Some(package) = aylis_project::packages::package_of(&name) {
             layout["root"]["name"] = Value::String(aylis_project::packages::inner_name(ui, frame, package));
         }
-        let Ok(form) = aylis_json::load_value(ui, &layout, None) else { continue };
+        let Ok((form, _)) = aylis_json::load_value_keeping(ui, &layout, None) else { continue };
         if let Some(m) = &manifest {
             let values = match ui.get_prop(frame, "values") {
                 Ok(PropValue::String(v)) => v,
@@ -220,6 +220,11 @@ fn embed_frames(ui: &mut Ui, root: ComponentId, source: &dyn Fn(&str) -> Option<
 }
 
 /// Uma entrada do histórico: o documento inteiro em JSON e o que estava selecionado.
+/// A classe do componente como está no arquivo (a da caixa, quando este Aylis não a conhece).
+pub fn class_of(ui: &Ui, id: ComponentId) -> &str {
+    aylis_json::unknown_class(ui, id).or_else(|| ui.class_name(id)).unwrap_or_default()
+}
+
 #[derive(Clone, Debug)]
 struct Snapshot {
     json: Value,
@@ -234,7 +239,7 @@ pub struct Document {
     pub load_warnings: Vec<String>,
     pub path: Option<PathBuf>,
     /// A marca do arquivo quando foi lido ou salvo: diferente da de agora, ele mudou por fora
-    /// ([`crate::disk`]).
+    /// (o `disk.rs` da IDE).
     pub disk: Option<aylis_project::FileStamp>,
     /// O selecionado principal (o que o Object Inspector mostra).
     pub selection: Option<ComponentId>,
@@ -251,6 +256,8 @@ pub struct Document {
     /// Os temas próprios do projeto (`themes/*.json`): o claro e o escuro de uma família que
     /// não é do aylis (NoOBS Light e NoOBS Dark) para o [`set_dark`](Self::set_dark).
     pub project_themes: Vec<Theme>,
+    /// O Aylis do projeto, quando não é o da IDE: o designer não oferece o que ele não tem.
+    pub aylis: Option<std::sync::Arc<aylis_project::catalog::OtherAylis>>,
     /// O layout de um form do projeto pelo nome: o conteúdo que cada `Frame` mostra.
     pub frame_source: Option<FrameSource>,
     /// Exibir → Mostrar componentes escondidos: os `visible = false` aparecem todos
@@ -323,6 +330,7 @@ impl Document {
             theme: builtin_theme(false),
             palette: Vec::new(),
             project_themes: Vec::new(),
+            aylis: None,
             frame_source: None,
             show_hidden: true,
             locked: false,
@@ -407,7 +415,7 @@ impl Document {
     pub fn replace_json(&mut self, json: &str) -> Result<(), String> {
         let value: Value = serde_json::from_str(json).map_err(|e| format!("JSON inválido: {e}"))?;
         // Os ícones que só o layout novo cita (o arquivo mudou no disco, um agente trocou).
-        crate::assetdialogs::register_icons_in(&mut self.ui, json);
+        crate::project::register_icons_in(&mut self.ui, json);
         self.begin_change();
         if let Err(e) = self.replace(&value) {
             self.undo();
@@ -1390,7 +1398,18 @@ impl Document {
                 _ => self.root,
             }
         };
+        if let Some(other) = self.aylis.as_ref().filter(|o| o.lacks_class(class)) {
+            return Err(format!("o Aylis do projeto ({}) não tem a classe {class}", other.label));
+        }
         self.begin_change();
+        // A classe que só o Aylis do projeto tem entra como a caixa ([`aylis_json::unknown_class`]).
+        if self.aylis.as_ref().is_some_and(|o| o.newer_class(class)) {
+            let name = self.unique_name(class);
+            let (id, _) = aylis_json::load_value_keeping(&mut self.ui, &json!({ "root": { "class": class, "name": name } }), Some(parent)).map_err(|e| e.to_string())?;
+            self.ui.layout();
+            self.select(Some(id));
+            return Ok(id);
+        }
         let id = self.ui.create(full, Some(parent)).map_err(|e| e.to_string())?;
         let name = self.unique_name(class);
         let _ = self.ui.set_name(id, &name);
@@ -1489,6 +1508,15 @@ impl Document {
     /// Grava a mesma propriedade em vários componentes (seleção múltipla), num passo só
     /// do desfazer.
     pub fn set_prop_many(&mut self, ids: &[ComponentId], name: &str, value: &Value) -> Result<(), String> {
+        if ids.iter().any(|&id| self.is_extra(id, name)) {
+            return self.set_extra(ids, name, value);
+        }
+        if let Some(other) = &self.aylis {
+            let class = |id: ComponentId| self.ui.class_name(id).unwrap_or_default();
+            if let Some(&id) = ids.iter().find(|&&id| other.lacks_prop(class(id), name) || (other.lacks_value(class(id), name, value))) {
+                return Err(format!("o Aylis do projeto ({}) não tem {}.{name} = {value}", other.label, class(id)));
+            }
+        }
         let mut changes = Vec::new();
         for &id in ids {
             // "margins.left": um lado das bordas, sempre um número.
@@ -1543,6 +1571,47 @@ impl Document {
         Ok(())
     }
 
+    /// A propriedade só existe no arquivo ou no Aylis do projeto, e não neste.
+    fn is_extra(&self, id: ComponentId, name: &str) -> bool {
+        if name.contains('.') || self.ui.prop_info(id, name).is_some() {
+            return false;
+        }
+        let class = class_of(&self.ui, id);
+        aylis_json::unknown_class(&self.ui, id).is_some() || self.aylis.as_ref().is_some_and(|o| o.newer_prop(class, name)) || aylis_json::extra_props(&self.ui, id).iter().any(|(k, _)| k == name)
+    }
+
+    /// Grava no arquivo o que só o Aylis do projeto tem (`null` tira).
+    fn set_extra(&mut self, ids: &[ComponentId], name: &str, value: &Value) -> Result<(), String> {
+        if let Some(&id) = ids.iter().find(|&&id| !self.is_extra(id, name)) {
+            return Err(format!("{} não tem a propriedade '{name}'", class_of(&self.ui, id)));
+        }
+        // Com o catálogo, o nome errado numa classe que ele tem é recusado.
+        if let Some(other) = &self.aylis {
+            let unknown = |id: ComponentId| {
+                let class = class_of(&self.ui, id);
+                other.class(class).is_some() && !other.newer_prop(class, name) && !aylis_json::extra_props(&self.ui, id).iter().any(|(k, _)| k == name)
+            };
+            if ids.iter().any(|&id| unknown(id)) {
+                return Err(format!("o Aylis do projeto ({}) não tem a propriedade '{name}'", other.label));
+            }
+        }
+        self.begin_change();
+        for &id in ids {
+            aylis_json::set_extra_prop(&mut self.ui, id, name, value.clone());
+        }
+        Ok(())
+    }
+
+    /// O Aylis do projeto tem a classe (a paleta só oferece estas).
+    pub fn offers_class(&self, class: &str) -> bool {
+        self.aylis.as_ref().is_none_or(|o| !o.lacks_class(class))
+    }
+
+    /// O Aylis do projeto tem a propriedade ou o evento do componente.
+    pub fn offers_prop(&self, id: ComponentId, name: &str) -> bool {
+        self.aylis.as_ref().is_none_or(|o| !o.lacks_prop(self.ui.class_name(id).unwrap_or_default(), name))
+    }
+
     /// A pasta do projeto do form (a que tem o `.aylisproj`, subindo a partir do arquivo).
     fn project_dir(&self) -> Option<PathBuf> {
         let file = self.path.as_ref()?;
@@ -1559,7 +1628,7 @@ impl Document {
 
     /// Renomeia um componente (pelo Object Inspector). As referências dentro do form seguem
     /// sozinhas (são pelo componente); as mudanças das vistas, que guardam o nome, também.
-    /// As de outros forms e do código: [`crate::rename`].
+    /// As de outros forms e do código: o `rename.rs` da IDE.
     pub fn rename_component(&mut self, id: ComponentId, name: &str) -> Result<(), String> {
         let old = self.ui.name(id).unwrap_or_default().to_string();
         if old == name {
@@ -1913,7 +1982,7 @@ impl Document {
                     obj.insert(key.into(), json!(v + 2.0 * GRID as f64));
                 }
             }
-            let id = aylis_json::load_value(&mut self.ui, &json!({ "root": node }), Some(parent)).map_err(|e| e.to_string())?;
+            let (id, _) = aylis_json::load_value_keeping(&mut self.ui, &json!({ "root": node }), Some(parent)).map_err(|e| e.to_string())?;
             pasted.push(id);
         }
         self.ui.layout();
@@ -1943,7 +2012,7 @@ impl Document {
     /// As propriedades do componente como JSON (para o Object Inspector).
     pub fn props_json(&self, id: ComponentId) -> Map<String, Value> {
         let mut out = Map::new();
-        for info in self.ui.prop_infos(id) {
+        for info in self.ui.prop_infos(id).into_iter().filter(|i| self.offers_prop(id, i.name)) {
             if let Ok(value) = self.ui.get_prop(id, info.name) {
                 let json = match &value {
                     // No inspector, a referência aparece como o usuário escreveria nesse form.
@@ -1953,6 +2022,7 @@ impl Document {
                 out.insert(info.name.to_string(), json);
             }
         }
+        out.extend(aylis_json::extra_props(&self.ui, id));
         out
     }
 }

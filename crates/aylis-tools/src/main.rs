@@ -6,6 +6,8 @@
 //! aylis-tool publish <projeto.aylisproj> [--target ...] [--out pasta] [--debug] [--features a,b] [--abis arm64-v8a,armeabi-v7a]
 //! aylis-tool clean [--days 7] [--target pasta] [--project projeto.aylisproj]
 //! aylis-tool installer-ide [--out pasta] [--skip-build] [--with-packages nome,...|all]
+//! aylis-tool tool-package [--binaries pasta] [--out pasta]   o aylis-tool com o MCP num zip, sem a IDE
+//! aylis-tool versions [core|ide|tool x.y.z]   as três versões do repositório do Aylis (docs/versoes.md)
 //! aylis-tool stop-installed --dir pasta [--started-before filetime]   o instalador encerra a IDE e o MCP
 //! aylis-tool translations [--apply tabela.tsv] [--templates] [--messages] [--unused]
 //! aylis-tool new <pasta> <nome> [--kind app|console|service|library]
@@ -44,7 +46,7 @@ fn main() -> ExitCode {
     }
     // A versão, para relatar problemas (antes imprimia o uso inteiro, como erro).
     if matches!(args.first().map(String::as_str), Some("--version" | "-V" | "version")) {
-        println!("aylis-tool {}", env!("CARGO_PKG_VERSION"));
+        println!("aylis-tool {} (Aylis {})", env!("CARGO_PKG_VERSION"), aylis_project::catalog::AYLIS_VERSION);
         return ExitCode::SUCCESS;
     }
     let result = match args.first().map(String::as_str) {
@@ -501,7 +503,31 @@ fn main() -> ExitCode {
             command.args(["run", "-q", "-p", "aylis-ide", "--example", "docs"]).current_dir(&root);
             aylis_tools::process::run_tool(&mut command, &Control::new(), &mut print, aylis_tools::LineKind::Tool)
         }
-        // Regrava resources/components.json depois de mudar uma classe (no repositório do aylis).
+        Some("tool-package") => (|| -> Result<(), String> {
+            let root = PathBuf::from(aylis_project::codegen::aylis_root());
+            let binaries = value_of(&args, "--binaries").map_or_else(|| aylis_tools::cargo_target_dir(&root).join("release"), PathBuf::from);
+            let out = PathBuf::from(value_of(&args, "--out").unwrap_or_else(|| "dist".into()));
+            let made = aylis_tools::ide_package::tool_package(&binaries, &root, &out, args.iter().any(|a| a == "--allow-newer-glibc"))?;
+            println!("pronto: {}", made.display());
+            Ok(())
+        })(),
+        Some("versions") => (|| -> Result<(), String> {
+            use aylis_tools::versions::{Part, get, set};
+            let root = PathBuf::from(aylis_project::codegen::aylis_root());
+            if let Some(part) = args.get(1) {
+                let part = Part::parse(part).ok_or("uso: aylis-tool versions [core|ide|tool x.y.z]")?;
+                let version = args.get(2).ok_or("informe a versão (x.y.z)")?;
+                for path in set(&root, part, version)? {
+                    println!("{}", path.strip_prefix(&root).unwrap_or(&path).display());
+                }
+            }
+            for part in Part::ALL {
+                let version = get(&root, part)?;
+                println!("{:<5}{version}   tag {}", part.name(), part.tag(&version));
+            }
+            Ok(())
+        })(),
+        // Regrava crates/aylis/components.json depois de mudar uma classe (no repositório do aylis).
         Some("update-catalog") => {
             let root = aylis_project::codegen::aylis_root();
             let mut command = std::process::Command::new("cargo");

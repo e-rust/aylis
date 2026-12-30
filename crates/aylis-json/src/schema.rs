@@ -251,7 +251,7 @@ fn kind_label(kind: PropKind) -> &'static str {
     }
 }
 
-/// O catálogo das classes para o acesso tipado (`resources/components.json`,
+/// O catálogo das classes para o acesso tipado (`crates/aylis/components.json`,
 /// lido pela geração de código): cada classe com as propriedades e o tipo delas (`bool`,
 /// `int`, `float`, `string`, `color`, `component`, `bounds`, `enum(a|b|c)` e `set(a|b|c)`,
 /// estes dois com os valores, que viram um tipo em cada linguagem; `:ro` quando é só
@@ -262,7 +262,10 @@ fn kind_label(kind: PropKind) -> &'static str {
 /// comando (do Inspetor e do MCP) que os chama e o tipo do resultado: `"resize(int,int)":
 /// "invoke:bool"` ([`Component::methods`](aylis_core::Component::methods)),
 /// `"execute()": "execute:void"`, `"seek(float)": "media:void"`.
-pub fn catalog(ui: &Ui) -> String {
+///
+/// `features` diz a feature do crate `aylis` que traz cada classe (o `aylis_build::CLASSES`): vai na entrada
+/// `$features`, para outra versão das ferramentas ligar a certa.
+pub fn catalog(ui: &Ui, features: &[(&str, &str)]) -> String {
     let mut classes: Vec<_> = ui.registry().iter().collect();
     classes.sort_by_key(|c| c.name);
     let mut lines = Vec::new();
@@ -395,6 +398,8 @@ pub fn catalog(ui: &Ui) -> String {
     lines.insert(0, format!("  \"$styles\": {}", Value::Object(styles)));
     let themes: Vec<Value> = builtin.iter().map(|t| Value::String(t.name.clone())).collect();
     lines.insert(0, format!("  \"$themes\": {}", Value::Array(themes)));
+    let features: Map<String, Value> = features.iter().map(|(class, f)| (class.to_string(), json!(f))).collect();
+    lines.insert(0, format!("  \"$features\": {}", Value::Object(features)));
     format!("{{\n{}\n}}\n", lines.join(",\n"))
 }
 
@@ -493,7 +498,7 @@ pub fn catalog_enums_test(ui: &Ui) -> String {
     }
     let body: Vec<String> = names.iter().map(|n| format!("    let _: Option<aylis::prelude::{n}> = None;")).collect();
     format!(
-        "//! Os enums do catálogo (`resources/components.json`) existem no `aylis::prelude` com o nome\n//! que o catálogo dá: o acesso tipado gerado em Rust usa o tipo do framework. Gerado pelo\n//! `aylis-tool update-catalog`.\n\n#[test]\nfn the_catalog_enums_are_in_the_prelude() {{\n{}\n}}\n",
+        "//! Os enums do catálogo (`crates/aylis/components.json`) existem no `aylis::prelude` com o nome\n//! que o catálogo dá: o acesso tipado gerado em Rust usa o tipo do framework. Gerado pelo\n//! `aylis-tool update-catalog`.\n\n#[test]\nfn the_catalog_enums_are_in_the_prelude() {{\n{}\n}}\n",
         body.join("\n")
     )
 }

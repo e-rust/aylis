@@ -4,7 +4,9 @@
 //! publicar. A geração de verdade é no publicar (`aylis_tools::icons`).
 
 use aylis_core::{Brush, Canvas, Color, Component, ControlBase, Image, PaintCtx, RectF, TextAlign, Ui};
-use aylis_tools::icons::{self, Icon};
+use aylis_tools::icons::Icon;
+
+use aylis_tools::icons::set_app_icon;
 
 use crate::app::{Ids, refresh};
 use crate::dialogs;
@@ -135,34 +137,3 @@ pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     });
 }
 
-/// Põe `file` (PNG, SVG ou JPEG) como ícone do app, com `background` (`#RRGGBB`; vazio: a cor
-/// da borda da imagem) no adaptativo do Android, e grava o projeto. A imagem fica no projeto
-/// (copiada para `assets/images` se veio de fora), e o `.ico` do Windows já sai agora (o
-/// próximo build põe no `.exe`). Devolve os avisos da imagem (pequena, sem margem...). A aba
-/// Ícone do app e o `set_app_icon` do MCP passam por aqui.
-pub fn set_app_icon(p: &mut aylis_project::Project, file: &std::path::Path, background: &str) -> Result<Vec<String>, String> {
-    let icon = Icon::open(file)?;
-    let background = background.trim();
-    if !background.is_empty() && Color::from_hex(background).is_none() {
-        return Err("a cor de fundo é #RRGGBB".into());
-    }
-    let rel = match file.strip_prefix(p.dir()) {
-        Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
-        Err(_) => {
-            let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "icone.png".into());
-            let dest = p.dir().join("assets/images").join(&name);
-            let _ = std::fs::create_dir_all(dest.parent().expect("tem pai"));
-            std::fs::copy(file, &dest).map_err(|e| e.to_string())?;
-            format!("assets/images/{name}")
-        }
-    };
-    p.publish.icon = rel;
-    p.publish.icon_background = background.to_string();
-    p.save().map_err(|e| e.to_string())?;
-    icons::windows(&icon, &p.dir().join(aylis_build::APP_ICON))?;
-    // De um SVG, o PNG da janela e da bandeja (o sistema só aceita pixels).
-    if aylis_build::is_svg(&p.publish.icon) {
-        icons::window_png(&icon, &p.dir())?;
-    }
-    Ok(icon.warnings())
-}

@@ -4,6 +4,9 @@
 //! Code iniciam e que lê o token sozinha (ele nunca fica escrito na configuração deles); e a
 //! configuração automática dos dois.
 
+// No navegador não há ponte: fica só o que a IDE lite usa.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -34,11 +37,14 @@ renomeia no código);
 - .aylis/: da IDE, não mexa.
 
 Começo: open_project (ou new_project), session_title com um título curto (aparece na janela da \
-IDE) e project_info. A primeira chamada abre a IDE, se preciso. Passe `project` (o .aylisproj) em \
-toda chamada: com mais de uma IDE aberta, sem ele a chamada é recusada (ide_list mostra as abertas; ide_select fixa uma).
+IDE) e project_info. A IDE não precisa estar aberta: sem ela, as mesmas ferramentas trabalham direto \
+no projeto, e cada mudança já é gravada. Com uma IDE aberta nele, as chamadas vão para ela. Só os \
+menus, os diálogos, o editor e o depurador precisam da janela: open_project com `ide: true` a abre. \
+Passe `project` (o .aylisproj) em toda chamada; com mais de um projeto aberto, sem ele a chamada é \
+recusada (ide_list mostra os abertos; ide_select fixa uma IDE).
 
-Regra principal: com o projeto aberto, NÃO grave nem edite os arquivos dele com as suas \
-ferramentas de arquivo: a IDE guarda o que está aberto na memória e perderia a mudança ao salvar. \
+Regra principal: NÃO grave nem edite os arquivos do projeto com as suas ferramentas de arquivo: com a \
+IDE aberta, ela perderia a mudança ao salvar, e sem ela nada é conferido. \
 Mude tudo pelas ferramentas abaixo (cada descrição diz o resto).
 - forms: open_form, list_components, get_component, set_property, set_properties, add_component, \
 delete_component, move_component, get_layout, set_layout, patch_layout, new_form, new_frame, \
@@ -146,6 +152,8 @@ fn exit_with_parent() {
             std::thread::sleep(std::time::Duration::from_secs(5));
             system.refresh_processes_specifics(ProcessesToUpdate::Some(&[parent]), true, ProcessRefreshKind::nothing());
             if system.process(parent).is_none() {
+                // O que esta ponte compilava ou executava sem a IDE não fica solto.
+                crate::mcp_direct::stop_all();
                 std::process::exit(0);
             }
         }
@@ -153,8 +161,9 @@ fn exit_with_parent() {
 }
 
 /// `aylis-tool mcp`: a ponte entre o cliente MCP (stdio, uma mensagem JSON por linha) e o
-/// servidor HTTP da IDE, com o token. Com a IDE fechada (ou o MCP desligado), cada pedido
-/// recebe um erro que diz o que fazer.
+/// servidor HTTP da IDE, com o token. O projeto que nenhuma IDE tem aberto a própria ponte atende,
+/// direto no disco ([`crate::mcp_direct`]): [`place`] escolhe a cada chamada.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn bridge() -> Result<(), String> {
     exit_with_parent();
     let stdin = std::io::stdin();
@@ -177,6 +186,8 @@ pub fn bridge() -> Result<(), String> {
     let mut pending_titles: Vec<(String, String)> = Vec::new();
     // O último projeto pedido (o `project` das chamadas): para achar a IDE instalada que ele usa.
     let mut last_project: Option<PathBuf> = None;
+    // Os projetos em que esta ponte trabalha sem a IDE.
+    let mut direct = crate::mcp_direct::Direct::default();
     for line in stdin.lock().lines() {
         let mut line = line.map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
@@ -187,7 +198,7 @@ pub fn bridge() -> Result<(), String> {
             client = client_name(request["params"]["clientInfo"]["name"].as_str().unwrap_or_default());
         }
         // `ide_list` e `ide_select` a ponte responde (é ela quem escolhe a IDE).
-        if let Some(reply) = own_tool(&request, &mut pinned) {
+        if let Some(reply) = own_tool(&request, &mut pinned, &direct.projects()) {
             writeln!(stdout, "{reply}").and_then(|_| stdout.flush()).map_err(|e| e.to_string())?;
             continue;
         }
@@ -212,7 +223,63 @@ pub fn bridge() -> Result<(), String> {
                 continue;
             }
             let headless = crate::settings::mcp_headless();
-            let ides: Vec<crate::instances::Instance> = crate::instances::list().into_iter().filter(|i| serves(i, headless)).collect();
+            let mut all = crate::instances::list();
+            forget_dead_sessions(&mut all);
+            // Uma IDE abriu um projeto que estava sem ela: o trabalho passa para a IDE (os arquivos já
+            // estão gravados).
+            for path in direct.projects() {
+                if all.iter().any(|i| i.project.as_ref().is_some_and(|p| crate::instances::same_path(p, &path))) {
+                    direct.close(&path);
+                }
+            }
+            // `ide: true` pede a janela; é da ponte, e a IDE não conhece.
+            let window = request["params"]["arguments"].as_object_mut().and_then(|a| a.remove("ide")).and_then(|v| v.as_bool()).unwrap_or(false);
+            if window {
+                line = request.to_string();
+            }
+            let arguments = request["params"]["arguments"].clone();
+            let path = arguments["path"].as_str().unwrap_or_default();
+            if window && name == "open_project" {
+                direct.close(Path::new(path));
+            }
+            let free = window || all.iter().any(|i| serves(i, headless) && i.project.is_none() && i.sessions.iter().all(|s| s == &session));
+            let served = all.iter().filter(|i| serves(i, headless) || (i.mcp_port.is_some() && pinned == Some(i.pid))).count();
+            let chosen = place(&name, path, project.as_deref(), &all, &direct.projects(), free, served);
+            if chosen != Place::Ide {
+                let target = match &chosen {
+                    Place::Direct(target) => target.clone(),
+                    _ => None,
+                };
+                let result = if let Place::Refuse(text) = &chosen {
+                    crate::mcp_direct::text(text.as_str(), true)
+                } else if name == "session_title" {
+                    crate::mcp_direct::text("título anotado (ele aparece na janela da IDE, e esta conversa trabalha sem ela)", false)
+                } else {
+                    let token = request["params"]["_meta"]["progressToken"].clone();
+                    let started = std::time::Instant::now();
+                    let mut told_at = 0;
+                    let mut beat = || {
+                        let waited = started.elapsed().as_secs();
+                        if waited >= told_at + 10 && !token.is_null() {
+                            told_at = waited;
+                            let _ = writeln!(stdout, "{}", progress_note(&token, waited)).and_then(|_| stdout.flush());
+                        }
+                    };
+                    // Um projeto pelo caminho, ainda não aberto nesta conversa (a ponte reiniciou): abre.
+                    let opened = target.as_ref().map_or(Ok(()), |p| direct.open(p));
+                    // Um pânico numa ferramenta vira o erro dela, sem derrubar a conversa.
+                    match opened {
+                        Err(e) => crate::mcp_direct::text(e, true),
+                        Ok(()) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| direct.call(target.as_deref(), &name, &arguments, &mut beat)))
+                            .unwrap_or_else(|_| crate::mcp_direct::text(format!("{name} falhou por dentro (um defeito do Aylis; o detalhe está no log do servidor MCP)"), true)),
+                    }
+                };
+                let reply = json!({ "jsonrpc": "2.0", "id": request["id"].clone(), "result": result });
+                writeln!(stdout, "{reply}").and_then(|_| stdout.flush()).map_err(|e| e.to_string())?;
+                continue;
+            }
+            // O projeto pedido vale na IDE que o tem aberto, de qualquer modo (com ou sem janela).
+            let ides: Vec<crate::instances::Instance> = all.into_iter().filter(|i| serves(i, headless) || (i.mcp_port.is_some() && project.as_ref().is_some_and(|p| project_matches(i, p)))).collect();
             match route_call(&name, project.as_deref(), &ides) {
                 Route::Ide(pid) => pinned = Some(pid),
                 Route::Default => {}
@@ -279,7 +346,7 @@ pub fn bridge() -> Result<(), String> {
         // e 95, em 08/11). A IDE é escolhida na primeira chamada de ferramenta.
         if !launch && pinned.is_none() {
             let Some(id) = request.get("id").cloned() else { continue };
-            writeln!(stdout, "{}", without_ide(&request, id, "a IDE do Aylis ainda não está ligada a esta conversa: a primeira chamada de ferramenta abre ou escolhe uma")).and_then(|_| stdout.flush()).map_err(|e| e.to_string())?;
+            writeln!(stdout, "{}", without_ide(&request, id, "nenhuma IDE do Aylis ligada a esta conversa")).and_then(|_| stdout.flush()).map_err(|e| e.to_string())?;
             continue;
         }
         let ides_before: Vec<u32> = crate::instances::list().iter().map(|i| i.pid).collect();
@@ -326,6 +393,7 @@ pub fn bridge() -> Result<(), String> {
             writeln!(stdout, "{}", json!({ "jsonrpc": "2.0", "method": "notifications/tools/list_changed" })).and_then(|_| stdout.flush()).map_err(|e| e.to_string())?;
         }
     }
+    crate::mcp_direct::stop_all();
     // A ponte acabou (o cliente a fechou): as IDEs tiram o nome dela da janela.
     for pid in told {
         let _ = tell_pid(pid, &session, &client, titles.get(&pid).map_or("", String::as_str), false);
@@ -378,9 +446,70 @@ fn route_call(name: &str, project: Option<&str>, ides: &[crate::instances::Insta
     }
 }
 
+/// Quem atende uma chamada de ferramenta.
+#[derive(Debug, PartialEq)]
+enum Place {
+    /// Uma IDE ([`route_call`] e [`route_project`] dizem qual).
+    Ide,
+    /// A própria ponte, neste projeto (`None`: sem projeto aberto, ou criando um).
+    Direct(Option<PathBuf>),
+    Refuse(String),
+}
+
+/// Escolhe entre uma IDE aberta e a própria ponte. A IDE que tem o projeto aberto vem sempre primeiro,
+/// para dois programas não gravarem o mesmo arquivo. `all`: todas as IDEs, até as com o MCP desligado;
+/// `direct`: os projetos sem a IDE; `free`: há uma IDE para receber um projeto (na tela inicial, ou a
+/// chamada pediu a janela); `served`: quantas IDEs esta ponte usa.
+fn place(name: &str, path: &str, project: Option<&str>, all: &[crate::instances::Instance], direct: &[PathBuf], free: bool, served: usize) -> Place {
+    let off = |p: &str| Place::Refuse(format!("\"{p}\" está aberto numa IDE do Aylis com o servidor MCP desligado: ligue-o nela (Ferramentas → Servidor MCP) ou feche o projeto lá"));
+    if name == "new_project" {
+        return if free { Place::Ide } else { Place::Direct(None) };
+    }
+    let wanted = if name == "open_project" { Some(path) } else { project };
+    let Some(wanted) = wanted else {
+        return match (served, direct) {
+            (0, []) => Place::Direct(None),
+            (0, [one]) => Place::Direct(Some(one.clone())),
+            (_, []) => Place::Ide,
+            _ => Place::Refuse(format!(
+                "mais de um projeto aberto: passe `project` (o caminho do .aylisproj desta conversa) em toda chamada. Sem a IDE:\n{}\nNas IDEs:\n{}",
+                direct.iter().map(|p| format!("  {}", p.display())).collect::<Vec<_>>().join("\n"),
+                all.iter().filter_map(|i| i.project.as_ref()).map(|p| format!("  {}", p.display())).collect::<Vec<_>>().join("\n")
+            )),
+        };
+    };
+    let holders: Vec<&crate::instances::Instance> = all.iter().filter(|i| project_matches(i, wanted)).collect();
+    if !holders.is_empty() {
+        return if holders.iter().any(|i| i.mcp_port.is_some()) { Place::Ide } else { off(wanted) };
+    }
+    let mine: Vec<&PathBuf> = direct.iter().filter(|p| names_project(p, wanted)).collect();
+    match mine.as_slice() {
+        [one] => return Place::Direct(Some((*one).clone())),
+        [] => {}
+        _ => return Place::Refuse(format!("mais de um projeto aberto tem \"{wanted}\" no caminho: passe o caminho inteiro do .aylisproj")),
+    }
+    if name == "open_project" {
+        return if free { Place::Ide } else { Place::Direct(None) };
+    }
+    let file = Path::new(wanted);
+    if name != "session_title" && file.extension().is_some_and(|e| e == "aylisproj") && file.is_file() {
+        return Place::Direct(Some(file.to_path_buf()));
+    }
+    Place::Ide
+}
+
+/// O aviso de andamento de uma chamada longa (`token`: o `_meta.progressToken` do cliente).
+fn progress_note(token: &Value, waited: u64) -> Value {
+    json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": waited, "message": format!("O Aylis ainda está trabalhando ({waited} s)") } })
+}
+
 /// A IDE tem o projeto `wanted`: um caminho (o mesmo arquivo) ou parte do nome.
 fn project_matches(ide: &crate::instances::Instance, wanted: &str) -> bool {
-    let Some(project) = &ide.project else { return false };
+    ide.project.as_ref().is_some_and(|p| names_project(p, wanted))
+}
+
+/// `wanted` é o projeto `project`: o caminho dele ou parte do nome.
+fn names_project(project: &Path, wanted: &str) -> bool {
     if wanted.ends_with(".aylisproj") || wanted.contains(['/', '\\']) {
         crate::instances::same_path(project, Path::new(wanted))
     } else {
@@ -410,12 +539,15 @@ fn tell_pid(pid: u32, session: &str, client: &str, title: &str, connected: bool)
 /// nova, só desta sessão.
 fn route_project(pinned: &mut Option<u32>, session: &str, path: &Path) -> Result<(), String> {
     let headless = crate::settings::mcp_headless();
-    let mut ides: Vec<crate::instances::Instance> = crate::instances::list().into_iter().filter(|i| serves(i, headless)).collect();
+    let mut ides: Vec<crate::instances::Instance> = crate::instances::list().into_iter().filter(|i| i.mcp_port.is_some()).collect();
     forget_dead_sessions(&mut ides);
+    // A que já tem o projeto serve em qualquer modo (com ou sem janela): duas IDEs no mesmo projeto
+    // gravariam o mesmo arquivo.
     if let Some(i) = ides.iter().find(|i| i.project.as_ref().is_some_and(|p| crate::instances::same_path(p, path))) {
         *pinned = Some(i.pid);
         return Ok(());
     }
+    ides.retain(|i| serves(i, headless));
     // Só uma IDE sem projeto e sem outra sessão recebe o projeto: numa ponte que o cliente divide
     // entre conversas, a IDE fixada (ou a "desta sessão") pode ser a da outra conversa, e trocar o
     // projeto dela tiraria o trabalho de lá (visto em 10/11). Um projeto, uma IDE: a fixada, se
@@ -734,7 +866,7 @@ fn add_own_tools(body: &str) -> String {
 }
 
 /// Responde `ide_list` e `ide_select` (as outras chamadas vão para a IDE).
-fn own_tool(request: &Value, pinned: &mut Option<u32>) -> Option<String> {
+fn own_tool(request: &Value, pinned: &mut Option<u32>, direct: &[PathBuf]) -> Option<String> {
     if request["method"] != "tools/call" {
         return None;
     }
@@ -750,12 +882,9 @@ fn own_tool(request: &Value, pinned: &mut Option<u32>) -> Option<String> {
         // As abertas com o MCP desligado também aparecem (sem elas, uma IDE que perdeu o
         // vínculo parecia ter sumido; relatório do RTSPlayer, 10/11).
         let off: Vec<String> = crate::instances::list().into_iter().filter(|i| i.mcp_port.is_none()).map(|i| format!("  {} (MCP desligado: ligue em Ferramentas → Servidor MCP)", describe(&i))).collect();
-        if ides.is_empty() && off.is_empty() {
-            "Nenhuma IDE do Aylis aberta com o MCP ligado: a próxima chamada de ferramenta (project_info, por exemplo) abre uma para esta conversa.".to_string()
-        } else {
-            ides.iter().map(|i| format!("{}{}", if *pinned == Some(i.pid) { "* " } else { "  " }, with_pid(i))).chain(off).collect::<Vec<_>>().join("
-")
-        }
+        let alone = direct.iter().map(|p| format!("  {}  (sem a IDE)", p.display()));
+        let lines: Vec<String> = ides.iter().map(|i| format!("{}{}", if *pinned == Some(i.pid) { "* " } else { "  " }, with_pid(i))).chain(alone).chain(off).collect();
+        if lines.is_empty() { "Nenhum projeto aberto nesta conversa nem numa IDE: open_project abre um (sem a IDE; com `ide: true`, na janela dela).".to_string() } else { lines.join("\n") }
     } else {
         let wanted = request["params"]["arguments"]["project"].as_str().unwrap_or_default().to_lowercase();
         let pid = request["params"]["arguments"]["pid"].as_u64();
@@ -790,8 +919,7 @@ fn post_waiting(access: Access, body: String, request: &Value, out: &mut impl Wr
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 waited += 10;
                 if !token.is_null() {
-                    let note = json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": { "progressToken": token, "progress": waited, "message": format!("O Aylis ainda está trabalhando ({waited} s)") } });
-                    let _ = writeln!(out, "{note}").and_then(|_| out.flush());
+                    let _ = writeln!(out, "{}", progress_note(&token, waited)).and_then(|_| out.flush());
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err("a ponte perdeu a resposta da IDE".into()),
@@ -1012,7 +1140,7 @@ pub fn ide_tools() -> Vec<Value> {
         ),
         tool("save", "Salva o form aberto (ou, com `all`, todos os forms e os fontes alterados nos editores).", json!({ "all": { "type": "boolean" } }), &[]),
         tool("generate_code", "Gera o código (handlers e Cargo.toml), salvando os abertos; um form novo precisa do save. Devolve os arquivos; com problemas, {files, errors, issues} como o check.", json!({}), &[]),
-        tool("open_project", "Abre um projeto (.aylisproj), como Arquivo → Abrir projeto.", json!({ "path": s("caminho do .aylisproj") }), &["path"]),
+        tool("open_project", "Abre um projeto (.aylisproj), como Arquivo → Abrir projeto.", json!({ "path": s("caminho do .aylisproj"), "ide": { "type": "boolean", "description": "abrir na janela da IDE" } }), &["path"]),
         tool("open_code", "Abre na janela de código (uma aba por arquivo) o código de um form (F12) ou um fonte qualquer (`file`), na linha dada.", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "line": { "type": "integer" } }), &[]),
         tool("read_code", "O texto de um fonte como está no editor da IDE (com o que não foi salvo), ou do disco se não estiver aberto: o código de um form (`form`) ou um fonte (`file`, caminho ou relativo à pasta do código); `start_line`/`end_line` (a partir de 1) leem só um trecho. O texto vem sempre com `\n`, e o `eol` diz a quebra do arquivo (`crlf`, `lf` ou `mixed`).", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "start_line": { "type": "integer" }, "end_line": { "type": "integer" } }), &[]),
         tool("edit_code", "Edita um fonte pelo editor da IDE (abre se preciso), como o usuário (o Ctrl+Z desfaz, o servidor de linguagem fica sabendo): troca `old` (o texto exato, com linhas em volta para ser único) por `new` (`\n` e `\r\n` valem o mesmo no `old`, e o `new` entra com a quebra do arquivo); `all` troca todas as vezes, `save` salva. Com `old` vazio e um `file` que ainda não existe (relativo à pasta do código, como `src/nucleo.rs`), cria o fonte (em Rust, declare depois o `mod`).", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "old": s("o trecho exato a trocar"), "new": s("o texto novo"), "all": { "type": "boolean" }, "save": { "type": "boolean" } }), &["old", "new"]),
@@ -1070,7 +1198,7 @@ pub fn ide_tools() -> Vec<Value> {
             &[],
         ),
         tool("ide_menus", "Todos os itens dos menus da IDE (e da janela de código): o caminho e o `id` para `menu`, o atalho, se está habilitado e marcado. Os menus de contexto (clique direito) vêm uma vez só, com o lugar na frente (\"Object Inspector › (propriedade) › Ligar a campo…\") e `context` true. O que o usuário faz pelos menus, o agente faz com `menu` e os `dialog_*`.", json!({}), &[]),
-        tool("new_project", "Cria um projeto e abre: `dir` é onde criar (a pasta do projeto nasce dentro; `here`: direto em `dir`), `kind` o tipo (padrão app), `template` api: o console ou serviço nasce com uma API HTTP. Crie onde ele vai ficar: a confiança é pela pasta. Grava o guia para agentes de IA (AGENTS.md, CLAUDE.md e .mcp.json; os que existem ficam), salvo com `agent_guide` false.", json!({ "dir": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["app", "console", "service", "library"] }, "template": { "type": "string", "enum": ["api"] }, "here": { "type": "boolean" }, "agent_guide": { "type": "boolean" } }), &["dir", "name"]),
+        tool("new_project", "Cria um projeto e abre: `dir` é onde criar (a pasta do projeto nasce dentro; `here`: direto em `dir`), `kind` o tipo (padrão app), `template` api: o console ou serviço nasce com uma API HTTP. Crie onde ele vai ficar: a confiança é pela pasta. Grava o guia para agentes de IA (AGENTS.md, CLAUDE.md e .mcp.json; os que existem ficam), salvo com `agent_guide` false.", json!({ "dir": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["app", "console", "service", "library"] }, "template": { "type": "string", "enum": ["api"] }, "here": { "type": "boolean" }, "agent_guide": { "type": "boolean" } , "ide": { "type": "boolean", "description": "como no open_project" } }), &["dir", "name"]),
         tool("close_project", "Fecha o projeto (volta à tela inicial).", json!({}), &[]),
         tool("rename_project", "Renomeia o projeto aberto: o nome, o arquivo .aylisproj (a pasta fica) e, no Rust, o pacote, o executável e o `main.rs` que saíram do nome. Salva, fecha e abre de novo: nas chamadas seguintes, `project` é o `path` devolvido. O identificador do app (`com.empresa.app`) fica o de antes, para o app no celular continuar o mesmo; `new_identifier` true deixa ele seguir o nome (vira outro app). Devolve o que mudou e o que ficou.", json!({ "name": s("nome novo do projeto"), "new_identifier": { "type": "boolean", "description": "o identificador do app segue o nome novo (padrão false)" } }), &["name"]),
         tool("resolve_conflict", "Resolve um arquivo aberto na IDE que mudou no disco e também tem alterações não salvas (as outras ferramentas recusam com o diff até lá): `keep` \"disk\" recarrega do disco, \"ide\" fica com a da IDE.", json!({ "file": s("o arquivo (como veio no aviso, ou relativo ao projeto)"), "keep": { "type": "string", "enum": ["disk", "ide"] } }), &["file", "keep"]),
@@ -1369,12 +1497,35 @@ mod bridge_tests {
         assert_eq!(names, vec!["get_layout", "session_title", "ide_list", "ide_select"]);
         let mut pinned = None;
         let call = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "ide_select", "arguments": { "project": "nenhum-projeto-com-este-nome" } } });
-        let reply: Value = serde_json::from_str(&own_tool(&call, &mut pinned).unwrap()).unwrap();
+        let reply: Value = serde_json::from_str(&own_tool(&call, &mut pinned, &[]).unwrap()).unwrap();
         assert_eq!(reply["id"], 7);
         assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("Nenhuma IDE"));
         assert!(pinned.is_none());
         let other = json!({ "jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": { "name": "get_layout" } });
-        assert!(own_tool(&other, &mut pinned).is_none());
+        assert!(own_tool(&other, &mut pinned, &[]).is_none());
+    }
+
+    /// A IDE que tem o projeto vem primeiro; sem nenhuma, a ponte trabalha sozinha; com o MCP da IDE
+    /// desligado, a chamada é recusada (os dois gravariam o mesmo arquivo).
+    #[test]
+    fn a_project_without_an_ide_is_served_by_the_bridge() {
+        let ide = |project: Option<&str>, port: Option<u16>| crate::instances::Instance { pid: 1, project: project.map(PathBuf::from), mcp_port: port, control_port: 1, secret: "s".into(), focused_at: 0.0, sessions: Vec::new(), headless: false };
+        let (a, b) = ("C:/git/a/A.aylisproj", "C:/git/b/B.aylisproj");
+        let open = [ide(Some(a), Some(7341))];
+        assert_eq!(place("open_project", a, None, &open, &[], false, 1), Place::Ide);
+        assert_eq!(place("open_project", b, None, &open, &[], false, 1), Place::Direct(None), "a IDE com outro projeto fica como está");
+        assert_eq!(place("open_project", b, None, &open, &[], true, 1), Place::Ide, "a IDE na tela inicial recebe o projeto");
+        assert_eq!(place("open_form", "", Some(a), &open, &[], false, 1), Place::Ide);
+        let off = [ide(Some(a), None)];
+        assert!(matches!(place("open_project", a, None, &off, &[], false, 0), Place::Refuse(_)));
+        assert!(matches!(place("edit_code", "", Some(a), &off, &[], false, 0), Place::Refuse(_)));
+        let mine = [PathBuf::from(b)];
+        assert_eq!(place("open_form", "", Some(b), &open, &mine, false, 1), Place::Direct(Some(b.into())));
+        assert_eq!(place("open_form", "", None, &[], &mine, false, 0), Place::Direct(Some(b.into())));
+        assert!(matches!(place("open_form", "", None, &open, &mine, false, 1), Place::Refuse(_)), "sem `project`, dois abertos");
+        assert_eq!(place("project_info", "", None, &[], &[], false, 0), Place::Direct(None), "nenhuma IDE abre sozinha");
+        assert_eq!(place("project_info", "", None, &open, &[], false, 1), Place::Ide);
+        assert_eq!(place("new_project", "", None, &open, &[], false, 1), Place::Direct(None));
     }
 
     /// Sem a IDE aberta, a lista já traz as ferramentas dela (o Claude Code não pede a lista de

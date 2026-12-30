@@ -2,7 +2,7 @@
 //! cada componente tem as propriedades com o tipo certo (`self.pnlLateral.visible(ui)`), sem
 //! procurar pelo nome em texto.
 //!
-//! As classes e propriedades vêm de `resources/components.json` (o catálogo do registro;
+//! As classes e propriedades vêm de `crates/aylis/components.json` (o catálogo do registro;
 //! veja `aylis_json::catalog`). A geração escreve em `generated/components` as classes dos
 //! componentes que os forms usam e a struct de cada form.
 
@@ -133,9 +133,32 @@ pub(crate) fn rust_handler_params(sig: &HandlerSig) -> String {
     }
 }
 
+/// O catálogo de um projeto noutro Aylis, com a marca de qual é.
+type InUse = (*const serde_json::Map<String, Value>, std::sync::Arc<Catalog>);
+
+thread_local! {
+    /// O do projeto que está sendo gerado ([`use_catalog_of`]); `None`: o destas ferramentas.
+    static IN_USE: std::cell::RefCell<Option<InUse>> = const { std::cell::RefCell::new(None) };
+}
+
+/// As assinaturas dos handlers passam a sair do catálogo do Aylis do projeto.
+pub(crate) fn use_catalog_of(project: &Project) {
+    let other = crate::catalog::other(project);
+    IN_USE.with(|c| {
+        let mut c = c.borrow_mut();
+        let key = other.as_ref().map(|o| std::sync::Arc::as_ptr(&o.classes));
+        if c.as_ref().map(|(k, _)| *k) != key {
+            *c = other.map(|o| (std::sync::Arc::as_ptr(&o.classes), std::sync::Arc::new(Catalog::from_map((*o.classes).clone()))));
+        }
+    });
+}
+
 /// O catálogo, lido uma vez por processo (a geração pede a assinatura de cada handler).
 fn catalog() -> std::sync::Arc<Catalog> {
     static CATALOG: std::sync::Mutex<Option<std::sync::Arc<Catalog>>> = std::sync::Mutex::new(None);
+    if let Some(c) = IN_USE.with(|c| c.borrow().as_ref().map(|(_, c)| c.clone())) {
+        return c;
+    }
     let mut c = CATALOG.lock().unwrap_or_else(|e| e.into_inner());
     c.get_or_insert_with(|| std::sync::Arc::new(Catalog::load())).clone()
 }
@@ -230,18 +253,16 @@ fn singular(name: &str) -> String {
 }
 
 impl Catalog {
-    /// O de `resources/components.json` (vazio se não houver).
+    /// O do Aylis destas ferramentas (`crates/aylis/components.json`; vazio se não houver).
     pub fn load() -> Catalog {
-        let path = crate::codegen::resources_dir().join("components.json");
-        let map = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default();
-        Catalog::from_map(map)
+        Catalog::from_map((*crate::catalog::own()).clone())
     }
 
-    /// O catálogo para o projeto: num console ou serviço em Rust sem a tela, o `Form` (que todo
+    /// O catálogo para o projeto, o do Aylis dele ([`crate::catalog`]): num console ou serviço em Rust sem a tela, o `Form` (que todo
     /// projeto tem no acesso tipado) sai sem propriedades nem métodos, porque os tipos deles
     /// (`FormPosition`, `BorderStyle`...) são dos controles, que não entram no programa.
     fn for_project(project: &Project) -> Catalog {
-        let mut catalog = Catalog::load();
+        let mut catalog = crate::catalog::other(project).map_or_else(Catalog::load, |o| Catalog::from_map((*o.classes).clone()));
         if !crate::codegen::uses_window(project) {
             if let Some(form) = catalog.map.get_mut("Form").and_then(Value::as_object_mut) {
                 form.clear();
@@ -934,7 +955,7 @@ impl Model {
 /// deixa de fora do acesso tipado. Uma classe do próprio app (registrada por ele) sem nenhuma
 /// parecida não entra. As mensagens vão no "Gerar código" (o relatório do Tabernáculo, G02).
 pub fn suspicious_classes(project: &Project) -> Vec<String> {
-    let catalog = Catalog::load();
+    let catalog = Catalog::for_project(project);
     let packages: BTreeSet<String> = crate::packages::used(&crate::Files::Dir(project.dir())).into_iter().map(|m| m.component).filter(|c| !c.is_empty()).collect();
     let mut files = crate::FormFiles::default();
     let mut out = Vec::new();

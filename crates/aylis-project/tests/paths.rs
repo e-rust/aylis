@@ -97,8 +97,7 @@ fn a_project_inside_another_aylis_clone_points_to_the_clone() {
         std::fs::create_dir_all(clone.join("crates").join(krate)).unwrap();
         std::fs::write(clone.join("crates").join(krate).join("Cargo.toml"), "").unwrap();
     }
-    std::fs::create_dir_all(clone.join("resources")).unwrap();
-    std::fs::write(clone.join("resources/components.json"), "{}").unwrap();
+    std::fs::write(clone.join("crates/aylis/components.json"), "{}").unwrap();
     let project = clone.join("examples/Paint");
     std::fs::create_dir_all(project.join("rust")).unwrap();
     std::fs::write(project.join("Paint.aylisproj"), "{}").unwrap();

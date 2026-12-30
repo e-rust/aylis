@@ -1,7 +1,7 @@
 [package]
 name = "aylis-tools"
 description = "Ferramentas do aylis: verificar o ambiente, compilar e executar projetos, publicar (desktop, Android, web, iOS)"
-version.workspace = true
+version = "0.33.6"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -62,6 +62,10 @@ aylis-controls = { path = "../aylis-controls" }
 aylis-3d = { path = "../aylis-3d" }
 # O DocViewer (fora do registro remoto, como o 3D): sem ele, o form com um não carregava.
 aylis-docview = { path = "../aylis-docview" }
+# O form sem janela e as ferramentas dele: o `aylis-tool mcp` sem a IDE.
+aylis-designer = { path = "../aylis-designer" }
+# A foto do form no `aylis-tool mcp` (a mesma da IDE).
+aylis-skia = { path = "../aylis-skia" }
 # O `load-library`: o Executar de um projeto de biblioteca carrega a DLL e chama a função
 # exportada (o mesmo que o `aylis-platform-winit` já usa no Linux).
 libloading = "0.8"

@@ -289,6 +289,38 @@ pub fn package(target: &str, binary: &Path, logo_ico: &Path, out: &Path, version
     }
 }
 
+/// O `aylis-tool` sem a IDE, num zip para o sistema desta máquina: o MCP, compilar, executar e publicar em
+/// quem não quer a janela. Leva a pasta `aylis/`, como o instalador. `binaries`: onde estão os executáveis
+/// compilados em release.
+pub fn tool_package(binaries: &Path, sdk: &Path, out: &Path, allow_newer_glibc: bool) -> Result<PathBuf, String> {
+    let version = env!("CARGO_PKG_VERSION");
+    let system = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
+    std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let work = out.join(format!(".aylis-tool-{}", std::process::id()));
+    let made = (|| {
+        let mut names = Vec::new();
+        for (_, name) in crate::installer::BINARIES.iter().filter(|(_, n)| *n != "aylis-ide") {
+            let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+            let from = binaries.join(&name);
+            let bytes = std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
+            if system == "linux" {
+                check_glibc(&name, &bytes, allow_newer_glibc)?;
+            }
+            write(&work.join(&name), &bytes)?;
+            names.push(name);
+        }
+        if cfg!(windows) {
+            crate::vcruntime::copy_beside(&work)?;
+        }
+        copy_sdk(sdk, &work.join("aylis"))?;
+        let zip = out.join(format!("aylis-tool-{version}-{system}.zip"));
+        crate::ios_device::zip_folder(&work, "aylis-tool", &names.iter().map(String::as_str).collect::<Vec<_>>(), &zip)?;
+        Ok(zip)
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    made
+}
+
 /// O lançador `/usr/bin/aylis-ide` do `.deb` (o mesmo do `instalar.sh`): no WSL, a IDE e os
 /// apps que ela abre vão pelo X11 e pela placa do Windows (d3d12).
 const DEB_LAUNCHER: &str = r#"#!/bin/sh

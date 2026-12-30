@@ -358,7 +358,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                         }
                     }
                     // O programa começou: a compilação terminou, com o tempo dela nas mensagens.
-                    if slot == Slot::Main && job.built.is_none() && matches!(&event, Event::Step(s) if starts_program(s)) {
+                    if slot == Slot::Main && job.built.is_none() && matches!(&event, Event::Step(s) if aylis_tools::run::starts_program(s)) {
                         let took = job.started.elapsed();
                         job.built = Some(took);
                         record_build(&job, took);
@@ -768,7 +768,7 @@ fn run_with(state: &Shared, ide_debug: bool, release: bool, coverage: bool) {
             }
         };
         let mut sink = |e: Event| {
-            if matches!(&e, Event::Step(s) if starts_program(s)) {
+            if matches!(&e, Event::Step(s) if aylis_tools::run::starts_program(s)) {
                 report();
             }
             sender.send(Msg::Event(e));
@@ -1131,11 +1131,6 @@ fn compile_here(project: &aylis_project::Project, options: &aylis_tools::build::
 pub fn open_folder(dir: &Path) -> Result<(), String> {
     // Pelo caminho do sistema (`C:\...`): o `explorer C:/...` abria a pasta Documentos.
     aylis_tools::shell::open_folder(dir)
-}
-
-/// Um passo que já é o programa (ou a instalação dele) rodando: a compilação acabou.
-fn starts_program(step: &str) -> bool {
-    ["Executando", "Instalando", "Esperando o depurador", "Depurar ", "Depurando"].iter().any(|p| step.starts_with(p))
 }
 
 /// `42 s`, `1 min 05 s`.

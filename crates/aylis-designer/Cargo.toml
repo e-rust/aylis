@@ -1,0 +1,22 @@
+[package]
+name = "aylis-designer"
+description = "O designer do Aylis sem a IDE: o form aberto para edição, os forms de um projeto e as ferramentas do MCP que mexem neles"
+version = "0.33.6"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+# Não vai para o crates.io: é da IDE e do aylis-tool.
+publish = false
+
+[dependencies]
+aylis-core = { path = "../aylis-core" }
+aylis-controls = { path = "../aylis-controls" }
+aylis-json = { path = "../aylis-json" }
+aylis-api = { path = "../aylis-api" }
+aylis-project = { path = "../aylis-project" }
+aylis-automation = { path = "../aylis-automation" }
+aylis-icons = { path = "../aylis-icons" }
+# Fora do registro remoto (que também roda no navegador), como na IDE.
+aylis-3d = { path = "../aylis-3d" }
+aylis-docview = { path = "../aylis-docview" }
+serde_json = { version = "1", features = ["preserve_order"] }

@@ -6,14 +6,12 @@
 use std::sync::{Arc, Mutex};
 
 use aylis_core::Ui;
+use aylis_designer::project_tools;
 use serde_json::{Value, json};
 
 use crate::app::{Ids, refresh};
 use crate::document::Document;
 use crate::state::Shared;
-
-/// As seções de um tema que o `set_theme` muda (as do arquivo de tema, `aylis_json::theme`).
-const THEME_SECTIONS: [&str; 8] = ["colors", "fonts", "radius", "spacing", "durations", "shadows", "styles", "components"];
 
 fn arg<'a>(args: &'a Value, key: &str) -> &'a str {
     args.get(key).and_then(Value::as_str).unwrap_or_default()
@@ -27,7 +25,7 @@ fn project_of(state: &Shared) -> Result<aylis_project::Project, String> {
 pub fn run(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "new_frame" => new_frame(state, args),
-        "get_theme" => get_theme(state, args),
+        "get_theme" => project_of(state).and_then(|p| project_tools::get_theme(&p, args)),
         "set_theme" => set_theme(state, args),
         "translations" => translations(state, args),
         "set_translations" => set_translations(ui, state, ids, args),
@@ -52,16 +50,7 @@ fn new_frame(state: &Shared, args: &Value) -> Result<Value, String> {
         return Err(format!("o projeto não tem o form '{host}' (o `host`, onde o Frame vai)"));
     }
     let file = crate::actions::create_form(state, name, false, arg(args, "folder"))?;
-    let size: Vec<(&str, Value)> = ["width", "height"].into_iter().filter_map(|k| args.get(k).filter(|v| v.is_number()).map(|v| (k, v.clone()))).collect();
-    {
-        let mut st = state.borrow_mut();
-        let root = st.doc.root;
-        st.doc.begin_change();
-        st.doc.set_prop(root, "fill", &json!("transparent"))?;
-        for (key, value) in &size {
-            st.doc.set_prop(root, key, value)?;
-        }
-    }
+    aylis_designer::agent::frame_form(&mut state.borrow_mut().doc, args)?;
     crate::actions::save(state, false);
     if host.is_empty() {
         return Ok(json!({ "form": name, "file": file, "note": "o form do frame está aberto no designer: ponha os componentes nele. Para mostrar num form, um Frame com `form` igual a este nome (ou `host` no new_frame)." }));
@@ -71,144 +60,23 @@ fn new_frame(state: &Shared, args: &Value) -> Result<Value, String> {
     if !st.doc.form_name().eq_ignore_ascii_case(host) {
         return Err(format!("não consegui abrir o form {host}: {}", st.status));
     }
-    let parent = arg(args, "parent");
-    let parent_id = if parent.is_empty() { None } else { Some(st.doc.ui.find_in(st.doc.root, parent).ok_or_else(|| format!("o form {host} não tem '{parent}'"))?) };
-    if parent_id.is_some_and(|p| st.doc.ui.class_name(p) == Some("Frame")) {
-        return Err(format!("{parent} é um Frame: escolha o contêiner onde o Frame novo vai"));
-    }
-    if let Some(p) = parent_id {
-        st.doc.select(Some(p));
-    }
-    let at = parent_id.and_then(|p| st.doc.rect_of(p)).map(|r| aylis_core::PointF::new(r.x + 8.0, r.y + 8.0));
-    st.doc.begin_change();
-    let id = st.doc.add_in("Frame", at, parent_id)?;
-    let wanted = arg(args, "frame_name");
-    if !wanted.is_empty() {
-        st.doc.rename_component(id, wanted)?;
-    }
-    st.doc.set_prop(id, "form", &json!(name))?;
-    for (key, value) in &size {
-        st.doc.set_prop(id, key, value)?;
-    }
-    let align = arg(args, "align");
-    if !align.is_empty() {
-        st.doc.set_prop(id, "align", &json!(align))?;
-    }
-    st.doc.select(Some(id));
-    let frame = st.doc.ui.name(id).unwrap_or_default().to_string();
+    let frame = aylis_designer::agent::add_frame(&mut st.doc, name, args)?;
     Ok(json!({ "form": name, "file": file, "host": host, "frame": frame, "note": format!("o form do frame foi salvo; o {host} está aberto com o Frame {frame} (salve com save)") }))
 }
 
 // ---------------------------------------------------------------------------
 // Tema
 
-/// O nome do tema da biblioteca que o `theme` do projeto escolhe ("" e "light" são o Aylis Light).
-fn builtin_theme_name(theme: &str) -> String {
-    match theme {
-        "" | "light" => aylis_core::Theme::light().name,
-        "dark" => aylis_core::Theme::dark().name,
-        name => aylis_core::themes::builtin(name).map_or_else(|| name.to_string(), |t| t.name.clone()),
-    }
-}
+// ---------------------------------------------------------------------------
+// Traduções
 
-/// `get_theme`: o tema do projeto como fica (o da biblioteca e o que o arquivo do projeto muda).
-/// Sem `section`, tudo menos os estilos por extenso (só os nomes deles, que são muitos).
-fn get_theme(state: &Shared, args: &Value) -> Result<Value, String> {
-    let project = project_of(state)?;
-    let theme = aylis_project::resolve_theme(&project, &aylis_project::Files::Dir(project.dir()))?;
-    let mut value = aylis_json::theme_to_value(&theme);
-    let file = project.theme.ends_with(".json").then(|| project.theme.clone());
-    let own: Option<Value> = file.as_ref().and_then(|f| std::fs::read_to_string(project.file(f)).ok()).and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok());
-    let (section, key) = (arg(args, "section"), arg(args, "key"));
-    let pick = |v: &Value| -> Option<Value> {
-        let part = v.get(section)?;
-        if key.is_empty() { Some(part.clone()) } else { part.get(key).cloned() }
-    };
-    let (body, own) = if section.is_empty() {
-        if let Some(styles) = value.get_mut("styles") {
-            let names: Vec<String> = styles.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
-            *styles = json!(names);
-        }
-        (value, own)
-    } else {
-        if !THEME_SECTIONS.contains(&section) {
-            return Err(format!("seção desconhecida: {section} (use {})", THEME_SECTIONS.join(", ")));
-        }
-        let body = pick(&value).ok_or_else(|| format!("o tema não tem {section}{}", if key.is_empty() { String::new() } else { format!(".{key}") }))?;
-        (body, own.as_ref().and_then(pick))
-    };
-    Ok(json!({
-        "theme": if project.theme.is_empty() { builtin_theme_name("") } else { project.theme.clone() },
-        "file": file,
-        // A herança do arquivo (`"base"`), do mais próximo à biblioteca: ["marca", "Aylis Dark"].
-        "inherits": file.as_deref().and_then(|f| aylis_project::theme_inheritance(&aylis_project::Files::Dir(project.dir()), f).ok())
-            .map(|chain| chain.iter().map(|b| b.label().to_string()).collect::<Vec<_>>()),
-        "value": body,
-        "own": own,
-        "project_colors": project.colors,
-        "note": "`value` é o tema como fica; `own`, o que o arquivo do projeto muda. set_theme muda um token ou um estilo (o tema da biblioteca vira a base de um arquivo em themes/)."
-    }))
-}
-
-/// Um nome de arquivo a partir do nome do projeto (letras, números, `_` e `-`).
-fn file_stem(name: &str) -> String {
-    let stem: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c.to_ascii_lowercase() } else { '_' }).collect();
-    if stem.trim_matches('_').is_empty() { "tema".into() } else { stem }
-}
-
-/// `set_theme`: muda um token (`colors.primary`, `radius.md`...) ou um estilo
-/// (`styles.Button.danger`) no arquivo de tema do projeto. Com um tema da biblioteca, o arquivo
-/// nasce em `themes/` partindo dele (`"base"`), e o projeto passa a usá-lo. `value` nulo tira a
-/// chave (volta a valer a da base). Confere o tema inteiro antes de gravar, e os forms abertos
-/// passam a mostrar o tema novo (como a Aparência).
+/// `set_theme` ([`project_tools::set_theme`]): os forms abertos passam a mostrar o tema novo, como na
+/// Aparência.
 fn set_theme(state: &Shared, args: &Value) -> Result<Value, String> {
     let mut project = project_of(state)?;
+    let project_tools::ThemeChange { file, created, theme } = project_tools::set_theme(&mut project, args)?;
     let (section, key) = (arg(args, "section"), arg(args, "key"));
-    if !THEME_SECTIONS.contains(&section) {
-        return Err(format!("`section` é uma de: {}", THEME_SECTIONS.join(", ")));
-    }
-    if key.trim().is_empty() {
-        return Err("falta `key` (o token, como primary, ou a classe do estilo, como Button.danger)".into());
-    }
-    let value = args.get("value").cloned().unwrap_or(Value::Null);
-    // O valor mandado como texto JSON (`"\"#1DB954\""`, `"{...}"`) vale o que ele diz: a
-    // descrição pede "o valor JSON", e o cliente às vezes o manda já em texto (o relatório do
-    // player de música, 21/11). Uma cor crua (`#1DB954`) não é JSON e fica como está.
-    let value = match &value {
-        Value::String(s) => serde_json::from_str::<Value>(s.trim()).ok().unwrap_or(value),
-        _ => value,
-    };
-    let (file, mut doc, created) = if project.theme.ends_with(".json") {
-        let text = std::fs::read_to_string(project.file(&project.theme)).map_err(|e| format!("{}: {e}", project.theme))?;
-        let doc: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{}: {e}", project.theme))?;
-        (project.theme.clone(), doc, false)
-    } else {
-        let stem = file_stem(&project.name);
-        let file = std::iter::once(format!("themes/{stem}.json")).chain((2..).map(|n| format!("themes/{stem}{n}.json"))).find(|f| !project.file(f).exists()).unwrap_or_default();
-        (file, json!({ "name": project.name, "base": builtin_theme_name(&project.theme) }), true)
-    };
-    let root = doc.as_object_mut().ok_or("o arquivo de tema não é um objeto JSON")?;
-    let part = root.entry(section).or_insert_with(|| json!({}));
-    let part = part.as_object_mut().ok_or_else(|| format!("`{section}` do arquivo de tema não é um objeto"))?;
-    if value.is_null() {
-        part.remove(key);
-    } else {
-        part.insert(key.to_string(), value);
-    }
-    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n";
-    // Com o projeto: o `base` pode ser outro tema de `themes/`.
-    aylis_project::load_project_theme(&aylis_project::Files::Dir(project.dir()), &file, &text)
-        .map_err(|e| format!("o tema não carrega com essa mudança (nada foi gravado): {e}"))?;
     let path = project.file(&file);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("não consegui criar {}: {e}", dir.display()))?;
-    }
-    std::fs::write(&path, text).map_err(|e| format!("não consegui gravar {}: {e}", path.display()))?;
-    if project.theme != file {
-        project.theme = file.clone();
-        project.save()?;
-    }
-    let theme = aylis_project::resolve_theme(&project, &aylis_project::Files::Dir(project.dir()))?;
     let mut st = state.borrow_mut();
     // No Android e no navegador o app aberto não lê o disco do projeto: o tema vai pelo canal,
     // como na Aparência (no desktop ele relê o arquivo sozinho). Falhar aqui não desfaz a
@@ -224,123 +92,29 @@ fn set_theme(state: &Shared, args: &Value) -> Result<Value, String> {
     Ok(answer)
 }
 
-// ---------------------------------------------------------------------------
-// Traduções
-
-/// O código de um idioma (`en-US`, `es`, `pt_BR`): vira o nome do arquivo em `locales/`.
-fn language_arg(args: &Value) -> Result<String, String> {
-    let language = arg(args, "language").trim();
-    if language.is_empty() || language.len() > 20 || !language.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-        return Err("`language` é o código do idioma (en-US, es, fr...)".into());
-    }
-    Ok(language.to_string())
-}
-
-/// `translations`: sem `language`, os idiomas do projeto com quanto falta em cada; com ele, os
-/// textos (o original e a tradução; `missing_only`: só os sem tradução), como a aba Traduções.
-/// Salva antes os forms alterados (os textos saem dos arquivos), como a aba.
+/// Salva antes os forms alterados (os textos saem dos arquivos), como a aba Traduções.
 fn translations(state: &Shared, args: &Value) -> Result<Value, String> {
     crate::actions::save_modified_forms(state);
-    let project = project_of(state)?;
-    if arg(args, "language").is_empty() {
-        let languages: Vec<Value> = aylis_project::i18n::languages(&project)
-            .into_iter()
-            .map(|l| match aylis_project::i18n::merge_locale(&project, &l) {
-                Ok(m) => json!({ "language": l, "texts": m.map.len(), "missing": m.missing, "to_review": m.to_review }),
-                Err(e) => json!({ "language": l, "error": e }),
-            })
-            .collect();
-        let app = if project.locale.is_empty() { "pt-BR" } else { project.locale.as_str() };
-        return Ok(json!({ "app_language": app, "languages": languages, "note": "o texto escrito no designer (e o do tr(\"...\") no código) é a chave; set_translations grava as traduções de um idioma (um idioma novo nasce assim). Um tr_plural traz as formas do idioma ({\"one\": ..., \"other\": ...}); \"@frmX.comp.prop\" é a tradução só daquele componente; review: o original mudou depois de traduzido" }));
-    }
-    let language = language_arg(args)?;
-    let merged = aylis_project::i18n::merge_locale(&project, &language)?;
-    let missing_only = args.get("missing_only").and_then(Value::as_bool).unwrap_or(false);
-    let texts: serde_json::Map<String, Value> = merged.map.iter().filter(|(_, v)| !missing_only || !v.is_translated()).map(|(k, v)| (k.clone(), entry_json(v))).collect();
-    Ok(json!({
-        "language": language,
-        "file": aylis_project::i18n::locale_file(&language),
-        "exists": merged.path.exists(),
-        "missing": merged.missing,
-        "to_review": merged.to_review,
-        "texts": texts,
-    }))
+    project_tools::translations(&project_of(state)?, args)
 }
 
-/// Uma tradução para o MCP: o texto, ou o objeto com as formas de plural, a nota e a revisão.
-fn entry_json(entry: &aylis_project::i18n::LocaleEntry) -> Value {
-    if !entry.is_plural() && entry.note.is_empty() && entry.review.is_empty() {
-        return Value::String(entry.text.clone());
-    }
-    let mut obj = serde_json::Map::new();
-    if !entry.is_plural() {
-        obj.insert("text".into(), Value::String(entry.text.clone()));
-    }
-    for (category, text) in &entry.plural {
-        obj.insert(category.clone(), Value::String(text.clone()));
-    }
-    if !entry.note.is_empty() {
-        obj.insert("note".into(), Value::String(entry.note.clone()));
-    }
-    if !entry.review.is_empty() {
-        obj.insert("review".into(), Value::String(entry.review.clone()));
-    }
-    Value::Object(obj)
-}
-
-/// `set_translations`: grava `texts` (`{"original": "tradução"}`) no idioma, com os textos novos
-/// do projeto juntados, como o OK da aba Traduções. Tradução vazia: sem tradução (mostra o
-/// original). Um plural vai como objeto (`{"one": "...", "other": "..."}`), e `note` também;
-/// gravar uma tradução tira a marca de revisão dela.
 fn set_translations(ui: &mut Ui, state: &Shared, ids: &Ids, args: &Value) -> Result<Value, String> {
-    let language = language_arg(args)?;
-    let texts = args.get("texts").and_then(Value::as_object).ok_or("falta `texts`: { \"texto original\": \"tradução\", ... }")?;
+    crate::actions::save_modified_forms(state);
+    let out = project_tools::set_translations(&project_of(state)?, args)?;
+    state.borrow_mut().status = format!("Traduções gravadas: {} (troque o idioma em Projeto → Opções)", out["file"].as_str().unwrap_or_default());
+    refresh(ui, state, ids);
+    Ok(out)
+}
+
+/// Salva antes os forms alterados (a verificação lê os arquivos).
+fn check(state: &Shared, args: &Value) -> Result<Value, String> {
     crate::actions::save_modified_forms(state);
     let project = project_of(state)?;
-    let mut merged = aylis_project::i18n::merge_locale(&project, &language)?;
-    let mut unknown = Vec::new();
-    for (source, translated) in texts {
-        // `@frmX.comp.prop` não está nos forms como texto: é a tradução só de um componente.
-        if !merged.map.contains_key(source) && !source.starts_with('@') {
-            unknown.push(source.clone());
-        }
-        let entry = merged.map.entry(source.clone()).or_default();
-        match translated {
-            Value::String(t) if entry.is_plural() => {
-                entry.plural.insert("other".into(), t.clone());
-            }
-            Value::String(t) => entry.text = t.clone(),
-            Value::Object(obj) => {
-                for (key, value) in obj {
-                    let value = value.as_str().ok_or_else(|| format!("'{source}': '{key}' tem de ser texto"))?.to_string();
-                    match key.as_str() {
-                        "text" => entry.text = value,
-                        "note" => entry.note = value,
-                        "review" => entry.review = value,
-                        category if aylis_core::i18n::PluralCategory::from_name(category).is_some() => {
-                            entry.plural.insert(category.to_string(), value);
-                        }
-                        other => return Err(format!("'{source}': '{other}' não é text, note, review nem uma forma de plural (zero, one, two, few, many, other)")),
-                    }
-                }
-            }
-            _ => return Err(format!("a tradução de '{source}' tem de ser texto ou objeto")),
-        }
-        // Gravada de novo: revisada (a não ser que o próprio pedido mande a marca).
-        if !translated.get("review").is_some_and(Value::is_string) {
-            entry.review.clear();
-        }
-    }
-    let path = aylis_project::i18n::save_locale(&project, &language, &merged.map)?;
-    let missing = merged.map.values().filter(|v| !v.is_translated()).count();
-    state.borrow_mut().status = format!("Traduções gravadas: {} (troque o idioma em Projeto → Opções)", path.display());
-    refresh(ui, state, ids);
-    let mut out = json!({ "file": aylis_project::i18n::locale_file(&language), "set": texts.len(), "missing": missing });
-    if !unknown.is_empty() {
-        out["not_in_project"] = json!(unknown);
-        out["note"] = json!("esses textos não aparecem nos forms nem num tr(\"...\") do código (gravados assim mesmo): confira se o original está igual");
-    }
-    Ok(out)
+    let web = match arg(args, "target") {
+        "" => state.borrow().run_target == aylis_tools::Target::Web,
+        t => t.eq_ignore_ascii_case("web"),
+    };
+    Ok(project_tools::check(&project, web))
 }
 
 // ---------------------------------------------------------------------------
@@ -350,20 +124,8 @@ fn set_translations(ui: &mut Ui, state: &Shared, ids: &Ids, args: &Value) -> Res
 /// caminho de fora, que é copiado para `assets/images`.
 fn set_app_icon(state: &Shared, args: &Value) -> Result<Value, String> {
     let mut project = project_of(state)?;
-    let image = arg(args, "image").trim().replace('\\', "/");
-    if image.is_empty() {
-        return Err("falta `image` (o PNG de 256 px ou mais, ou um SVG)".into());
-    }
-    let given = std::path::PathBuf::from(&image);
-    let file = if given.is_absolute() {
-        given
-    } else {
-        if given.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
-            return Err("use um caminho dentro do projeto (sem ..) ou um caminho completo".into());
-        }
-        project.file(&image)
-    };
-    let warnings = crate::iconview::set_app_icon(&mut project, &file, arg(args, "background"))?;
+    let file = project_tools::icon_file(&project, arg(args, "image"))?;
+    let warnings = aylis_tools::icons::set_app_icon(&mut project, &file, arg(args, "background"))?;
     let icon = project.publish.icon.clone();
     let mut st = state.borrow_mut();
     st.status = format!("Ícone do app: {} (gerado para cada plataforma ao publicar)", icon);
@@ -373,38 +135,6 @@ fn set_app_icon(state: &Shared, args: &Value) -> Result<Value, String> {
 
 // ---------------------------------------------------------------------------
 // Verificação
-
-/// `check`: a verificação do Executar e do Publicar (`aylis_project::check`, o `aylis-tool
-/// check`): handlers, referências, assets, fontes, campos e o que muda de uma plataforma para
-/// outra. Salva antes os forms alterados (ela lê os arquivos).
-fn check(state: &Shared, args: &Value) -> Result<Value, String> {
-    crate::actions::save_modified_forms(state);
-    let project = project_of(state)?;
-    let web = match arg(args, "target") {
-        "" => state.borrow().run_target == aylis_tools::Target::Web,
-        t => t.eq_ignore_ascii_case("web"),
-    };
-    let list = issues_of(&project, web);
-    let errors = list.iter().filter(|i| i["level"] == "error").count();
-    Ok(json!({ "project": project.name, "errors": errors, "warnings": list.len() - errors, "issues": list }))
-}
-
-/// A conferência do projeto para o alvo escolhido, como o `check` a devolve (o `generate_code`
-/// junta à resposta).
-pub fn check_issues(state: &Shared) -> Result<Vec<Value>, String> {
-    let project = project_of(state)?;
-    let web = state.borrow().run_target == aylis_tools::Target::Web;
-    Ok(issues_of(&project, web))
-}
-
-fn issues_of(project: &aylis_project::Project, web: bool) -> Vec<Value> {
-    let mut ui = crate::document::new_document_ui(false);
-    ui.set_design_mode(false);
-    aylis_project::check::project(project, Some(&mut ui), web)
-        .iter()
-        .map(|i| json!({ "level": if i.error { "error" } else { "warning" }, "form": i.form, "component": i.component, "message": i.message }))
-        .collect()
-}
 
 // ---------------------------------------------------------------------------
 // Testes
@@ -475,24 +205,6 @@ pub fn wait_tests(project: aylis_project::Project, seconds: u64) -> Option<Resul
 /// O projeto da rodada em andamento (para avisar quando o `test` é de outro).
 pub fn running_project() -> Option<std::path::PathBuf> {
     TESTS.lock().ok().and_then(|t| t.as_ref().map(|r| r.project.clone()))
-}
-
-/// O resultado em JSON para o agente: os números, cada teste, o que os que falharam mostraram,
-/// os erros de compilação e as últimas linhas.
-pub fn report_json(report: &aylis_tools::project_tests::TestReport) -> Value {
-    use aylis_tools::project_tests::Outcome;
-    let cut = |text: &str| if text.chars().count() > 4000 { format!("{}…", text.chars().take(4000).collect::<String>()) } else { text.to_string() };
-    json!({
-        "success": report.success,
-        "command": report.command,
-        "passed": report.count(Outcome::Passed),
-        "failed": report.count(Outcome::Failed),
-        "ignored": report.count(Outcome::Ignored),
-        "tests": report.cases.iter().take(500).map(|c| json!({ "name": c.name, "outcome": c.outcome.name() })).collect::<Vec<_>>(),
-        "failures": report.failures.iter().take(40).map(|(name, text)| json!({ "name": name, "output": cut(text) })).collect::<Vec<_>>(),
-        "compile_errors": report.compile_errors.iter().take(40).collect::<Vec<_>>(),
-        "last_lines": report.last_lines,
-    })
 }
 
 // ---------------------------------------------------------------------------

@@ -24,12 +24,6 @@ foram aprovados os itens 38, 41, 48, 59 e 67. Os números dos itens continuam os
     Em 08/11 à noite: a mesma IDE, certo, mas o registro da IDE só tinha a sessão do Claude Code.
     **Próximo passo:** na conversa do Claude Desktop, chamar o `session_title` com "Teste Desktop" e
     dizer o que a barra da IDE mostra (os dois títulos, só o novo, ou só o do Claude Code).
-92. **A sessão do Claude abre a IDE** (item 68). Com a IDE fechada, numa conversa no Claude
-    Desktop (ou numa sessão do Claude Code), peça para usar o Aylis. *Esperado:* a IDE abre
-    sozinha, a resposta diz "Abri a IDE do Aylis para esta conversa", com o título da conversa na
-    barra da janela; as chamadas vão para ela, com todas as ferramentas da IDE desde a primeira;
-    outra conversa abre outra IDE. (No Claude Code, a abertura e o aviso passaram em 08/11 à noite.)
-
 97. **O compilador separado da IDE** (pedido de 09/11). Antes, recompile também o `aylis-tools`
     (`cargo build -p aylis-tools`, com as conversas do Claude fechadas: a ponte do MCP prende o
     `aylis-tool.exe`). Abra o Paint (Rust) e dê Ctrl+F9; depois F9; depois Parar (Ctrl+F2)
@@ -3971,3 +3965,12 @@ O que precisa de Mac, celular ou outro hardware está em
 
 552. **A biblioteca do D-Bus no Linux** (29/12). O zbus foi da 5.13.2 para a 5.19.2, que corrige três falhas de segurança (RUSTSEC-2026-0724, 0740 e 0741); a exceção aceita na 0.33.4 saiu do `deny.toml`. Conferido no WSL: os testes da janela e uma notificação mandada e atualizada pelo barramento. Numa sessão gráfica completa, não.
      *Esperado:* no Linux, a bandeja, as notificações, o tema claro ou escuro e o leitor de tela continuam funcionando.
+
+553. **O MCP sem a IDE** (29/12). Com a IDE fechada, o agente cria e edita o projeto, compila, executa, comanda o app, testa e publica pelo `aylis-tool mcp`, e cada mudança já fica gravada. Com o projeto aberto numa IDE, as chamadas vão para ela. Só menus, diálogos, editor e depurador pedem a janela, e a recusa diz como abri-la. Conferido com um projeto novo, da criação à publicação para Windows. Testes em `mcp_without_ide`, no `aylis-tools`.
+     *Esperado:* com a IDE fechada, pedir numa conversa do Claude para mudar um form: a mudança aparece no arquivo e nenhuma janela abre. Depois, abrir o projeto na IDE e pedir outra mudança: ela aparece no designer.
+
+554. **O projeto numa versão do Aylis diferente da que a IDE tem** (29/12). O designer não oferece a classe nem a propriedade que a versão do projeto não tem, e a verificação aponta as que o form já usa. A classe que só o projeto tem aparece como uma caixa tracejada com o nome, e salvar devolve tudo como estava. Vale para as versões publicadas da próxima em diante, que levam o catálogo. Testes `other_aylis` (no `aylis-designer`) e `an_unknown_class_goes_back_to_the_file_as_it_came` (no `aylis-json`).
+     *Esperado:* trocar a classe de um botão no JSON do form por um nome inventado e abrir na IDE: aparece a caixa com esse nome. Mover a caixa, salvar e comparar o arquivo: só a posição mudou.
+
+555. **Versão própria para a IDE e para o `aylis-tool`** (29/12). `aylis-tool versions` mostra as três e muda uma por vez; `aylis-tool tool-package` monta o `aylis-tool` com o MCP num zip, sem a IDE. O que publicar em cada caso está em `docs/versoes.md`. As três saíram juntas na 0.34.0. Testes em `versions`, no `aylis-tools`.
+     *Esperado:* extrair o zip numa pasta e rodar `aylis-tool mcp` dela no Claude, numa máquina sem a IDE instalada: criar um projeto e compilar funciona.

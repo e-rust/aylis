@@ -46,7 +46,8 @@ pub struct Report {
 #[cfg(target_arch = "wasm32")]
 pub fn machine_info() -> Map<String, Value> {
     let mut m = Map::new();
-    m.insert("aylis".into(), json!(env!("CARGO_PKG_VERSION")));
+    m.insert("aylis".into(), json!(aylis_project::catalog::AYLIS_VERSION));
+    m.insert("aylis_tool".into(), json!(env!("CARGO_PKG_VERSION")));
     m.insert("os".into(), json!("navegador"));
     m.insert("arch".into(), json!(std::env::consts::ARCH));
     m
@@ -61,7 +62,8 @@ pub fn machine_info() -> Map<String, Value> {
     sys.refresh_cpu_all();
     let mb = |bytes: u64| bytes / (1024 * 1024);
     let mut m = Map::new();
-    m.insert("aylis".into(), json!(env!("CARGO_PKG_VERSION")));
+    m.insert("aylis".into(), json!(aylis_project::catalog::AYLIS_VERSION));
+    m.insert("aylis_tool".into(), json!(env!("CARGO_PKG_VERSION")));
     m.insert("os".into(), json!(System::long_os_version().unwrap_or_else(|| std::env::consts::OS.to_string())));
     m.insert("os_build".into(), json!(System::os_version().unwrap_or_default()));
     m.insert("kernel".into(), json!(System::kernel_version().unwrap_or_default()));

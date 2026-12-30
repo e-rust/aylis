@@ -11,6 +11,9 @@ fn file() -> Option<PathBuf> {
     Some(crate::dap::tools_dir()?.parent()?.join("trusted.json"))
 }
 
+/// A recusa do MCP num projeto em modo restrito (a confiança é só do usuário, na IDE).
+pub const RESTRICTED: &str = "o projeto está em modo restrito (não foi criado nem confiado nesta pasta; um projeto movido de pasta também conta como de fora): compilar, executar e publicar ficam desligados até o usuário confiar nele na IDE (o diálogo \"Confiar neste projeto?\" ou Projeto → Opções do projeto → Confiar neste projeto). Peça isso ao usuário; o MCP não confirma.";
+
 /// O caminho comparável: absoluto, sem o `\\?\` do Windows, barras normais e (no Windows)
 /// em minúsculas.
 fn key(dir: &Path) -> String {

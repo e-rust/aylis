@@ -196,6 +196,7 @@ pub fn publish(project: &Project, options: &Options, control: &Control, sink: Si
             crate::icons::window_png(&icon, &project.dir())?;
         }
     }
+    crate::build::fetch_aylis(source, control, sink)?;
     aylis_project::codegen::generate(source)?;
     if let Some(note) = aylis_project::codegen::pinned_version_note(source) {
         sink(Event::Line(note, LineKind::Tool));

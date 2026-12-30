@@ -36,9 +36,9 @@ pub fn git_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().find(|d| d.join(".git").exists()).map(Path::to_path_buf)
 }
 
-/// A tag do Aylis que o workflow baixa: a desta versão.
+/// A tag do Aylis que o workflow baixa: a deste `aylis-tool`.
 pub fn aylis_ref() -> String {
-    format!("v{}", env!("CARGO_PKG_VERSION"))
+    crate::versions::Part::Tool.tag(env!("CARGO_PKG_VERSION"))
 }
 
 /// Onde fica o workflow do projeto (existindo ou não); `None` fora de um repositório git.
@@ -52,7 +52,7 @@ pub fn is_signed(text: &str) -> bool {
     text.contains("secrets.IOS_CERTIFICATE_P12")
 }
 
-/// A tag do Aylis que um workflow gravado baixa (`v0.7.0`).
+/// A tag do Aylis que um workflow gravado baixa (`tool-v0.34.0`; até a 0.33, `v0.7.0`).
 pub fn workflow_aylis_ref(text: &str) -> Option<String> {
     text.lines().find_map(|l| l.trim().strip_prefix("ref: ")).map(|r| r.trim().to_string())
 }

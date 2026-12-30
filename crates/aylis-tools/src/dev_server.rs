@@ -42,13 +42,13 @@ pub struct DevServer {
 /// O servidor do projeto aberto: reaproveita o que já roda no mesmo endereço (trocando o
 /// segredo, se o projeto mudou) ou abre um novo.
 pub fn for_project(existing: Option<Arc<DevServer>>, project: &aylis_project::Project) -> Result<Arc<DevServer>, String> {
-    let address = aylis_tools::devkeys::address(project);
-    let secret = aylis_tools::devkeys::project_secret(project)?;
+    let address = crate::devkeys::address(project);
+    let secret = crate::devkeys::project_secret(project)?;
     if let Some(server) = existing.filter(|s| s.address == address) {
         server.set_secret(secret);
         return Ok(server);
     }
-    let (private, _) = aylis_tools::devkeys::ide_keys()?;
+    let (private, _) = crate::devkeys::ide_keys()?;
     DevServer::start(&address, private, secret)
 }
 
@@ -80,7 +80,7 @@ impl DevServer {
         });
         let (conns, secret, trace) = (server.conns.clone(), server.secret.clone(), server.trace.clone());
         std::thread::Builder::new()
-            .name("aylis-ide-dev".into())
+            .name("aylis-dev".into())
             .spawn(move || {
                 for stream in listener.incoming().flatten() {
                     let (conns, secret, trace) = (conns.clone(), secret.clone(), trace.clone());
@@ -102,7 +102,7 @@ impl DevServer {
         // O rastro chega sem pedido: uma thread recolhe o que os apps mandaram.
         let weak = Arc::downgrade(&server);
         std::thread::Builder::new()
-            .name("aylis-ide-dev-trace".into())
+            .name("aylis-dev-trace".into())
             .spawn(move || {
                 while let Some(server) = weak.upgrade() {
                     server.drain();

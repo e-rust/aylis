@@ -435,43 +435,6 @@ pub fn save_layout(ui: &Ui, ids: &Ids) {
 // Projeto
 // ===========================================================================
 
-/// Os temas próprios do projeto (`themes/*.json`, com a mistura por classe dele): o claro e
-/// o escuro de uma família que não é do aylis, para o "Form claro / Form escuro".
-/// O tema já guardado igual a `theme`, ou ele mesmo guardado: as abas do mesmo projeto ficam com
-/// um tema só (cada um tem ~0,2 MB; com os 1009 forms do ERP abertos, eram 200 MB de cópias).
-/// Um tema mudado (o editor de temas) é outro, e entra no lugar do mais antigo.
-fn shared_theme(theme: aylis_core::Theme) -> std::sync::Arc<aylis_core::Theme> {
-    thread_local! {
-        static THEMES: std::cell::RefCell<Vec<std::sync::Arc<aylis_core::Theme>>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-    THEMES.with(|themes| {
-        let mut themes = themes.borrow_mut();
-        if let Some(t) = themes.iter().find(|t| ***t == theme) {
-            return t.clone();
-        }
-        if themes.len() >= 4 {
-            themes.remove(0);
-        }
-        let shared = std::sync::Arc::new(theme);
-        themes.push(shared.clone());
-        shared
-    })
-}
-
-fn project_themes(project: &Project) -> Vec<aylis_core::Theme> {
-    let files = aylis_project::Files::Dir(project.dir());
-    files
-        .list("themes/")
-        .into_iter()
-        .filter(|f| f.ends_with(".json"))
-        .filter_map(|file| {
-            let mut p = project.clone();
-            p.theme = file;
-            aylis_project::resolve_theme(&p, &files).ok()
-        })
-        .collect()
-}
-
 /// Regrava os forms do projeto no formato que a IDE salva (a ordem e o formato fixos do
 /// item 22), sem mudar o conteúdo: o que abrir e salvar daria. Para passar uma vez nos forms
 /// escritos à mão ou por outra ferramenta; depois, abrir e salvar não muda nada. Devolve os
@@ -489,64 +452,6 @@ pub fn format_forms(project: &Project) -> Result<Vec<PathBuf>, String> {
         }
     }
     Ok(changed)
-}
-
-/// Documento de um form do projeto (com acesso às imagens de `assets/`).
-pub fn project_document(project: &Project, form: &str, variant: Option<&str>) -> Result<Document, String> {
-    let entry = project.form(form).ok_or_else(|| format!("o projeto não tem o form '{form}'"))?;
-    let path = project.file(&variant.map_or_else(|| entry.file.clone(), |v| aylis_project::variant_file(&entry.file, v)));
-    let theme = aylis_project::resolve_theme(project, &aylis_project::Files::Dir(project.dir())).ok().map(shared_theme);
-    // Os frames mostram o form deles, lido do arquivo do projeto.
-    let dir = project.clone();
-    let frames: crate::document::FrameSource = std::rc::Rc::new(move |name: &str| {
-        // Um pacote: o form dele e o manifesto (o designer aplica os valores expostos).
-        if let Some(package) = aylis_project::packages::package_of(name) {
-            let files = aylis_project::Files::Dir(dir.dir());
-            let manifest = aylis_project::packages::manifest(&files, package)?;
-            let mut layout = aylis_project::packages::form_layout(&files, package, package).ok()?;
-            layout["manifest"] = serde_json::to_value(manifest).ok()?;
-            return Some(layout);
-        }
-        let entry = dir.form(name)?;
-        serde_json::from_str(&std::fs::read_to_string(dir.file(&entry.file)).ok()?).ok()
-    });
-    let mut doc = Document::open_with_modules(&path, theme.clone(), Some(frames), |uses| module_layouts(project, uses))?;
-    doc.palette = project.palette();
-    doc.project_themes = project_themes(project);
-    doc.ui.services_mut().resources = Some(Box::new(crate::assetdialogs::IdeResources(project.dir())));
-    // Fontes de assets/fonts e os ícones de pacote que o projeto cita.
-    aylis_project::install_assets(&mut doc.ui, &aylis_project::Files::Dir(project.dir()));
-    aylis_project::install_font_names(&mut doc.ui, project);
-    crate::assetdialogs::register_used_icons(&mut doc.ui, project, Some(&path));
-    // O designer mostra o form com a aparência do projeto.
-    if let Some(theme) = theme {
-        doc.set_shared_theme(theme);
-    }
-    // O aparelho do projeto (o modelo Smartphone vem com um): o form já abre nele, com a
-    // moldura; deitado ou em pé como o form roda (a `orientation` dele, ou a do app), e só
-    // quando ela gira com o aparelho, como o projeto guardou (14/11).
-    if let Some((device, landscape)) = aylis_core::devices::parse(&project.device) {
-        let landscape = forced_landscape(&doc, project).unwrap_or(landscape);
-        doc.show_device(Some((device, landscape)));
-    }
-    // O designer precisa mostrar as imagens: recarrega o layout já com o acesso aos arquivos.
-    doc.ui.request_repaint();
-    Ok(doc)
-}
-
-/// O form roda só deitado (`Some(true)`) ou só em pé (`Some(false)`): a `orientation` dele ou,
-/// com `project` nela, a do app. `None`: gira com o aparelho (o designer mostra como o usuário
-/// deixou).
-pub fn forced_landscape(doc: &Document, project: &Project) -> Option<bool> {
-    let own = doc.ui.get::<aylis_controls::Form>(doc.root).and_then(|f| f.orientation.own());
-    let orientation = own.unwrap_or_else(|| project.orientation());
-    if orientation.is_landscape() {
-        Some(true)
-    } else if orientation.is_portrait() {
-        Some(false)
-    } else {
-        None
-    }
 }
 
 /// O aparelho escolhido no designer vai para o projeto (`device`): o próximo form e a próxima
@@ -572,6 +477,10 @@ pub fn sync_project_device(state: &Shared) {
         let _ = project.save();
     }
 }
+
+pub use aylis_designer::project::{forced_landscape, project_document};
+pub use aylis_designer::project_tools::{form_file_in, new_source, new_source_path};
+use aylis_designer::project::{module_layouts, project_themes};
 
 pub fn new_project(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let ids = *ids;
@@ -794,16 +703,6 @@ pub fn new_variant(ui: &mut Ui, state: &Shared, ids: &Ids) {
     });
 }
 
-/// Os layouts dos DataModules `uses` do projeto (os que não existem ficam de fora).
-fn module_layouts(project: &Project, uses: &[String]) -> Vec<Value> {
-    uses.iter()
-        .filter_map(|name| project.form(name))
-        .filter_map(|entry| std::fs::read_to_string(project.file(&entry.file)).ok())
-        .filter_map(|text| serde_json::from_str::<Value>(&text).ok())
-        .filter(|v| v["root"]["class"] == "DataModule")
-        .collect()
-}
-
 /// Projeto → Novo DataModule: um contêiner de componentes não visuais, criado no início.
 /// Move ou renomeia o arquivo de um form do projeto (`aylis_project::Project::move_form`): a aba
 /// aberta dele passa a gravar no lugar novo, e o código é gerado de novo (o módulo pode mudar).
@@ -831,36 +730,6 @@ pub fn move_form(state: &Shared, name: &str, new_file: &str) -> Result<String, S
     drop(st);
     codegen::generate(&project)?;
     Ok(format!("{name} agora em {}", path.display()))
-}
-
-/// O caminho de um fonte novo dentro da pasta do código (`src/nucleo.rs`): relativo, sem `..`,
-/// fora do `generated/`, e que ainda não existe.
-pub fn new_source_path(project: &aylis_project::Project, relative: &str) -> Result<PathBuf, String> {
-    let relative = relative.trim().replace('\\', "/");
-    let path = Path::new(&relative);
-    if relative.is_empty() || path.is_absolute() || path.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
-        return Err("use um caminho dentro da pasta do código, sem .. (ex.: src/nucleo.rs)".into());
-    }
-    if relative.split('/').next() == Some("generated") {
-        return Err("generated/ é do gerador (somente leitura)".into());
-    }
-    let full = project.code_dir().join(path);
-    if full.exists() {
-        return Err(format!("{relative} já existe"));
-    }
-    Ok(full)
-}
-
-/// Cria um fonte novo na pasta do código, com `text` (relatório do RTSPlayer, 10/11: não havia
-/// como criar um arquivo por assunto). Em Rust, o `mod` dele no `lib.rs` fica com o usuário: o
-/// código dele não é mexido pela IDE.
-pub fn new_source(project: &aylis_project::Project, relative: &str, text: &str) -> Result<PathBuf, String> {
-    let full = new_source_path(project, relative)?;
-    if let Some(dir) = full.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("não consegui criar {}: {e}", dir.display()))?;
-    }
-    std::fs::write(&full, text).map_err(|e| format!("não consegui gravar {}: {e}", full.display()))?;
-    Ok(full)
 }
 
 /// Projeto → Novo fonte…: pede o caminho e abre o arquivo criado no editor.
@@ -1048,57 +917,15 @@ pub fn new_form(ui: &mut Ui, state: &Shared, ids: &Ids) {
     ui.set_focus(name_edit);
 }
 
-/// O arquivo de um form novo na subpasta `folder` de `forms/` (`cadastros`, `painel/inicio`;
-/// vazio: a raiz de `forms/`), com o nome do arquivo saído do nome do form, como o
-/// `Project::add_form`. A pasta é relativa, sem `..` (pode vir com `forms/` na frente).
-pub fn form_file_in(folder: &str, name: &str) -> Result<String, String> {
-    let folder = folder.trim().replace('\\', "/");
-    let folder = folder.trim_end_matches('/');
-    let folder = folder.strip_prefix("forms/").or_else(|| (folder == "forms").then_some("")).unwrap_or(folder);
-    let stem = aylis_project::file_stem_for(name);
-    if folder.is_empty() {
-        return Ok(format!("forms/{stem}.json"));
-    }
-    let path = Path::new(folder);
-    let bad = path.is_absolute() || folder.contains(':') || path.components().any(|c| !matches!(c, std::path::Component::Normal(_)));
-    if bad || folder.split('/').any(|p| p.trim().is_empty() || p.ends_with('.')) {
-        return Err(format!("'{folder}': a pasta é uma subpasta de forms/, sem caminho absoluto nem .. (ex.: cadastros)"));
-    }
-    Ok(format!("forms/{folder}/{stem}.json"))
-}
-
 /// Cria um form (ou, com `data_module`, um DataModule) no projeto aberto, na subpasta `folder`
 /// de `forms/` ([`form_file_in`]), e abre no designer. Devolve o arquivo (relativo ao projeto).
 /// O "Novo form" da IDE e o `new_form` do MCP passam por aqui.
 pub fn create_form(state: &Shared, name: &str, data_module: bool, folder: &str) -> Result<String, String> {
-    if !aylis_project::is_identifier(name) {
-        return Err("use letras, números e _ (começando com letra)".into());
-    }
-    let file = form_file_in(folder, name)?;
-    {
+    let file = {
         let mut st = state.borrow_mut();
         let project = st.project.as_mut().ok_or("abra um projeto antes")?;
-        if project.form(name).is_some() {
-            return Err(format!("o projeto já tem um form '{name}'"));
-        }
-        if project.file(&file).exists() {
-            return Err(format!("{file} já existe"));
-        }
-        let added = if data_module { project.add_data_module(name) } else { project.add_form(name, name) };
-        added.and_then(|_| project.save())?;
-    }
-    let created = state.borrow().project.as_ref().and_then(|p| p.form(name).map(|f| f.file.clone())).unwrap_or_default();
-    if created != file {
-        // Na pasta pedida (o `add_form` cria na raiz). Não deu: o form não fica pela metade.
-        if let Err(e) = move_form(state, name, &file) {
-            let mut st = state.borrow_mut();
-            if let Some(project) = st.project.as_mut() {
-                let _ = std::fs::remove_file(project.file(&created));
-                let _ = project.remove_form(name).and_then(|_| project.save());
-            }
-            return Err(e);
-        }
-    }
+        aylis_designer::project_tools::create_form(project, name, data_module, folder)?
+    };
     open_project_form(state, name);
     Ok(file)
 }
@@ -1181,11 +1008,7 @@ pub fn open_exe_location(state: &Shared) {
 pub fn set_main_form(state: &Shared, form: &str) {
     let mut st = state.borrow_mut();
     let Some(project) = st.project.as_mut() else { return };
-    project.main_form = form.to_string();
-    if let Some(entry) = project.forms.iter_mut().find(|f| f.name == form) {
-        entry.auto_create = true;
-    }
-    st.status = match project.save() {
+    st.status = match aylis_designer::project_tools::set_main_form(project, form) {
         Ok(()) => format!("{form} é o form principal"),
         Err(e) => format!("⚠ {e}"),
     };

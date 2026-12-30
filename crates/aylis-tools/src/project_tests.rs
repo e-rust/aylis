@@ -4,6 +4,7 @@
 //! compilação compartilhada).
 
 use aylis_project::Project;
+use serde_json::{Value, json};
 
 use crate::process::{self, Level};
 use crate::{Control, Event, Sink};
@@ -88,6 +89,23 @@ pub fn run(project: &Project, control: &Control, sink: Sink) -> Result<TestRepor
     report.failures = failures;
     report.last_lines = lines.iter().rev().take(20).rev().cloned().collect();
     Ok(report)
+}
+
+/// O resultado em JSON para o agente: os números, cada teste, o que os que falharam mostraram,
+/// os erros de compilação e as últimas linhas.
+pub fn report_json(report: &TestReport) -> Value {
+    let cut = |text: &str| if text.chars().count() > 4000 { format!("{}…", text.chars().take(4000).collect::<String>()) } else { text.to_string() };
+    json!({
+        "success": report.success,
+        "command": report.command,
+        "passed": report.count(Outcome::Passed),
+        "failed": report.count(Outcome::Failed),
+        "ignored": report.count(Outcome::Ignored),
+        "tests": report.cases.iter().take(500).map(|c| json!({ "name": c.name, "outcome": c.outcome.name() })).collect::<Vec<_>>(),
+        "failures": report.failures.iter().take(40).map(|(name, text)| json!({ "name": name, "output": cut(text) })).collect::<Vec<_>>(),
+        "compile_errors": report.compile_errors.iter().take(40).collect::<Vec<_>>(),
+        "last_lines": report.last_lines,
+    })
 }
 
 /// Os testes e as falhas na saída do `cargo test`: as linhas

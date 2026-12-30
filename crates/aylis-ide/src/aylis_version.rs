@@ -1,20 +1,21 @@
-//! A versão do Aylis do projeto e a desta IDE: abrir um projeto do crates.io gerado por outra
-//! versão pergunta antes de trocar. Até a resposta, ele fica na que está.
+//! A versão do Aylis do projeto e a que esta IDE tem dentro (a IDE tem a versão dela, à parte): abrir
+//! um projeto do crates.io gerado por outra versão pergunta antes de trocar. Até a resposta, ele fica na que está.
 
 use aylis_controls::{DlgKind, MessageDialog};
 use aylis_core::{ModalResult, Ui};
+use aylis_project::catalog::AYLIS_VERSION;
 use aylis_project::{Project, SDK_CRATES_IO, codegen, is_sdk_version};
 
 use crate::app::Ids;
 use crate::state::Shared;
 
-/// Segura o projeto na versão que ele usa, se não for a desta IDE (só na memória: nenhuma
+/// Segura o projeto na versão que ele usa, se não for a que esta IDE tem (só na memória: nenhuma
 /// geração troca antes da resposta).
 pub fn hold(project: &mut Project) {
     if project.sdk.trim() != SDK_CRATES_IO {
         return;
     }
-    if let Some(version) = codegen::project_aylis_version(project).filter(|v| is_sdk_version(v) && v != env!("CARGO_PKG_VERSION")) {
+    if let Some(version) = codegen::project_aylis_version(project).filter(|v| is_sdk_version(v) && v != AYLIS_VERSION) {
         project.sdk = version;
     }
 }
@@ -29,12 +30,12 @@ pub fn ask(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let Some(version) = held else { return };
     let question = format!(
         "{}\n\n{}",
-        ui.tr("O projeto usa o Aylis {0}, e esta IDE é a {1}. Passar o projeto para a {1}?"),
+        ui.tr("O projeto usa o Aylis {0}, e esta IDE tem o {1}. Passar o projeto para o {1}?"),
         ui.tr("Com Não, ele fica na {0}: dá para mudar depois em Opções do projeto → Aylis do projeto.")
     );
     let question = question
         .replace("{0}", &version)
-        .replace("{1}", env!("CARGO_PKG_VERSION"));
+        .replace("{1}", AYLIS_VERSION);
     let dialog = MessageDialog::new(question, DlgKind::Confirmation, &[ModalResult::Yes, ModalResult::No]).with_title("Aylis IDE");
     let id = ui.add(dialog, ids.form);
     let (state, ids) = (state.clone(), *ids);
@@ -55,7 +56,7 @@ fn answer(state: &Shared, version: &str, update: bool) {
         project.save()
     };
     st.status = match result {
-        Ok(()) if update => format!("O projeto passa para o Aylis {} na próxima compilação", env!("CARGO_PKG_VERSION")),
+        Ok(()) if update => format!("O projeto passa para o Aylis {} na próxima compilação", AYLIS_VERSION),
         Ok(()) => format!("O projeto ficou no Aylis {version}"),
         Err(e) => format!("⚠ {e}"),
     };

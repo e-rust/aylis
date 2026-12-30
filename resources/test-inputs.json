@@ -65,7 +65,7 @@
   },
   "aylis-api/tasks": "pure",
   "aylis-automation/catalog": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "crates/aylis/tests/catalog_enums.rs"
   ],
   "aylis-automation/hidden_by_default": "pure",
@@ -369,6 +369,13 @@
   },
   "aylis-db/lib": "pure",
   "aylis-db/sqlite": "pure",
+  "aylis-designer/lib": "pure",
+  "aylis-designer/other_aylis": [
+    "crates/aylis/components.json",
+    "resources/icons",
+    "resources/lottie",
+    "resources/fonts"
+  ],
   "aylis-dbcontrols/bindings": "pure",
   "aylis-dbcontrols/chart": "pure",
   "aylis-dbcontrols/dbcontrols": "pure",
@@ -408,23 +415,23 @@
     "crates/aylis-icons/names"
   ],
   "aylis-ide/agent_editing": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/apiview": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/assets": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "resources/fonts"
   ],
   "aylis-ide/aylis_version": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -436,7 +443,7 @@
   "aylis-ide/code_navigation": "pure",
   "aylis-ide/conditions": "pure",
   "aylis-ide/datamodule": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -456,13 +463,13 @@
     "examples"
   ],
   "aylis-ide/frames": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/grammars": [],
   "aylis-ide/headless": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -472,7 +479,7 @@
   },
   "aylis-ide/hidden": "pure",
   "aylis-ide/ide": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "crates/aylis-ide/resources/locales",
@@ -481,34 +488,34 @@
   "aylis-ide/languages": "pure",
   "aylis-ide/lib": [
     "examples/DocsUsage",
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/linemarks": "pure",
   "aylis-ide/mcp": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/mcp_api": "pure",
   "aylis-ide/mcp_choices": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/mcp_insight": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/mcp_project_tools": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/mcp_tokens": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -516,7 +523,7 @@
   "aylis-ide/options_sources": "pure",
   "aylis-ide/perf": "ignored",
   "aylis-ide/project_colors": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -529,7 +536,7 @@
   "aylis-ide/scroll_gpu": "ignored",
   "aylis-ide/scroll_profile": "ignored",
   "aylis-ide/tabernaculo": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -538,13 +545,13 @@
     "examples/Relatorios"
   ],
   "aylis-ide/variants": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-ide/views": "pure",
   "aylis-ide/visual": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "crates/aylis-ide/tests/visual",
@@ -656,24 +663,24 @@
   ],
   "aylis-platform-console/lib": "pure",
   "aylis-project/agents_coverage": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-project/api_error_response": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-project/assets": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "resources/fonts"
   ],
   "aylis-project/blend_compositor": "pure",
   "aylis-project/check": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "examples"
@@ -682,30 +689,30 @@
     "examples"
   ],
   "aylis-project/frame_instances": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-project/i18n": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-project/lib": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],  "aylis-project/old_lists": [
-    "resources/components.json"
+    "crates/aylis/components.json"
   ],
 
   "aylis-project/method_features": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-project/packages": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
@@ -713,13 +720,13 @@
     "examples"
   ],
   "aylis-project/project": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "examples/Landing"
   ],
   "aylis-project/project_kinds": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/fonts",
     "resources/icons",
     "resources/lottie"
@@ -728,14 +735,14 @@
   "aylis-project/published_version": "pure",
   "aylis-project/rename_project": "pure",
   "aylis-project/stroke_svg_import": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
   ],
   "aylis-project/system_roots": "pure",
   "aylis-project/theme_inheritance": "pure",
   "aylis-project/typed_icons": [
-    "resources/components.json",
+    "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie",
     "crates/aylis-icons/names"
@@ -793,6 +800,9 @@
     "exclusive": "mede tempo de CPU"
   },
   "aylis-tools/lsp_servers": "ignored",
+  "aylis-tools/mcp_without_ide": {
+    "always": "abre o aylis-tool mcp e lê recursos do repositório (forms novos, ícones, guias)"
+  },
   "aylis-tools/prelude_names": {
     "always": "compila um projeto com todas as classes (cargo check)",
     "exclusive": "compila (memória)"

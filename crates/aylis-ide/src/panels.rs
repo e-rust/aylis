@@ -21,7 +21,7 @@ pub fn palette(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         let mut open: Vec<&String> = st.palette_open.iter().collect();
         open.sort();
-        (&st.palette_tab, &st.pending, &st.palette_filter, open, st.doc.is_data_module(), st.doc.ui.registry().iter().count(), st.kind()).hash(&mut h);
+        (&st.palette_tab, &st.pending, &st.palette_filter, open, st.doc.is_data_module(), st.doc.ui.registry().iter().count(), st.kind(), st.doc.aylis.as_ref().map(|o| o.label.clone())).hash(&mut h);
         // Os pacotes do projeto.
         if let Some(project) = st.project.as_ref() {
             aylis_project::packages::used(&aylis_project::Files::Dir(project.dir())).iter().map(|m| (&m.name, &m.version)).for_each(|p| p.hash(&mut h));
@@ -60,7 +60,7 @@ pub fn palette(ui: &mut Ui, state: &Shared, ids: &Ids) {
             .registry()
             .iter()
             // Os não visuais têm a seção deles no fim (com ícone).
-            .filter(|c| c.name != "Form" && c.name != "DataModule" && st.doc.class_is_visual(c.name))
+            .filter(|c| c.name != "Form" && c.name != "DataModule" && st.doc.class_is_visual(c.name) && st.doc.offers_class(c.name))
             .map(|c| (c.category.to_string(), c.name.to_string()))
             .collect();
         // Os pacotes que o projeto usa (`packages/`), na aba que o autor escolheu.
@@ -180,7 +180,7 @@ fn platform_palette(ui: &mut Ui, state: &Shared, ids: &Ids, families: &[&str]) {
             .ui
             .registry()
             .iter()
-            .filter(|c| c.name != "Form" && c.name != "DataModule" && st.doc.class_is_visual(c.name))
+            .filter(|c| c.name != "Form" && c.name != "DataModule" && st.doc.class_is_visual(c.name) && st.doc.offers_class(c.name))
             .map(|c| (c.category.to_string(), c.name.to_string()))
             .collect();
         (classes, st.pending.clone(), st.palette_filter.to_lowercase(), st.palette_open.clone())
@@ -526,7 +526,7 @@ pub fn structure(ui: &mut Ui, state: &Shared, ids: &Ids) {
                 hide_below = Some(*depth);
             }
             let name = st.doc.ui.name(*id).unwrap_or_default();
-            let class = st.doc.ui.class_name(*id).unwrap_or_default();
+            let class = aylis_designer::document::class_of(&st.doc.ui, *id);
             let arrow = match (has_children, closed) {
                 (false, _) => "   ",
                 (true, true) => "▸ ",

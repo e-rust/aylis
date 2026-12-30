@@ -495,6 +495,47 @@ fn an_unknown_property_is_kept_when_the_form_is_saved() {
     assert_eq!(saved["root"]["children"][0]["text"], "OK");
 }
 
+/// O componente de uma classe que este Aylis não tem (a de uma versão mais nova): a IDE abre o form com
+/// uma caixa no lugar, e salvar devolve a classe, as propriedades, os eventos e os filhos como vieram.
+#[test]
+fn an_unknown_class_goes_back_to_the_file_as_it_came() {
+    let mut ui = new_ui();
+    let doc: serde_json::Value = serde_json::from_str(
+        r##"{ "aylis": 1, "root": { "class": "Form", "name": "Frm", "children": [
+            { "class": "Hologram", "name": "holo", "left": 10.0, "depth": 3, "width": 200.0, "align": "sideways", "on_beam": "holo_beam", "rays": [[1, 2]], "dataset": "novo", "children": [
+                { "class": "Button", "name": "btn", "text": "OK", "sparkle": true },
+                { "class": "Prism", "faces": 6 } ] },
+            { "class": "NewDataSet", "name": "novo" },
+            { "class": "Button", "name": "btnB", "align": "sideways" } ] } }"##,
+    )
+    .unwrap();
+    assert!(aylis_json::load_value(&mut ui, &doc, None).is_err(), "o app continua recusando");
+    let (form, warnings) = aylis_json::load_value_keeping(&mut ui, &doc, None).unwrap();
+    let text: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+    for part in ["Hologram", "Prism", "NewDataSet", "sparkle", "sideways"] {
+        assert!(text.iter().any(|w| w.contains(part)), "{part}: {text:?}");
+    }
+    let saved = aylis_json::save_value(&ui, form).unwrap();
+    assert_eq!(saved["root"]["children"], doc["root"]["children"]);
+
+    // Movida e renomeada na IDE: só isso muda.
+    let holo = ui.find("holo").unwrap();
+    assert_eq!(aylis_json::unknown_class(&ui, holo), Some("Hologram"));
+    assert_eq!(ui.get_prop(holo, "width").unwrap(), PropValue::Float(200.0));
+    ui.set_prop(holo, "left", 50.0).unwrap();
+    ui.set_name(holo, "holo2").unwrap();
+    aylis_json::set_extra_prop(&mut ui, holo, "depth", serde_json::json!(4));
+    aylis_json::set_extra_prop(&mut ui, holo, "on_beam", serde_json::Value::Null);
+    let saved = aylis_json::save_value(&ui, form).unwrap();
+    let node = &saved["root"]["children"][0];
+    assert_eq!((&node["left"], &node["name"], &node["depth"], &node["align"]), (&serde_json::json!(50), &serde_json::json!("holo2"), &serde_json::json!(4), &serde_json::json!("sideways")));
+    assert!(node.get("on_beam").is_none(), "{node}");
+    // E de novo pela árvore salva (o desfazer e o copiar passam por aqui).
+    let mut other = new_ui();
+    let (again, _) = aylis_json::load_value_keeping(&mut other, &saved, None).unwrap();
+    assert_eq!(aylis_json::save_value(&other, again).unwrap(), saved);
+}
+
 /// O `none` da borda da janela não é uma cor: gravava e não abria de novo.
 #[test]
 fn the_window_border_can_be_none() {

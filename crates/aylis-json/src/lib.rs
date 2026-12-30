@@ -36,6 +36,7 @@ mod props;
 mod reload;
 mod schema;
 mod theme;
+mod unknown;
 mod value;
 
 use std::fmt;
@@ -48,6 +49,8 @@ pub use schema::{catalog, catalog_enums_test, class_info, schema};
 /// O JSON (o acesso tipado gerado em Rust lê os registros com ele).
 pub use serde_json;
 pub use theme::{ThemeBase, load_theme, load_theme_with, save_theme, theme_base, theme_chain, theme_dependencies, theme_from_value, theme_to_value};
+
+pub use unknown::{extra_props, set_extra_prop, unknown_class};
 
 /// Versão do formato gravada em `"aylis"`.
 pub const FORMAT_VERSION: u64 = 1;

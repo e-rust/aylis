@@ -1,4 +1,4 @@
-//! Os enums do catálogo (`resources/components.json`) existem no `aylis::prelude` com o nome
+//! Os enums do catálogo (`crates/aylis/components.json`) existem no `aylis::prelude` com o nome
 //! que o catálogo dá: o acesso tipado gerado em Rust usa o tipo do framework. Gerado pelo
 //! `aylis-tool update-catalog`.
 

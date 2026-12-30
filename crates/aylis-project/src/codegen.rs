@@ -137,10 +137,11 @@ pub fn project_aylis_version(project: &Project) -> Option<String> {
 }
 
 /// O aviso de um projeto fixado numa versão que não é a destas ferramentas: o código gerado pode
-/// citar o que ela não tem.
+/// citar o que ela não tem. Só para a versão de catálogo desconhecido: com ele ([`crate::catalog`]), o código
+/// sai para a versão do projeto.
 pub fn pinned_version_note(project: &Project) -> Option<String> {
-    let (pinned, ours) = (project.sdk.trim(), env!("CARGO_PKG_VERSION"));
-    (crate::is_sdk_version(pinned) && pinned != ours).then(|| {
+    let (pinned, ours) = (project.sdk.trim(), crate::catalog::AYLIS_VERSION);
+    (crate::is_sdk_version(pinned) && pinned != ours && crate::catalog::other(project).is_none()).then(|| {
         format!("o projeto está fixado no Aylis {pinned}, e o código foi gerado pelo {ours}: se faltar um tipo ou uma propriedade ao compilar, passe o projeto para a {ours} (Opções do projeto → Aylis do projeto) ou use as ferramentas da {pinned}")
     })
 }
@@ -149,7 +150,7 @@ pub fn pinned_version_note(project: &Project) -> Option<String> {
 /// IDE ou a fixada no `sdk`), a pasta fixa do `sdk`, ou a junção até o Aylis desta máquina ([`aylis_path_for`]).
 pub fn aylis_source(project: &Project, crate_dir: &Path) -> AylisSource {
     match project.sdk.trim() {
-        crate::SDK_CRATES_IO => AylisSource::Version(env!("CARGO_PKG_VERSION").to_string()),
+        crate::SDK_CRATES_IO => AylisSource::Version(crate::catalog::AYLIS_VERSION.to_string()),
         // Com o `=`, nem o `cargo update` sai dela.
         version if crate::is_sdk_version(version) => AylisSource::Version(format!("={version}")),
         "" | "local" => AylisSource::Path(aylis_path_for(crate_dir)),
@@ -166,13 +167,13 @@ pub fn aylis_source(project: &Project, crate_dir: &Path) -> AylisSource {
 }
 
 /// A pasta do Aylis (um clone do repositório ou a instalação) mais próxima acima de `dir`
-/// (absoluto, com `/`): a que tem `crates/aylis`, `crates/aylis-core` e `resources/components.json`. Uma
+/// (absoluto, com `/`): a que tem `crates/aylis`, `crates/aylis-core` e o catálogo (`resources/` até a 0.33). Uma
 /// consulta ao disco por nível, e as outras só no nível que parece ser (o OneDrive é lento).
 fn aylis_checkout_of(dir: &str) -> Option<String> {
     Path::new(dir)
         .ancestors()
         .skip(1)
-        .find(|d| d.join("crates/aylis-core/Cargo.toml").is_file() && d.join("crates/aylis/Cargo.toml").is_file() && d.join("resources/components.json").is_file())
+        .find(|d| d.join("crates/aylis-core/Cargo.toml").is_file() && d.join("crates/aylis/Cargo.toml").is_file() && (d.join("crates/aylis/components.json").is_file() || d.join("resources/components.json").is_file()))
         .map(|d| d.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string())
 }
 
@@ -583,7 +584,7 @@ fn move_flat_source(flat: &Path, new: &Path, project: &Project, entry: &crate::F
 /// Atualiza o fonte do form; devolve o caminho e se o texto mudou (o "Gerar código" lista só
 /// os que mudaram: antes listava todos os `src/forms/*.rs`, que são do usuário; G17).
 fn write_unit(project: &Project, entry: &crate::FormEntry, forms_dir: &Path, code: &FormCode) -> Result<(PathBuf, bool), String> {
-    remember(code);
+    remember(project, code);
     let removed = crate::sync::removed_handlers(&crate::sync::load(project), &code.form, &code.bindings);
     let handlers: Vec<String> = code.handlers.iter().filter(|h| !removed.contains(h)).cloned().collect();
     // Os componentes de cada plataforma ficam na struct gerada, como `Option`.
@@ -600,7 +601,8 @@ fn write_unit(project: &Project, entry: &crate::FormEntry, forms_dir: &Path, cod
 }
 
 /// Os eventos-pergunta do form, para a assinatura dos handlers.
-fn remember(code: &FormCode) {
+fn remember(project: &Project, code: &FormCode) {
+    crate::bindings::use_catalog_of(project);
     QUESTIONS.with(|q| {
         let mut q = q.borrow_mut();
         for (h, e) in &code.questions {
@@ -648,7 +650,7 @@ fn generate_code(project: &Project, changed: Option<&[String]>) -> Result<(Vec<P
                 cited.push(c.clone());
             }
         }
-        remember(&code);
+        remember(project, &code);
         if reread {
             if let (path, true) = write_unit(project, entry, &forms_dir, &code)? {
                 written.push(path);
@@ -748,7 +750,7 @@ fn features_for(project: &Project, mut classes: Vec<String>) -> Vec<&'static str
     classes.extend(aylis_build::code_classes(&project.code_dir().join("src")));
     let mut features: Vec<&'static str> = classes
         .iter()
-        .filter_map(|c| aylis_build::feature_of(c))
+        .filter_map(|c| crate::catalog::feature_of(project, c))
         .filter(|f| !f.is_empty())
         .collect();
     // Os métodos que o código chama e que dependem de uma feature (o `move_to_trash` do

@@ -1104,3 +1104,32 @@ Escolhas técnicas feitas ao implementar:
   hora da resposta vai um nível médio, tão rápido quanto o gzip.
 - **O bloqueio da API nasce desligado e conta por cópia do programa.** Atrás de um proxy sem o
   `trusted_proxies`, um só endereço seria o de todos.
+
+## 63. O MCP, a IDE e o Core com versões separadas (29/12)
+
+| Pedido | Decisão |
+|---|---|
+| Usar o MCP sem precisar da IDE | As ferramentas saem da IDE para um crate que a IDE e o `aylis-tool` usam, sem cópia. Com a IDE aberta no projeto, a chamada vai para ela: dois programas gravando o mesmo form perderiam trabalho. |
+| Atualizar a IDE sem mexer no Core | Três versões no mesmo repositório: Core, IDE, e `aylis-tool` com o MCP. A IDE desenha com o Core que tem dentro; um componente mais novo que ela aparece como uma caixa com o nome, até ela ser atualizada. |
+| Separar em projetos diferentes | Depois, se o Core passar a mudar pouco. Hoje seriam dois commits e duas publicações em ordem para muita mudança comum. |
+
+Escolhas técnicas feitas ao implementar o MCP sem a IDE:
+
+- **Gravar a cada mudança.** Sem a IDE, um form guardado só na memória se perderia se a conversa
+  terminasse, e a IDE que abrisse o projeto no meio leria o arquivo antigo.
+- **Nenhuma IDE abre sozinha.** Antes, a primeira chamada abria uma. Agora só com `ide: true`, ou se
+  houver uma na tela inicial, que recebe o projeto como antes.
+- **Renomear no código fica com o agente.** Sem o servidor de linguagem, a troca seria por texto e pegaria
+  a mesma palavra noutro lugar. A ferramenta devolve a lista dos lugares.
+- **O modo restrito vale igual.** O projeto que o usuário não confiou se lê e se edita, mas não compila, e
+  o MCP não confirma a confiança.
+
+Escolhas técnicas feitas ao separar as versões ([versoes.md](versoes.md)):
+
+- **O catálogo vai dentro do crate `aylis`.** É onde a versão do projeto já está baixada, sem outro lugar para
+  publicar. Custa 38 KB no pacote.
+- **A caixa guarda o que veio no arquivo.** Só o que muda na IDE (mover, redimensionar) toma o lugar. Uma
+  propriedade de tipo desconhecido não é interpretada.
+- **A IDE fica com a tag `v`.** As IDEs já instaladas procuram a versão nova por ela; com outra, deixariam de
+  avisar.
+- **O que falta no Aylis do projeto é erro na verificação.** O app recusaria o form ao abrir.

@@ -122,7 +122,7 @@ ui.on(form, "on_gpu_change", |ui, _, args| {
 - Opções do projeto → Placa de vídeo ganhou a quarta escolha fixa, "Seguir o monitor (a placa
   de cada tela)", traduzida nas 11 línguas.
 - O rótulo da propriedade `gpu` ("Placa de vídeo") entrou no `properties.tsv`.
-- O catálogo (`resources/components.json`) ganhou `gpu`, `gpu_adapter()` e `gpu_adapters()` no
+- O catálogo (`crates/aylis/components.json`) ganhou `gpu`, `gpu_adapter()` e `gpu_adapters()` no
   `Form`, escritos à mão na ordem do `properties!`; rode `aylis-tool update-catalog` para
   conferir que sai igual.
 
