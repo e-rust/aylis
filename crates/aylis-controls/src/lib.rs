@@ -420,13 +420,13 @@ fn register_variants(ui: &mut Ui) {
         "Sankey",
         vec![
             ("kind", e("sankey")),
-            ("labels", s("Salário>Receita;Vendas>Receita;Receita>Moradia;Receita>Mercado;Receita>Poupança;Poupança>Reserva;Poupança>Ações")),
-            ("series", s("Fluxo=5000,2000,2200,1800,3000,1800,1200")),
+            ("labels", V::List(["Salário>Receita", "Vendas>Receita", "Receita>Moradia", "Receita>Mercado", "Receita>Poupança", "Poupança>Reserva", "Poupança>Ações"].map(String::from).to_vec())),
+            ("series", s(r#"[{"name":"Fluxo","values":[5000,2000,2200,1800,3000,1800,1200]}]"#)),
             ("width", f(420.0)),
             ("height", f(240.0)),
         ],
     );
-    ui.register_variant("Chart", "waffle", "Waffle", vec![("kind", e("waffle")), ("labels", s("Norte;Sul;Leste;Oeste")), ("series", s("Vendas=42,27,19,12")), ("height", f(240.0))]);
+    ui.register_variant("Chart", "waffle", "Waffle", vec![("kind", e("waffle")), ("labels", V::List(["Norte", "Sul", "Leste", "Oeste"].map(String::from).to_vec())), ("series", s(r#"[{"name":"Vendas","values":[42,27,19,12]}]"#)), ("height", f(240.0))]);
     ui.register_variant("Calendar", "range", "Intervalo", vec![("range", V::Bool(true))]);
     ui.register_variant("Calendar", "month", "Mês", vec![("month_mode", V::Bool(true)), ("height", f(220.0))]);
     ui.register_variant("ScrollBox", "refresh", "Puxar para atualizar", vec![("pull_to_refresh", V::Bool(true))]);

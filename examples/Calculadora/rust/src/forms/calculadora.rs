@@ -134,7 +134,7 @@ fn indice(value: i64) -> Option<usize> {
     usize::try_from(value).ok()
 }
 
-/// O nome que o aylis dá à tecla (o mesmo que as outras linguagens recebem no evento).
+/// O nome que o aylis dá à tecla.
 fn nome_da_tecla(key: Key) -> String {
     match key {
         Key::Char(c) => c.to_string(),

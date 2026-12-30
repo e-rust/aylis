@@ -3974,3 +3974,18 @@ O que precisa de Mac, celular ou outro hardware está em
 
 555. **Versão própria para a IDE e para o `aylis-tool`** (29/12). `aylis-tool versions` mostra as três e muda uma por vez; `aylis-tool tool-package` monta o `aylis-tool` com o MCP num zip, sem a IDE. O que publicar em cada caso está em `docs/versoes.md`. As três saíram juntas na 0.34.0. Testes em `versions`, no `aylis-tools`.
      *Esperado:* extrair o zip numa pasta e rodar `aylis-tool mcp` dela no Claude, numa máquina sem a IDE instalada: criar um projeto e compilar funciona.
+
+556. **A limpeza quando o disco enche, e o mínimo em percentual** (29/12). Uma compilação da IDE, do `aylis-tool` ou da bateria que fica sem espaço limpa o que não está em uso e continua. A pasta `target-*` usada há pouco não sai inteira, mas perde o que está velho; antes era pulada, e a `target-rel` chegou a guardar 140 GB. Em Ferramentas → Opções da IDE → Rust há o "Percentual livre mínimo no disco (%)", ao lado do mínimo em GB: vale o maior. Testes em `cleanup` e `build_room`, no `aylis-tools`.
+     *Esperado:* pôr um percentual acima do que está livre e clicar em "Limpar agora": o espaço livre sobe até ele, ou até sobrar só o que foi usado na última hora.
+
+557. **Duas compilações ao mesmo tempo** (29/12). A segunda não espera mais a primeira: usa uma pasta ao lado da principal, que aproveita o Aylis já compilado sem copiar. Um app novo compilou em 16 s, contra 232 s do zero, com 89 MB a mais no disco. `build_lanes = off` no `tools.json` volta a esperar. Testes em `build_lanes`, no `aylis-tools`.
+     *Esperado:* com uma sessão compilando, Executar um projeto na IDE: as mensagens dizem que usa a pasta `-lane1`, e só o projeto compila.
+
+558. **As versões anteriores do Aylis saem da pasta de compilação** (29/12). Depois de atualizar o Aylis, a primeira limpeza tira o que os projetos compilaram com a versão anterior. As bibliotecas externas ficam, e o projeto que continua preso a uma versão antiga não perde a dele. A bateria (`test-all`) passou a anotar o que usa: a limpeza tomava as bibliotecas dela por abandonadas, e tudo compilava de novo. Teste `a_new_aylis_version_drops_what_the_old_one_built`.
+     *Esperado:* depois de instalar uma versão nova e compilar um projeto, a pasta de compilação fica menor em vez de crescer.
+
+559. **O Sankey e o Waffle da paleta** (29/12). Nasciam vazios desde que o `series` do `Chart` virou JSON; agora vêm com os dados de exemplo. Teste `the_chart_variants_have_data`.
+     *Esperado:* na galeria, buscar "chart": os dois aparecem desenhados.
+
+560. **Mais imagens da IDE no README** (29/12). O designer com um cadastro, o código, o celular, a galeria, as rotas de uma API e uma gravação de uso. As quatro primeiras saem de `cargo run -p aylis-ide --example readme_images`.
+     *Esperado:* a página do repositório no GitHub mostra as seis, e a do código tem o minimapa colorido.

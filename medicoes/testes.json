@@ -1,9 +1,9 @@
 {
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
-    "targets": 552,
+    "targets": 553,
     "failed": 0,
-    "tests": 3406,
+    "tests": 3414,
     "skipped": 45
   },
   "targets": {
@@ -891,7 +891,7 @@
     },
     "aylis-controls/modern": {
       "status": "ok",
-      "passed": 20,
+      "passed": 21,
       "failed": 0,
       "ignored": 0
     },
@@ -2884,6 +2884,12 @@
       "failed": 0,
       "ignored": 0
     },
+    "aylis-tools/build_room": {
+      "status": "ok",
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
     "aylis-tools/dap": {
       "status": "ok",
       "passed": 4,
@@ -2898,7 +2904,7 @@
     },
     "aylis-tools/lib": {
       "status": "ok",
-      "passed": 272,
+      "passed": 278,
       "failed": 0,
       "ignored": 2
     },

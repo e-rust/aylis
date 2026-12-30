@@ -186,8 +186,12 @@ pub fn compile_desktop(project: &Project, release: bool, control: &Control, sink
 /// (Projeto → Opções), a cópia de lá.
 fn written_exes(project: &Project, release: bool) -> Vec<PathBuf> {
     let file = if project.kind == aylis_project::ProjectKind::Library { library_file(project) } else { crate::env::exe(&project.bin_name()) };
-    let built = crate::shared_target_dir().join(if release { "release" } else { "debug" }).join(file);
+    let shared = crate::shared_target_dir();
+    let profile = if release { "release" } else { "debug" };
+    let built = shared.join(profile).join(&file);
     let mut out = vec![built.clone()];
+    // O de uma compilação feita com a pasta única ocupada (`build_lanes`).
+    out.extend(crate::build_lanes::existing(&shared).into_iter().map(|d| d.join(profile).join(&file)));
     out.extend(project.output_exe(&built));
     out
 }

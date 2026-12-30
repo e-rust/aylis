@@ -359,7 +359,12 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
 - `clean [--project app.aylisproj]`: o `target` é limpo sozinho, sem mexer durante uma
   compilação. As compilações pelo Aylis anotam em `target/.aylis-index.json` que projeto usou
   que unidade (`aylis_tools::build_index`), e sai o que nenhum projeto vivo usa mais; fora do
-  índice, o substituído ou sem uso há 7 dias (`aylis_tools::cleanup`).
+  índice, o substituído ou sem uso há 7 dias (`aylis_tools::cleanup`). Se o disco encher no meio de
+  uma compilação do Aylis, ela limpa o que não está em uso e continua. O que um projeto compilou com a
+  versão anterior do Aylis sai logo depois de ele passar para a nova. Com a pasta ocupada por outra
+  compilação, o Aylis usa uma ao lado (`target-lane1` a `-lane3`), com hard links do que já está
+  pronto (`aylis_tools::build_lanes`; `build_lanes = off` no `tools.json` desliga).
+- As imagens da IDE no README: `cargo run -p aylis-ide --example readme_images`.
 
 ## Várias sessões na mesma árvore
 

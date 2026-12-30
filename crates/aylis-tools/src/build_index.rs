@@ -47,6 +47,10 @@ pub struct ProjectEntry {
     pub built: u64,
     /// Hash → uso.
     pub units: HashMap<String, UnitUse>,
+    /// A versão do Aylis da última compilação.
+    pub aylis: String,
+    /// Desde quando o projeto está nela: o que ele usou só antes é da versão anterior.
+    pub aylis_since: u64,
 }
 
 /// O índice inteiro: pasta do projeto → o que ele usou.
@@ -73,7 +77,12 @@ impl Index {
         };
         let mut index = Index::default();
         for (dir, p) in v["projects"].as_object().into_iter().flatten() {
-            let mut entry = ProjectEntry { built: p["built"].as_u64().unwrap_or(0), units: HashMap::new() };
+            let mut entry = ProjectEntry {
+                built: p["built"].as_u64().unwrap_or(0),
+                units: HashMap::new(),
+                aylis: p["aylis"].as_str().unwrap_or_default().to_string(),
+                aylis_since: p["aylis_since"].as_u64().unwrap_or(0),
+            };
             for (hash, u) in p["units"].as_object().into_iter().flatten() {
                 entry.units.insert(
                     hash.clone(),
@@ -89,7 +98,7 @@ impl Index {
         let mut projects = Map::new();
         for (dir, p) in &self.projects {
             let units: BTreeMap<&String, Value> = p.units.iter().map(|(h, u)| (h, json!({ "used": u.used, "own": u.own, "target": u.target }))).collect();
-            projects.insert(dir.clone(), json!({ "built": p.built, "units": units }));
+            projects.insert(dir.clone(), json!({ "built": p.built, "aylis": p.aylis, "aylis_since": p.aylis_since, "units": units }));
         }
         let text = serde_json::to_string_pretty(&json!({ "format": 1, "projects": projects })).unwrap_or_default();
         // Grava ao lado e troca: um índice pela metade não é lido.
@@ -130,8 +139,55 @@ pub fn project_days(dir: &str) -> Option<u64> {
     None
 }
 
-/// Anota as unidades de uma compilação feita em `dir`.
-pub fn record(target: &Path, dir: &Path, units: &[(String, bool, String)]) {
+/// O projeto em `dir` já passou para outra versão do Aylis que a da última compilação: o que ele
+/// tem compilado não serve mais. Um projeto preso a uma versão antiga continua com ela.
+pub fn left_its_aylis(dir: &str, entry: &ProjectEntry) -> bool {
+    let dir = Path::new(dir);
+    let built = if entry.aylis.is_empty() { locked_aylis(dir) } else { Some(entry.aylis.clone()) };
+    built.zip(aylis_of(dir)).is_some_and(|(built, now)| built != now)
+}
+
+fn toml(path: &Path) -> Option<toml_edit::DocumentMut> {
+    std::fs::read_to_string(path).ok()?.parse().ok()
+}
+
+/// A versão do Aylis que o `Cargo.toml` de `dir` usa agora: a da pasta (o Aylis instalado, o
+/// repositório) ou, vindo do crates.io, a do `Cargo.lock`.
+fn aylis_of(dir: &Path) -> Option<String> {
+    let doc = toml(&dir.join("Cargo.toml"))?;
+    let aylis = doc.get("dependencies")?.get("aylis")?;
+    if let Some(path) = aylis.get("path").and_then(|p| p.as_str()) {
+        return package_version(&dir.join(path));
+    }
+    if aylis.get("workspace").and_then(|w| w.as_bool()) == Some(true) {
+        return dir.ancestors().skip(1).find_map(|up| {
+            let doc = toml(&up.join("Cargo.toml"))?;
+            let path = doc.get("workspace")?.get("dependencies")?.get("aylis")?.get("path")?.as_str()?.to_string();
+            package_version(&up.join(path))
+        });
+    }
+    locked_aylis(dir)
+}
+
+/// A versão do pacote em `dir`, dele ou do workspace.
+fn package_version(dir: &Path) -> Option<String> {
+    let doc = toml(&dir.join("Cargo.toml"))?;
+    if let Some(version) = doc.get("package")?.get("version")?.as_str() {
+        return Some(version.to_string());
+    }
+    dir.ancestors().skip(1).find_map(|up| Some(toml(&up.join("Cargo.toml"))?.get("workspace")?.get("package")?.get("version")?.as_str()?.to_string()))
+}
+
+/// A versão do Aylis no `Cargo.lock` do projeto (ou do workspace dele).
+fn locked_aylis(dir: &Path) -> Option<String> {
+    let lock = dir.ancestors().map(|d| d.join("Cargo.lock")).find(|p| p.is_file())?;
+    let doc = toml(&lock)?;
+    let found = doc.get("package")?.as_array_of_tables()?.iter().find(|p| p.get("name").and_then(|n| n.as_str()) == Some("aylis"))?;
+    found.get("version")?.as_str().map(str::to_string)
+}
+
+/// Anota as unidades de uma compilação feita em `dir` com o Aylis `aylis`.
+pub fn record(target: &Path, dir: &Path, units: &[(String, bool, String)], aylis: Option<&str>) {
     if units.is_empty() {
         return;
     }
@@ -140,6 +196,10 @@ pub fn record(target: &Path, dir: &Path, units: &[(String, bool, String)]) {
     let now = now_secs();
     let entry = index.projects.entry(project_key(dir)).or_default();
     entry.built = now;
+    if let Some(aylis) = aylis.filter(|v| *v != entry.aylis) {
+        entry.aylis = aylis.to_string();
+        entry.aylis_since = now;
+    }
     for (hash, own, unit_target) in units {
         entry.units.insert(hash.clone(), UnitUse { used: now, own: *own, target: unit_target.clone() });
     }
@@ -196,6 +256,8 @@ pub struct Collector {
     units: Vec<(String, bool, String)>,
     /// Pacote → é do projeto (para a execução do build script, que não diz o manifesto).
     own_packages: HashMap<String, bool>,
+    /// A versão do Aylis que entrou.
+    aylis: Option<String>,
 }
 
 impl Collector {
@@ -211,6 +273,9 @@ impl Collector {
                 let kinds: Vec<&str> = json["target"]["kind"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
                 let name = json["target"]["name"].as_str().unwrap_or_default();
                 let package_name = package_name(&package);
+                if package_name == "aylis" {
+                    self.aylis = package.rsplit(['#', '@']).next().map(str::to_string);
+                }
                 // No nome; ou na pasta (o build script: `build/<pacote>-<hash>/build-script-build.exe`).
                 let hash = hash_of(first).or_else(|| first.parent().and_then(hash_of)).or_else(|| {
                     // Copiado para fora sem hash (o executável, um exemplo, uma cdylib).
@@ -236,7 +301,11 @@ impl Collector {
 
     /// Grava no índice.
     pub fn finish(self, target: &Path, dir: &Path) {
-        record(target, dir, &self.units);
+        record(target, dir, &self.units, self.aylis.as_deref());
+    }
+
+    pub fn aylis(&self) -> Option<&str> {
+        self.aylis.as_deref()
     }
 
     pub fn units(&self) -> &[(String, bool, String)] {
@@ -281,7 +350,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&target);
         let dir = target.join("app");
         std::fs::create_dir_all(&dir).unwrap();
-        record(&target, &dir, &[("0123456789abcdef".into(), true, "debug/app/bin/app".into())]);
+        record(&target, &dir, &[("0123456789abcdef".into(), true, "debug/app/bin/app".into())], Some("0.34.0"));
         let index = Index::load(&target);
         let entry = &index.projects[&project_key(&dir)];
         assert!(entry.built > 0);

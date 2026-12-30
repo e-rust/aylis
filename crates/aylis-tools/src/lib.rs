@@ -61,6 +61,7 @@ pub mod new_project;
 pub mod packages;
 pub mod build;
 pub mod build_index;
+pub(crate) mod build_lanes;
 pub mod app_linux;
 pub mod cargo_config;
 pub mod cleanup;

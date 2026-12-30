@@ -19,6 +19,11 @@
 //!   Cada projeto guarda as suas: dois projetos com features diferentes do aylis não apagam a
 //!   cópia um do outro.
 //!
+//! A atualização do Aylis não espera esses prazos (29/12): o que um projeto compilou com a versão
+//! anterior sai na primeira limpeza depois que ele passa para a nova, compilado de novo ou não. Fica
+//! o que outro projeto, numa versão antiga, ainda usa. Fora do índice, sai o que depende do Aylis e
+//! é de antes da versão nova chegar à pasta ([`version_since`]).
+//!
 //! As que o índice não conhece (o cargo no terminal, no editor) seguem a regra de antes: saem
 //! sem uso há `untracked_days`, ou substituídas, quando o mesmo alvo (pacote + lib/bin/teste)
 //! tem uma compilação mais nova e esta não foi usada junto com ela nem é a alternativa usada
@@ -42,9 +47,15 @@
 //! As pastas irmãs da compartilhada (`target-rel`, `target-pr1` ao lado de `target`), que o
 //! cargo cria com um `CARGO_TARGET_DIR` próprio, saem inteiras: sem uso há `untracked_days`,
 //! e, faltando espaço, antes de qualquer unidade da compartilhada, da usada há mais tempo
-//! para a mais nova (a usada na última hora e a com um cargo compilando ficam). Faltando
-//! espaço, a limpeza roda mesmo com outro cargo na máquina; e a IDE confere o disco de tempos
-//! em tempos, não só ao abrir (o cargo chamado direto não passa pelo Aylis).
+//! para a mais nova (a com um cargo compilando fica). A usada na última hora não sai inteira,
+//! mas perde as unidades velhas como a compartilhada: antes ela era pulada, e uma pasta em uso
+//! contínuo guardava tudo, até encher o disco (140 GB, 29/12). Faltando espaço, a limpeza roda
+//! mesmo com outro cargo na máquina; e a IDE confere o disco de tempos em tempos, não só ao
+//! abrir (o cargo chamado direto não passa pelo Aylis).
+//!
+//! Uma compilação do Aylis não falha por falta de espaço enquanto houver o que limpar: se o
+//! disco acaba no meio dela, o que não está em uso sai e ela continua de onde parou
+//! ([`make_room`], [`build_with_room`]).
 //!
 //! A compilação com cobertura do Rust ([`crate::line_coverage`]) fica em `<target>/aylis-coverage`,
 //! com o seu próprio índice (o `process::cargo` anota na pasta que recebe): sai o que nenhum
@@ -84,8 +95,19 @@ pub const DEFAULT_SHARED_DAYS: u64 = 30;
 /// O espaço livre mínimo no disco da pasta de compilação, em GB: abaixo dele, a limpeza
 /// apaga o usado há mais tempo até voltar a ele.
 pub const DEFAULT_MIN_FREE_GB: u64 = 10;
+/// O mesmo mínimo como percentual do disco (0: só o mínimo em GB). Vale o maior dos dois.
+pub const DEFAULT_MIN_FREE_PERCENT: u64 = 0;
+/// O maior percentual aceito.
+pub const MAX_FREE_PERCENT: u64 = 90;
 /// O que foi usado há menos que isto não sai por falta de espaço (a compilação em curso).
 const IN_USE: Duration = Duration::from_secs(3600);
+/// Quanto liberar quando o disco acaba no meio de uma compilação, em GB: só o mínimo das Opções
+/// acabaria de novo logo adiante.
+const BUILD_ROOM_GB: u64 = 20;
+/// Quantas vezes uma compilação que ficou sem espaço continua depois da limpeza.
+pub(crate) const ROOM_ATTEMPTS: usize = 8;
+/// Quanto esperar pelos testes de outra compilação, que leem as unidades que podem sair.
+const READERS_WAIT: Duration = Duration::from_secs(20 * 60);
 const GB: u64 = 1024 * 1024 * 1024;
 /// Uma unidade do índice que nenhum projeto quer mais ainda fica este tempo depois do último
 /// uso no disco (o cargo de fora do aylis pode estar usando).
@@ -129,7 +151,7 @@ fn clean_coverage(target: &Path, policy: &Policy, now: SystemTime) -> Cleanup {
 /// A limpeza automática: no máximo uma vez por hora (o `aylis-tool` chama antes de compilar,
 /// a IDE ao abrir e a cada 10 minutos). Guarda a hora da última em `target/.aylis-cleanup`.
 pub fn automatic(target: &Path) -> Option<Cleanup> {
-    automatic_with(target, rust_activity(), &Policy::from_settings(), free_space(target), SystemTime::now())
+    automatic_with(target, rust_activity(), &Policy::for_disk(target), free_space(target), SystemTime::now())
 }
 
 /// O [`automatic`] com quem usa a pasta, os prazos, o espaço livre do disco e "agora" dados
@@ -164,18 +186,95 @@ fn automatic_with(target: &Path, busy: Busy, policy: &Policy, free: Option<u64>,
         mark(&marker, now);
         r += clean_with(target, policy, now);
         r += clean_coverage(target, policy, now);
-        r += clean_sibling_units(target, policy, now);
+        r += clean_sibling_units(target, policy, now, busy);
         r += clean_siblings(target, days_before(now, policy.untracked_days), u64::MAX, now);
     }
-    // As pastas irmãs (`target-*`) antes da compartilhada: são cópias que nenhum projeto indexa.
     if short > r.bytes {
-        r += clean_siblings(target, now, short - r.bytes, now);
-    }
-    if short > r.bytes {
-        r += free_up(target, short - r.bytes, policy, now, busy);
+        r += release(target, short - r.bytes, policy, now, busy);
     }
     r.low_space = short > 0;
     Some(r)
+}
+
+/// Solta `needed` bytes: as pastas irmãs (`target-*`) antes da compartilhada, que são cópias que
+/// nenhum projeto indexa. Primeiro as sem uso na última hora, inteiras; depois, as unidades
+/// velhas das que estão em uso; por fim, as da compartilhada.
+fn release(target: &Path, needed: u64, policy: &Policy, now: SystemTime, busy: Busy) -> Cleanup {
+    let mut r = clean_siblings(target, now, needed, now);
+    let places = siblings(target).into_iter().map(|(dir, _)| dir).chain([target.to_path_buf()]);
+    for dir in places {
+        if r.bytes >= needed {
+            break;
+        }
+        r += free_up(&dir, needed - r.bytes, policy, now, busy);
+    }
+    r
+}
+
+/// O disco acabou no meio de uma compilação em `used`: solta o que não está em uso. Devolve se
+/// vale continuar a compilação. Com os testes de outra compilação lendo as unidades que podem
+/// sair, espera por eles. `say` recebe o que aconteceu, para a saída da compilação.
+pub(crate) fn make_room(used: &Path, cancelled: &dyn Fn() -> bool, say: &mut dyn FnMut(String)) -> bool {
+    let policy = Policy::for_disk(used);
+    let shared = crate::shared_target_dir();
+    // A pasta própria (`target-rel`) é limpa com as outras; uma fora do lugar delas, sozinha.
+    let root = if used != shared && siblings(&shared).iter().any(|(dir, _)| dir == used) { shared } else { used.to_path_buf() };
+    let started = std::time::Instant::now();
+    let machine = Machine { busy: &rust_activity, free: &|| free_space(used), now: &SystemTime::now };
+    make_room_with(&root, &policy, &machine, &mut || {
+        let wait = !cancelled() && started.elapsed() < READERS_WAIT;
+        if wait {
+            std::thread::sleep(Duration::from_secs(5));
+        }
+        wait
+    }, say)
+}
+
+/// O que o [`make_room`] pergunta à máquina (os testes dão as respostas).
+struct Machine<'a> {
+    busy: &'a dyn Fn() -> Busy,
+    free: &'a dyn Fn() -> Option<u64>,
+    now: &'a dyn Fn() -> SystemTime,
+}
+
+fn make_room_with(root: &Path, policy: &Policy, machine: &Machine, wait: &mut dyn FnMut() -> bool, say: &mut dyn FnMut(String)) -> bool {
+    if shortage(policy, (machine.free)()) == 0 {
+        return false;
+    }
+    let wanted = Policy { min_free_gb: policy.min_free_gb.max(BUILD_ROOM_GB), ..*policy };
+    let mut told = false;
+    loop {
+        let busy = (machine.busy)();
+        let r = release(root, shortage(&wanted, (machine.free)()), &wanted, (machine.now)(), busy);
+        if r.bytes > 0 {
+            say(format!("o disco encheu durante a compilação: a limpeza soltou {} MB do que não está em uso, e a compilação continua", r.bytes / (1024 * 1024)));
+            return true;
+        }
+        if busy != Busy::Reading {
+            say("o disco encheu durante a compilação, e não há mais nada sem uso para limpar na pasta de compilação: libere espaço no disco".into());
+            return false;
+        }
+        if !told {
+            say("o disco encheu durante a compilação: esperando os testes de outra compilação terminarem para limpar".into());
+            told = true;
+        }
+        if !wait() {
+            return false;
+        }
+    }
+}
+
+/// Roda um cargo que grava em `target` (`run` devolve o resultado e se compilou) e, se ele falhar
+/// por falta de espaço, limpa o que não está em uso e continua.
+pub(crate) fn build_with_room<T>(target: &Path, mut run: impl FnMut() -> (T, bool)) -> T {
+    let mut attempt = 0;
+    loop {
+        let (out, built) = run();
+        attempt += 1;
+        if built || attempt >= ROOM_ATTEMPTS || !make_room(target, &|| false, &mut |m| eprintln!("⚠ {m}")) {
+            return out;
+        }
+    }
 }
 
 /// Marca a hora da limpeza. Pela data, e não regravando o arquivo: no Windows, gravar 0 bytes
@@ -194,7 +293,7 @@ pub fn low_space_notice(target: &Path, r: &Cleanup) -> Option<String> {
             "pouco espaço no disco da pasta de compilação: a limpeza soltou {} MB; livres agora: {} GB (mínimo nas Opções: {} GB)",
             r.bytes / (1024 * 1024),
             free_space(target).map_or("?".to_string(), |f| format!("{:.1}", f as f64 / GB as f64)),
-            Policy::from_settings().min_free_gb
+            Policy::for_disk(target).min_free_gb
         )
     })
 }
@@ -209,7 +308,8 @@ fn siblings(target: &Path) -> Vec<(PathBuf, SystemTime)> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(parent).into_iter().flatten().flatten() {
         let path = e.path();
-        if !e.file_name().to_string_lossy().starts_with(&prefix) || !path.is_dir() {
+        // Uma pasta ao lado reservada por uma compilação (`build_lanes`) não se mexe.
+        if !e.file_name().to_string_lossy().starts_with(&prefix) || !path.is_dir() || crate::build_lanes::claimed(&path) {
             continue;
         }
         let found = profiles(&path);
@@ -222,7 +322,9 @@ fn siblings(target: &Path) -> Vec<(PathBuf, SystemTime)> {
             .flat_map(|(p, files_only)| std::fs::read_dir(p).into_iter().flatten().flatten().map(move |e| (e, files_only)))
             .filter_map(|(e, files_only)| e.metadata().ok().filter(|m| !(files_only && m.is_dir())).and_then(|m| m.modified().ok()))
             .max();
-        if let Some(used) = used {
+        // O que veio da compartilhada guarda a data de lá: o uso da pasta ao lado é o da marca.
+        let lane = std::fs::metadata(path.join(crate::build_lanes::MARKER)).and_then(|m| m.modified()).ok();
+        if let Some(used) = used.max(lane) {
             out.push((path, used));
         }
     }
@@ -231,12 +333,13 @@ fn siblings(target: &Path) -> Vec<(PathBuf, SystemTime)> {
 
 /// As regras por unidade (a substituição, os dias, o incremental) também nas pastas irmãs: a
 /// `target-rel` tinha 7.582 unidades para 1.063 alvos (75 cópias do `aylis-core`, uma por
-/// versão, features ou `-p`; 169 GB, 07/12). A usada na última hora fica de fora: o cargo de
-/// outra sessão pode estar nos testes, já sem a trava, lendo as bibliotecas.
-fn clean_sibling_units(target: &Path, policy: &Policy, now: SystemTime) -> Cleanup {
+/// versão, features ou `-p`; 169 GB, 07/12). Com testes rodando na máquina, a usada na última
+/// hora fica de fora: eles leem as bibliotecas já sem a trava. Sem testes, ela entra: o que ela
+/// compilou na última hora fica, como em toda regra.
+fn clean_sibling_units(target: &Path, policy: &Policy, now: SystemTime, busy: Busy) -> Cleanup {
     let mut r = Cleanup::default();
     for (dir, used) in siblings(target) {
-        if now.duration_since(used).is_ok_and(|d| d > IN_USE) {
+        if busy != Busy::Reading || now.duration_since(used).is_ok_and(|d| d > IN_USE) {
             r += clean_with(&dir, policy, now);
         }
     }
@@ -265,9 +368,9 @@ fn clean_siblings(target: &Path, limit: SystemTime, needed: u64, now: SystemTime
         drop(locks);
         let units = profiles.iter().map(|p| std::fs::read_dir(p.join(".fingerprint")).map_or(0, |d| d.count())).sum::<usize>();
         // O que saiu mesmo se o meio falhar (um arquivo aberto por outro programa).
-        let before = size(&dir);
+        let before = freed(&dir);
         let _ = std::fs::remove_dir_all(&dir);
-        let bytes = before.saturating_sub(size(&dir));
+        let bytes = before.saturating_sub(freed(&dir));
         if bytes > 0 {
             r += Cleanup { units, bytes, low_space: false };
         }
@@ -277,7 +380,7 @@ fn clean_siblings(target: &Path, limit: SystemTime, needed: u64, now: SystemTime
 
 /// O disco de `target` está abaixo do mínimo livre das Opções: a limpeza não pode esperar.
 pub fn short_of_space(target: &Path) -> bool {
-    shortage(&Policy::from_settings(), free_space(target)) > 0
+    shortage(&Policy::for_disk(target), free_space(target)) > 0
 }
 
 /// Quantos bytes faltam para o disco ficar com o mínimo livre (0: está bem, ou desligado).
@@ -290,6 +393,11 @@ fn shortage(policy: &Policy, free: Option<u64>) -> u64 {
 
 /// O espaço livre no disco de `path` (o disco montado mais fundo que o contém).
 pub fn free_space(path: &Path) -> Option<u64> {
+    disk_space(path).map(|(free, _)| free)
+}
+
+/// O espaço livre e o tamanho do disco de `path`, em bytes.
+fn disk_space(path: &Path) -> Option<(u64, u64)> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         // Comparando o texto (o `canonicalize` do Windows põe `\\?\` na frente).
@@ -306,10 +414,10 @@ pub fn free_space(path: &Path) -> Option<u64> {
             .filter_map(|d| {
                 let mount = norm(d.mount_point());
                 let mount = if mount.ends_with('/') { mount } else { format!("{mount}/") };
-                (full.starts_with(&mount) || format!("{full}/") == mount).then_some((mount.len(), d.available_space()))
+                (full.starts_with(&mount) || format!("{full}/") == mount).then_some((mount.len(), d.available_space(), d.total_space()))
             })
-            .max_by_key(|(len, _)| *len)
-            .map(|(_, free)| free)
+            .max_by_key(|(len, ..)| *len)
+            .map(|(_, free, total)| (free, total))
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -507,9 +615,25 @@ impl Default for Policy {
     }
 }
 
+/// O percentual do disco de `total` bytes em GB, para cima. No máximo [`MAX_FREE_PERCENT`]: um
+/// mínimo que o disco nunca alcança apagaria toda compilação a cada limpeza.
+fn percent_gb(percent: u64, total: Option<u64>) -> u64 {
+    total.map_or(0, |t| (u128::from(t) * u128::from(percent.min(MAX_FREE_PERCENT))).div_ceil(100 * u128::from(GB)) as u64)
+}
+
 impl Policy {
     /// Os prazos das Opções da IDE (`cleanup_project_days`, `cleanup_shared_days`) e o mínimo
     /// livre (`cleanup_min_free_gb`).
+    ///
+    /// O mínimo em GB já é o que vale no disco de `path`: o maior entre ele e o percentual
+    /// (`cleanup_min_free_percent`).
+    pub fn for_disk(path: &Path) -> Policy {
+        let policy = Policy::from_settings();
+        let percent = crate::settings::number("cleanup_min_free_percent").unwrap_or(DEFAULT_MIN_FREE_PERCENT);
+        let total = if percent > 0 { disk_space(path).map(|(_, total)| total) } else { None };
+        Policy { min_free_gb: policy.min_free_gb.max(percent_gb(percent, total)), ..policy }
+    }
+
     pub fn from_settings() -> Policy {
         let d = Policy::default();
         Policy {
@@ -527,19 +651,15 @@ impl Policy {
 /// irmãs primeiro).
 pub fn clean(target: &Path, days: u64) -> Cleanup {
     let now = SystemTime::now();
-    let policy = Policy { untracked_days: days, ..Policy::from_settings() };
+    let policy = Policy { untracked_days: days, ..Policy::for_disk(target) };
     let mut r = clean_with(target, &policy, now);
     r += clean_coverage(target, &policy, now);
-    r += clean_sibling_units(target, &policy, now);
+    let busy = rust_activity();
+    r += clean_sibling_units(target, &policy, now, busy);
     r += clean_siblings(target, days_before(now, days), u64::MAX, now);
     let short = shortage(&policy, free_space(target));
     if short > 0 {
-        r += clean_siblings(target, now, short, now);
-        // O disco medido de novo: o que as irmãs soltaram já conta.
-        let rest = shortage(&policy, free_space(target));
-        if rest > 0 {
-            r += free_up(target, rest, &policy, now, rust_activity());
-        }
+        r += release(target, short, &policy, now, busy);
         r.low_space = true;
     }
     r
@@ -550,6 +670,38 @@ pub fn clean(target: &Path, days: u64) -> Cleanup {
 struct Verdict {
     keep: HashSet<String>,
     known: HashSet<String>,
+    /// De quando o projeto estava noutra versão do Aylis. Destas, as que o usam não servem mais e saem
+    /// já; as bibliotecas externas, que a versão nova reaproveita, seguem os prazos.
+    outdated: HashSet<String>,
+    /// Desde quando a pasta está na versão do Aylis de agora, para o que o índice não conhece.
+    since: Option<SystemTime>,
+}
+
+/// O arquivo da pasta de compilação com a versão do Aylis; a data dele é a de quando ela chegou.
+const VERSION_FILE: &str = ".aylis-version";
+
+/// Desde quando `target` está na versão `version` do Aylis; anota se ela é mais nova que a anotada
+/// (uma IDE antiga na mesma máquina não volta atrás).
+fn version_since(target: &Path, version: &str, now: SystemTime) -> Option<SystemTime> {
+    let file = target.join(VERSION_FILE);
+    let noted = std::fs::read_to_string(&file).ok();
+    if noted.as_deref().is_none_or(|n| crate::updates::is_newer(version, n)) {
+        std::fs::write(&file, version).ok()?;
+        std::fs::File::options().write(true).open(&file).and_then(|f| f.set_modified(now)).ok()?;
+        return Some(now);
+    }
+    std::fs::metadata(&file).and_then(|m| m.modified()).ok()
+}
+
+/// A unidade é do Aylis ou o usa: a impressão digital lista as dependências pelo nome.
+fn uses_aylis(folder: &Path, package: &str) -> bool {
+    package.starts_with("aylis")
+        || std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+            .any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| t.contains("\"aylis")))
 }
 
 fn secs(t: u64) -> SystemTime {
@@ -562,11 +714,16 @@ fn days_before(now: SystemTime, days: u64) -> SystemTime {
 
 fn verdict(index: &Index, policy: &Policy, now: SystemTime) -> Verdict {
     let mut v = Verdict::default();
+    let mut current = HashSet::new();
     for (dir, project) in &index.projects {
         v.known.extend(project.units.keys().cloned());
         if !build_index::alive(dir) {
             continue;
         }
+        let left = build_index::left_its_aylis(dir, project);
+        let (old, now_used): (Vec<_>, Vec<_>) = project.units.iter().partition(|(_, u)| left || u.used < project.aylis_since);
+        v.outdated.extend(old.into_iter().map(|(h, _)| h.clone()));
+        current.extend(now_used.into_iter().map(|(h, _)| h));
         let own_days = build_index::project_days(dir).unwrap_or(policy.project_days);
         // Por alvo, dentro do projeto: a mais nova substitui as outras.
         let mut groups: HashMap<(bool, &str), Vec<(&String, SystemTime)>> = HashMap::new();
@@ -580,6 +737,8 @@ fn verdict(index: &Index, policy: &Policy, now: SystemTime) -> Verdict {
             v.keep.extend(all.into_iter().filter(|h| !out.contains(h)).cloned());
         }
     }
+    // O que outro projeto usa na versão em que ele está fica.
+    v.outdated.retain(|h| !current.contains(h));
     v
 }
 
@@ -588,7 +747,7 @@ pub fn clean_with(target: &Path, policy: &Policy, now: SystemTime) -> Cleanup {
     // A trava do índice: uma compilação que terminar agora espera para anotar.
     let lock = build_index::lock(target);
     let mut index = Index::load(target);
-    let v = verdict(&index, policy, now);
+    let v = Verdict { since: version_since(target, aylis_project::catalog::AYLIS_VERSION, now), ..verdict(&index, policy, now) };
     let limit = days_before(now, policy.untracked_days);
     let mut total = Cleanup::default();
     let mut present = HashSet::new();
@@ -708,8 +867,32 @@ fn size(p: &Path) -> u64 {
     }
 }
 
+/// Quanto o disco ganha ao apagar `p`: um arquivo com hard links (o `.exe` do cargo, o que uma
+/// pasta ao lado divide com a compartilhada) conta a parte de cada um, não o tamanho em cada lugar.
+fn freed(p: &Path) -> u64 {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(p).map(|r| r.flatten().map(|e| freed(&e.path())).sum()).unwrap_or(0),
+        Ok(m) => m.len() / links(p),
+        Err(_) => 0,
+    }
+}
+
+/// Quantos nomes o arquivo tem no disco.
+pub(crate) fn links(p: &Path) -> u64 {
+    #[cfg(windows)]
+    let n = winapi_util::Handle::from_path_any(p).and_then(|h| winapi_util::file::information(&h)).map_or(1, |i| i.number_of_links());
+    #[cfg(unix)]
+    let n = std::fs::metadata(p).map_or(1, |m| std::os::unix::fs::MetadataExt::nlink(&m));
+    #[cfg(not(any(windows, unix)))]
+    let n = {
+        let _ = p;
+        1
+    };
+    n.max(1)
+}
+
 fn delete(p: &Path) -> u64 {
-    let bytes = size(p);
+    let bytes = freed(p);
     let ok = if p.is_dir() { std::fs::remove_dir_all(p).is_ok() } else { std::fs::remove_file(p).is_ok() };
     if ok { bytes } else { 0 }
 }
@@ -744,7 +927,7 @@ fn superseded<K: Clone>(mut group: Vec<(K, SystemTime)>, limit: SystemTime, now:
 /// A trava do cargo no perfil, se nenhum cargo estiver compilando nele. Um cargo compilando
 /// segura a trava: apagar no meio deixaria uma unidade apontando para uma dependência que
 /// sumiu (E0460). Com a trava na mão, o cargo que começar agora espera a limpeza acabar.
-fn cargo_lock(profile: &Path) -> Option<std::fs::File> {
+pub(crate) fn cargo_lock(profile: &Path) -> Option<std::fs::File> {
     let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(profile.join(".cargo-lock")).ok()?;
     lock.try_lock().ok()?;
     Some(lock)
@@ -757,7 +940,7 @@ fn cargo_lock(profile: &Path) -> Option<std::fs::File> {
 /// se algo não sai, o resto fica. Antes o resto saía, com a impressão digital: o cargo compilava
 /// de novo e não conseguia gravar por cima do arquivo preso. A impressão digital vai por último:
 /// se faltar uma saída com ela no lugar, o cargo vê que falta e compila de novo.
-fn delete_units(profile: &Path, stale: &HashSet<String>) -> Cleanup {
+pub(crate) fn delete_units(profile: &Path, stale: &HashSet<String>) -> Cleanup {
     let mut r = Cleanup::default();
     if stale.is_empty() {
         return r;
@@ -783,7 +966,7 @@ fn delete_units(profile: &Path, stale: &HashSet<String>) -> Cleanup {
         paths.sort_by_key(not_loadable);
         let mut whole = true;
         for p in paths {
-            let bytes = size(&p);
+            let bytes = freed(&p);
             if remove(&p) {
                 r.bytes += bytes;
             } else {
@@ -824,6 +1007,10 @@ fn clean_profile(profile: &Path, limit: SystemTime, now: SystemTime, v: &Verdict
         present.insert(hash.to_string());
         let Some(used) = newest(&e.path()) else { continue };
         used_at.insert(hash.to_string(), (used, e.path()));
+        if v.outdated.contains(hash) && uses_aylis(&e.path(), package) {
+            stale.insert(hash.to_string());
+            continue;
+        }
         if v.keep.contains(hash) {
             continue;
         }
@@ -831,6 +1018,10 @@ fn clean_profile(profile: &Path, limit: SystemTime, now: SystemTime, v: &Verdict
             if now.duration_since(used).is_ok_and(|d| d > ORPHAN) {
                 stale.insert(hash.to_string());
             }
+            continue;
+        }
+        if v.since.is_some_and(|since| used < since) && uses_aylis(&e.path(), package) {
+            stale.insert(hash.to_string());
             continue;
         }
         // O `cargo check` (o do editor, o rust-analyzer) e o build do mesmo alvo vivem juntos:
@@ -1229,6 +1420,71 @@ mod tests {
         assert!(!reads_units(&args("aylis-tool mcp"), false));
     }
 
+    /// A versão nova do Aylis: sai logo o que o projeto compilou com a anterior, mesmo sem compilar
+    /// de novo; fica o do projeto preso à versão antiga. Fora do índice, sai o que usa o Aylis e é de
+    /// antes dela.
+    #[test]
+    fn a_new_aylis_version_drops_what_the_old_one_built() {
+        let base = std::env::temp_dir().join(format!("aylis_cleanup_version_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let target = base.join("target");
+        let profile = target.join("debug");
+        let write = |path: &str, text: &str| {
+            let p = base.join(path);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        write("sdk/Cargo.toml", "[workspace.package]\nversion = \"0.34.0\"\n");
+        write("sdk/crates/aylis/Cargo.toml", "[package]\nname = \"aylis\"\nversion.workspace = true\n");
+        let lock = |v: &str| format!("[[package]]\nname = \"aylis\"\nversion = \"{v}\"\n");
+        // O `moved` usa a pasta do Aylis, já atualizada; o `rebuilt` já compilou com a nova; o
+        // `pinned` ficou na 0.33.6 do crates.io.
+        write("moved/Cargo.toml", "[dependencies]\naylis = { path = \"../sdk/crates/aylis\" }\n");
+        write("moved/Cargo.lock", &lock("0.33.6"));
+        write("rebuilt/Cargo.toml", "[dependencies]\naylis = { path = \"../sdk/crates/aylis\" }\n");
+        write("pinned/Cargo.toml", "[dependencies]\naylis = \"=0.33.6\"\n");
+        write("pinned/Cargo.lock", &lock("0.33.6"));
+        let units = ["00000000000000a1", "00000000000000a2", "00000000000000a3", "00000000000000a4", "00000000000000a5", "00000000000000a6", "00000000000000a7"];
+        let [moved, before, after, pinned, loose, other, reused] = units;
+        for h in units {
+            unit(&profile, if h == other || h == reused { "serde" } else { "aylis-core" }, h, if h == reused { "lib-r" } else { "lib-k" }, "k");
+        }
+        let now = SystemTime::now() + Duration::from_secs(3 * 3600);
+        let hours_ago = |h: u64| now - Duration::from_secs(h * 3600);
+        for h in units {
+            touch_unit(&profile, h, hours_ago(2));
+        }
+        let mut index = Index::default();
+        let mut project = |name: &str, aylis: &str, since: SystemTime, units: &[(&str, SystemTime)]| {
+            let units = units.iter().map(|(h, used)| (h.to_string(), UnitUse { used: at(*used), own: false, target: format!("debug/k/{name}/{h}") })).collect();
+            index.projects.insert(build_index::project_key(&base.join(name)), ProjectEntry { built: at(now), units, aylis: aylis.into(), aylis_since: at(since) });
+        };
+        project("moved", "", hours_ago(100), &[(moved, hours_ago(2)), (pinned, hours_ago(2)), (reused, hours_ago(2))]);
+        project("rebuilt", "0.34.0", hours_ago(2), &[(before, hours_ago(3)), (after, hours_ago(2))]);
+        project("pinned", "0.33.6", hours_ago(100), &[(pinned, hours_ago(2))]);
+        index.save(&target).unwrap();
+        clean_with(&target, &Policy::default(), now);
+        let left = |h: &str| std::fs::read_dir(profile.join(".fingerprint")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(h));
+        assert_eq!(units.map(left), [false, false, true, true, false, true, true], "{units:?} ({loose} é do Aylis e solta; {other} e {reused} não são do Aylis)");
+        // A mesma versão de novo, ou uma IDE mais antiga: a data não muda.
+        let later = now + Duration::from_secs(3600);
+        assert_eq!(at(version_since(&target, "0.1.0", later).unwrap()), at(now));
+        assert_eq!(at(version_since(&target, "99.0.0", later).unwrap()), at(later));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O mínimo em percentual vira GB pelo tamanho do disco, para cima e com um teto.
+    #[test]
+    fn the_free_percentage_follows_the_size_of_the_disk() {
+        assert_eq!(percent_gb(0, Some(1000 * GB)), 0);
+        assert_eq!(percent_gb(10, Some(932 * GB)), 94);
+        assert_eq!(percent_gb(15, Some(200 * GB)), 30);
+        assert_eq!(percent_gb(100, Some(100 * GB)), MAX_FREE_PERCENT);
+        assert_eq!(percent_gb(10, None), 0, "disco desconhecido: só o mínimo em GB");
+        let (free, total) = disk_space(&std::env::temp_dir()).unwrap();
+        assert!(free <= total && total > 0);
+    }
+
     /// Com o disco abaixo do mínimo livre, a limpeza não espera a hora e apaga o usado há mais
     /// tempo até soltar o que falta (mesmo o que as regras de dias guardariam); o usado na
     /// última hora fica. Com espaço, ou com o mínimo em 0, nada além das regras.
@@ -1301,6 +1557,10 @@ mod tests {
         used("target-pr", "debug", 2);
         used("target-now", "debug", 5);
         let now = real + Duration::from_secs(5 * 3600);
+        // A em uso tem uma unidade de agora e uma velha.
+        let busy = base.join("target-now").join("debug");
+        unit(&busy, "old", "00000000000000f4", "lib-old", "old");
+        touch_unit(&busy, "00000000000000f3", now);
         let policy = Policy { min_free_gb: 10, ..Policy::default() };
         let gone = |name: &str| !base.join(name).exists();
 
@@ -1314,6 +1574,8 @@ mod tests {
         // irmã usada na última hora e a pasta que não é de compilação ficam.
         automatic_with(&target, Busy::Building, &policy, Some(0), now).unwrap();
         assert!(gone("target-pr") && !gone("target-now") && !gone("target-notes"));
+        let has = |h: &str| std::fs::read_dir(busy.join(".fingerprint")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(h));
+        assert!(has("00000000000000f3") && !has("00000000000000f4"), "a em uso perde a unidade velha e guarda a de agora");
         assert!(!target.join("debug").join("deps").join("libshared-00000000000000f0.rlib").exists(), "depois das irmãs, a compartilhada");
 
         // Sem faltar espaço: a irmã sai depois dos dias (aqui, 8 dias depois).
@@ -1325,7 +1587,7 @@ mod tests {
     }
 
     /// Numa pasta irmã, a compilação substituída sai como na compartilhada, sem esperar faltar
-    /// espaço; a irmã usada na última hora fica inteira.
+    /// espaço, também na usada na última hora; com testes rodando na máquina, essa fica inteira.
     #[test]
     fn sibling_target_folders_lose_their_superseded_units() {
         let base = std::env::temp_dir().join(format!("aylis_cleanup_sibling_units_{}", std::process::id()));
@@ -1350,12 +1612,55 @@ mod tests {
         touch(busy_profile.join(".fingerprint").join(format!("core-{new}")), 52);
         touch(busy_profile.join("deps"), 52);
         let now = real + Duration::from_secs(52 * 3600);
+        let has = |profile: &Path, h: &str| profile.join(".fingerprint").join(format!("core-{h}")).exists();
+        assert_eq!(clean_sibling_units(&target, &Policy::default(), now, Busy::Reading).units, 1);
+        assert!(!has(&old_profile, old) && has(&old_profile, new));
+        assert!(has(&busy_profile, old) && has(&busy_profile, new), "com testes rodando, a em uso fica como está");
         let r = automatic_with(&target, Busy::Idle, &Policy::default(), Some(50 * GB), now).unwrap();
         assert_eq!(r.units, 1, "{r:?}");
-        let has = |profile: &Path, h: &str| profile.join(".fingerprint").join(format!("core-{h}")).exists();
-        assert!(!has(&old_profile, old) && has(&old_profile, new));
-        assert!(has(&busy_profile, old) && has(&busy_profile, new), "a irmã em uso fica como está");
+        assert!(!has(&busy_profile, old) && has(&busy_profile, new));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O disco acabou no meio da compilação: sai o que não está em uso, e ela continua. Com os
+    /// testes de outra compilação lendo as unidades, espera por eles. Sem nada para limpar, ou
+    /// numa falha com espaço no disco, não tenta de novo.
+    #[test]
+    fn a_build_that_filled_the_disk_goes_on_after_a_cleanup() {
+        let target = std::env::temp_dir().join(format!("aylis_cleanup_room_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&target);
+        let profile = target.join("debug");
+        let (old, fresh) = ("00000000000000b8", "00000000000000b9");
+        unit(&profile, "velho", old, "lib-velho", "velho");
+        unit(&profile, "novo", fresh, "lib-novo", "novo");
+        let now = SystemTime::now() + Duration::from_secs(5 * 3600);
+        touch_unit(&profile, fresh, now);
+        let has = |h: &str| std::fs::read_dir(profile.join(".fingerprint")).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(h));
+        let policy = Policy { min_free_gb: 10, ..Policy::default() };
+        let mut said = Vec::new();
+
+        // A falha foi do código: havia espaço.
+        assert!(!make_room_with(&target, &policy, &Machine { busy: &|| Busy::Idle, free: &|| Some(50 * GB), now: &|| now }, &mut || false, &mut |m| said.push(m)));
+        assert!(said.is_empty() && has(old));
+
+        // Os testes de outra compilação acabam na 2ª espera; aí a velha sai, e a em uso fica.
+        let waits = std::cell::Cell::new(0);
+        let busy = || if waits.get() < 2 { Busy::Reading } else { Busy::Idle };
+        let full = Machine { busy: &busy, free: &|| Some(0), now: &|| now };
+        let mut wait = || {
+            assert!(has(old), "nada sai enquanto os testes leem");
+            waits.set(waits.get() + 1);
+            true
+        };
+        assert!(make_room_with(&target, &policy, &full, &mut wait, &mut |m| said.push(m)));
+        assert_eq!(waits.get(), 2);
+        assert!(said.len() == 2 && said[0].contains("esperando") && said[1].contains("continua"), "{said:?}");
+        assert!(!has(old) && has(fresh));
+
+        // Só sobrou o que está em uso: não tenta de novo, e o aviso diz o que fazer.
+        assert!(!make_room_with(&target, &policy, &full, &mut || false, &mut |m| said.push(m)));
+        assert!(has(fresh) && said.pop().unwrap().contains("libere espaço"));
+        let _ = std::fs::remove_dir_all(&target);
     }
 
     /// A compilação com cobertura (`<target>/aylis-coverage`, com o índice dela): fica enquanto

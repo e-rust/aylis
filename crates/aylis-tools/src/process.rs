@@ -245,6 +245,9 @@ pub struct CargoOutput {
 /// Roda o cargo com `--message-format=json` em `dir`: as mensagens do compilador viram
 /// [`Event::Diagnostic`] (só as do projeto: as dos crates do aylis não interessam aqui), o
 /// resto vira [`Event::Line`]. `args` é o subcomando e as opções (`["build", "--release"]`).
+///
+/// Se o disco acabar no meio da compilação, limpa o que não está em uso e continua
+/// ([`crate::cleanup::make_room`]).
 pub fn cargo(
     program: &str,
     args: &[&str],
@@ -254,14 +257,62 @@ pub fn cargo(
     sink: Sink,
 ) -> Result<CargoOutput, String> {
     // `envs` pode trocar a pasta (os testes usam uma só deles).
-    let target = envs.iter().find(|(k, _)| *k == "CARGO_TARGET_DIR").map_or_else(crate::shared_target_dir, |(_, v)| v.to_path_buf());
+    let own_dir = envs.iter().find(|(k, _)| *k == "CARGO_TARGET_DIR").map(|(_, v)| v.to_path_buf());
+    let main = own_dir.clone().unwrap_or_else(crate::shared_target_dir);
+    // Com a pasta única ocupada por outra compilação, uma ao lado, com o Aylis já pronto.
+    let lane = if own_dir.is_none() { crate::build_lanes::choose(&main, args, dir, &|| control.check().is_err()) } else { None };
+    if let Some(lane) = &lane {
+        let name = lane.dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+        sink(Event::Line(format!("outra compilação está usando a pasta de compilação: esta usa a {name}"), LineKind::Tool));
+    }
+    let target = lane.as_ref().map_or_else(|| main.clone(), |l| l.dir.clone());
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        // Os erros com o disco cheio esperam: se a compilação continuar depois da limpeza, eles
+        // não eram do código.
+        let mut held = Vec::new();
+        let mut compiled = false;
+        let result = cargo_once(program, args, dir, envs, (&main, lane.as_ref()), control, &mut compiled, &mut |e| match e {
+            Event::Diagnostic(d) if d.level == Level::Error && crate::cleanup::short_of_space(&target) => held.push(d),
+            e => sink(e),
+        });
+        let again = result.is_err()
+            && !compiled
+            && attempt < crate::cleanup::ROOM_ATTEMPTS
+            && control.check().is_ok()
+            && crate::cleanup::make_room(&target, &|| control.check().is_err(), &mut |m| sink(Event::Line(format!("⚠ {m}"), LineKind::Tool)));
+        if !again {
+            held.into_iter().for_each(|d| sink(Event::Diagnostic(d)));
+            return result;
+        }
+    }
+}
+
+/// Uma rodada do [`cargo`]; `compiled` diz se a compilação terminou (o que falhou depois dela
+/// foi o programa ou os testes).
+#[allow(clippy::too_many_arguments)]
+fn cargo_once(
+    program: &str,
+    args: &[&str],
+    dir: &Path,
+    envs: &[(&str, &Path)],
+    (main, lane): (&Path, Option<&crate::build_lanes::Lane>),
+    control: &Control,
+    compiled: &mut bool,
+    sink: Sink,
+) -> Result<CargoOutput, String> {
+    // `main` é a pasta do projeto (vai para o `config.toml` dele e é a da limpeza); a desta
+    // compilação pode ser uma ao lado.
+    let main = main.to_path_buf();
+    let target = lane.map_or_else(|| main.clone(), |l| l.dir.clone());
     // No máximo uma vez por hora, o que nenhum projeto usa mais sai da pasta de compilação:
     // depois da compilação, em segundo plano (abaixo). Com o disco abaixo do mínimo das Opções,
     // antes, até voltar a ele (sem espaço, a compilação nem cabe).
-    let urgent = crate::cleanup::short_of_space(&target);
+    let urgent = crate::cleanup::short_of_space(&main);
     if urgent {
-        if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0 || r.low_space) {
-            match crate::cleanup::low_space_notice(&target, &r) {
+        if let Some(r) = crate::cleanup::automatic(&main).filter(|r| r.bytes > 0 || r.low_space) {
+            match crate::cleanup::low_space_notice(&main, &r) {
                 Some(notice) => sink(Event::Line(format!("⚠ {notice}"), LineKind::Tool)),
                 None => sink(Event::Line(format!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024)), LineKind::Tool)),
             }
@@ -284,7 +335,7 @@ pub fn cargo(
     // `.cargo/config.toml` do projeto, para o cargo de fora compilar igual; onde o Aylis não
     // grava o arquivo (o repositório do Aylis, um arquivo do autor), na linha de comando.
     let static_crt = project_static_crt(dir);
-    if !write_cargo_config(dir, &target, static_crt) && static_crt {
+    if !write_cargo_config(dir, &main, static_crt) && static_crt {
         command.args(["--config", &format!("target.'{STATIC_CRT_TARGET}'.{STATIC_CRT_FLAGS}")]);
     }
     let mut out = CargoOutput::default();
@@ -335,20 +386,23 @@ pub fn cargo(
             _ => {}
         }
     });
+    if let Some(lane) = lane {
+        crate::build_lanes::give_back(&main, lane, args, dir, &used);
+    }
     used.finish(&target, dir);
     // A limpeza da hora depois do índice gravado (o que esta compilação usou fica) e fora do
     // caminho: depois de uma atualização do Aylis, quase tudo da versão anterior sai de uma vez,
     // e o app esperava por ela para rodar (24 GB, 30 s antes de compilar). Interrompida pelo fim
     // do processo, só deixa de apagar parte do que ninguém usa, e a próxima termina.
     if !urgent {
-        let target = target.clone();
         let _ = std::thread::Builder::new().name("aylis-cleanup".into()).spawn(move || {
-            if let Some(r) = crate::cleanup::automatic(&target).filter(|r| r.bytes > 0) {
+            if let Some(r) = crate::cleanup::automatic(&main).filter(|r| r.bytes > 0) {
                 eprintln!("limpeza do target: {} unidades sem uso, {} MB", r.units, r.bytes / (1024 * 1024));
             }
         });
     }
     let code = code?;
+    *compiled = success == Some(true);
     if code == Some(0) && success != Some(false) {
         Ok(out)
     } else if out.errors > 0 {

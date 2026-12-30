@@ -327,6 +327,27 @@ fn target_id(kind: &[Value], name: &str) -> String {
     }
 }
 
+/// O cargo da bateria. Se o disco acabar no meio, limpa o que não está em uso e continua.
+///
+/// O que ela usou vai para o índice: sem isso, a limpeza tomava as bibliotecas por abandonadas (o cargo
+/// não muda a data do que já estava pronto), e a rodada seguinte compilava tudo de novo.
+fn compile(root: &Path, args: &[String]) -> std::io::Result<std::process::Output> {
+    let target = crate::cargo_target_dir(root);
+    let out = crate::cleanup::build_with_room(&target, || {
+        let out = crate::process::quiet(crate::process::without_package_env(&mut Command::new("cargo")).args(args).current_dir(root).stderr(std::process::Stdio::inherit())).output();
+        let ok = out.as_ref().map_or(true, |o| o.status.success());
+        (out, ok)
+    })?;
+    let mut used = crate::build_index::Collector::default();
+    for line in String::from_utf8_lossy(&out.stdout).lines() {
+        if let Ok(message) = serde_json::from_str::<Value>(line) {
+            used.message(&message, &target, root);
+        }
+    }
+    used.finish(&target, root);
+    Ok(out)
+}
+
 /// Compila os testes e devolve os executáveis.
 fn build(root: &Path, opts: &Options) -> Result<Vec<TestExe>, String> {
     // Os nomes dos pacotes pela pasta do manifesto.
@@ -350,9 +371,7 @@ fn build(root: &Path, opts: &Options) -> Result<Vec<TestExe>, String> {
     }
     println!("▶ compilando os testes (cargo test --no-run)…");
     let started = Instant::now();
-    let out = crate::process::quiet(crate::process::without_package_env(&mut Command::new("cargo")).args(&args).current_dir(root).stderr(std::process::Stdio::inherit()))
-        .output()
-        .map_err(|e| format!("cargo test --no-run: {e}"))?;
+    let out = compile(root, &args).map_err(|e| format!("cargo test --no-run: {e}"))?;
     if !out.status.success() {
         return Err("a compilação dos testes falhou (veja acima)".into());
     }
@@ -407,8 +426,7 @@ fn build_browser(root: &Path, opts: &Options) -> BrowserBuild {
         args.extend(["-p".into(), p.to_string()]);
     }
     println!("▶ compilando os testes do navegador ({target})…");
-    let out = crate::process::quiet(crate::process::without_package_env(&mut Command::new("cargo")).args(&args).current_dir(root).stderr(Stdio::inherit())).output();
-    let out = match out {
+    let out = match compile(root, &args) {
         Ok(out) => out,
         Err(e) => return BrowserBuild::Failed(format!("cargo test --target {target}: {e}")),
     };

@@ -28,6 +28,13 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 
 ## Aprovado, a fazer
 
+- **Grupo de projetos na IDE** (29/12). Mais de um projeto aberto ao mesmo tempo, com uma extensão de arquivo
+  nova (`.aylisgroup`, só com a lista e a ordem) e o nível do grupo acima dos projetos no painel da
+  direita. Desenho aprovado em 29/12, para a versão depois da 0.34.0: o projeto ativo em destaque recebe
+  o Executar, o Publicar e o alvo; ele muda por "Tornar ativo" ou ao ir para a aba de um form de outro
+  projeto, e a aba diz de que projeto é. Menu do grupo: adicionar projeto, compilar e verificar todos,
+  salvar, renomear e fechar. Menu do projeto: tornar ativo, executar, compilar, publicar, opções, subir,
+  descer e tirar do grupo. Sem grupo, a tela fica como hoje.
 - **O Core num repositório separado** (29/12; histórico, 63), só se ele passar a mudar pouco. Hoje muita
   mudança mexe nele e na IDE. As três versões, no mesmo repositório, já estão feitas.
 - **A IDE que para de responder ao MCP** (29/12). Aberta por horas e minimizada, com uma compilação

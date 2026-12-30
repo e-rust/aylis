@@ -109,6 +109,18 @@ fn subtypes_create_with_presets_and_style() {
     assert_eq!(ui.get::<Edit>(e).unwrap().placeholder, "000.000.000-00");
 }
 
+/// Os subtipos do Chart da paleta nascem com os dados deles (o Sankey e o Waffle ficaram vazios
+/// quando o `series` virou JSON).
+#[test]
+fn the_chart_variants_have_data() {
+    let (mut ui, f) = setup();
+    for v in ui.variants_of("Chart") {
+        let id = ui.create(&format!("Chart.{}", v.name), Some(f)).unwrap();
+        let chart = ui.get::<aylis_controls::Chart>(id).unwrap();
+        assert!(!chart.data().is_empty() && chart.data().iter().all(|s| !s.values.is_empty()), "Chart.{}", v.name);
+    }
+}
+
 #[test]
 fn themes_mix_per_class_and_per_control() {
     let (mut ui, f) = setup();

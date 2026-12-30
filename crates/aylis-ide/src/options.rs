@@ -112,6 +112,7 @@ struct BuildFolder {
     project_days: ComponentId,
     shared_days: ComponentId,
     min_free_gb: ComponentId,
+    min_free_percent: ComponentId,
 }
 
 /// A pasta de compilação dos projetos em Rust (uma para todos) e os prazos da limpeza
@@ -160,12 +161,13 @@ fn build_folder(ui: &mut Ui, state: &Shared, page: ComponentId) -> BuildFolder {
     );
     let _ = ui.set_prop(about, "wrap", true);
     muted(ui, about);
-    // O espaço livre mínimo (`aylis_tools::cleanup`): 0 desliga.
+    // O espaço livre mínimo (`aylis_tools::cleanup`), em GB e em percentual: vale o maior.
     let min_free_gb = days(ui, "Espaço livre mínimo no disco (GB)", "cleanup_min_free_gb", aylis_tools::cleanup::DEFAULT_MIN_FREE_GB);
+    let min_free_percent = days(ui, "Percentual livre mínimo no disco (%)", "cleanup_min_free_percent", aylis_tools::cleanup::DEFAULT_MIN_FREE_PERCENT);
     let about_space = label(
         ui,
         page,
-        "Com menos que isso livre no disco da pasta, a limpeza não espera a hora: apaga o que foi usado há mais tempo até o disco voltar a esse mínimo (0 desliga).",
+        "Vale o maior dos dois. Com menos que isso livre no disco da pasta, a limpeza não espera a hora: apaga o que foi usado há mais tempo até o disco voltar a esse mínimo. O usado na última hora fica. 0 desliga cada um.",
         Align::Top,
         44.0,
     );
@@ -183,7 +185,7 @@ fn build_folder(ui: &mut Ui, state: &Shared, page: ComponentId) -> BuildFolder {
             Ok(format!("{}: {} unidades, {} MB", target.display(), r.units, r.bytes / (1024 * 1024)))
         });
     });
-    BuildFolder { dir, global, project_days, shared_days, min_free_gb }
+    BuildFolder { dir, global, project_days, shared_days, min_free_gb, min_free_percent }
 }
 
 /// Grava os campos da pasta de compilação.
@@ -191,8 +193,8 @@ fn apply_build_folder(ui: &Ui, b: &BuildFolder, errors: &mut Vec<String>) {
     let dir = crate::dialogs::text_of(ui, b.dir);
     let days = |id| crate::dialogs::text_of(ui, id).parse::<u64>().ok().filter(|d| *d > 0).map(|d| d.to_string());
     // O mínimo livre aceita 0 (desligado).
-    let min_free = crate::dialogs::text_of(ui, b.min_free_gb).trim().parse::<u64>().ok().map(|n| n.to_string());
-    for (key, value) in [("target_dir", Some(dir)), ("cleanup_project_days", days(b.project_days)), ("cleanup_shared_days", days(b.shared_days)), ("cleanup_min_free_gb", min_free)] {
+    let min_free = |id, max: u64| crate::dialogs::text_of(ui, id).trim().trim_end_matches('%').trim_end().parse::<u64>().ok().map(|n| n.min(max).to_string());
+    for (key, value) in [("target_dir", Some(dir)), ("cleanup_project_days", days(b.project_days)), ("cleanup_shared_days", days(b.shared_days)), ("cleanup_min_free_gb", min_free(b.min_free_gb, u64::MAX)), ("cleanup_min_free_percent", min_free(b.min_free_percent, aylis_tools::cleanup::MAX_FREE_PERCENT))] {
         if let Err(e) = aylis_tools::settings::set_tool(key, value.as_deref()) {
             errors.push(e);
         }

@@ -107,7 +107,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             {
                 warned = Some(std::time::Instant::now());
                 let free = aylis_tools::cleanup::free_space(&target).map_or("?".to_string(), |f| format!("{:.1}", f as f64 / (1024.0 * 1024.0 * 1024.0)));
-                pending = Some((r.bytes / (1024 * 1024), free, aylis_tools::cleanup::Policy::from_settings().min_free_gb));
+                pending = Some((r.bytes / (1024 * 1024), free, aylis_tools::cleanup::Policy::for_disk(&target).min_free_gb));
             }
             if let Some(p) = &poster
                 && let Some((freed, free, min)) = pending.take()

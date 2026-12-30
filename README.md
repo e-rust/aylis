@@ -35,6 +35,47 @@ O mesmo aplicativo roda no **Windows**, no **Linux**, no **macOS**, no **Android
 - **Assistente de IA integrado**: a IDE conversa com o Claude, que pode montar telas, escrever
   e corrigir o código junto com você.
 
+## A IDE por dentro
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/imagens/ide-erp.png" alt="O designer com um cadastro de funcionários"><br>
+      <b>Designer</b><br>
+      Os componentes entram arrastando, com as propriedades e os eventos ao lado. Os de dados ficam embaixo do formulário.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/imagens/ide-codigo.png" alt="O editor com o código da Calculadora em Rust"><br>
+      <b>Código</b><br>
+      Editor com cores, minimapa, blocos que dobram e vários cursores. O F12 leva do formulário ao código e de volta.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/imagens/ide-celular.png" alt="A página do Aylis na moldura de um iPhone"><br>
+      <b>Celulares e tablets</b><br>
+      O mesmo formulário na moldura do aparelho, em pé ou deitado, com ajustes só para telas pequenas.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/imagens/ide-galeria.png" alt="A galeria mostrando os gráficos"><br>
+      <b>Galeria de componentes</b><br>
+      Cada componente e cada variação, desenhados no tema do projeto e prontos para usar.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/imagens/ide-api.png" alt="A lista de rotas de uma API na IDE"><br>
+      <b>APIs</b><br>
+      As rotas do servidor numa lista: método, permissão e a função que atende cada uma, com aviso do que falta.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/imagens/ide-gravacao.png" alt="A lista de acontecimentos de uma gravação de uso"><br>
+      <b>Gravação de uso</b><br>
+      O que o usuário fez até o erro, passo a passo, para descobrir o que aconteceu. A gravação fica só no computador.
+    </td>
+  </tr>
+</table>
+
 ## Exemplos
 
 O projeto traz aplicativos de exemplo, como uma calculadora, um editor de desenho, um player de

@@ -1133,3 +1133,13 @@ Escolhas técnicas feitas ao separar as versões ([versoes.md](versoes.md)):
 - **A IDE fica com a tag `v`.** As IDEs já instaladas procuram a versão nova por ela; com outra, deixariam de
   avisar.
 - **O que falta no Aylis do projeto é erro na verificação.** O app recusaria o form ao abrir.
+
+## 64. O disco cheio no meio de uma compilação (29/12)
+
+| Pedido | Decisão |
+|---|---|
+| "Uma compilação não pode falhar por falta de espaço, ela tem que limpar algo que não está usando" | A compilação que falha com o disco abaixo do mínimo limpa e continua de onde parou, até 8 vezes. Limpar durante não dá: o cargo segura a trava da pasta. Com testes de outra compilação lendo os arquivos, espera por eles até 20 minutos. |
+| A `target-rel` com 140 GB velhos | A pasta em uso na última hora era pulada inteira. Agora perde as unidades velhas, e só o que ela usou na última hora fica. |
+| "Opção de configurar o percentual mínimo de disco" | Ao lado do mínimo em GB, e vale o maior. Nasce em 0: num disco quase cheio por outros arquivos, um percentual ligado sem o usuário pedir apagaria as compilações a cada limpeza. Teto de 90%. |
+| Uma compilação esperava a outra | O cargo tranca a pasta de compilação. Com a trava ocupada por 3 segundos, a compilação vai para uma pasta ao lado (`<pasta>-lane1` a `-lane3`), que começa com o que a principal já tem por hard links: não copia nem compila o Aylis de novo. Medido com um app novo: 232 s do zero, 16 s na pasta ao lado, com 89 MB a mais no disco. O que ela compila volta para a principal. |
+| "A cada versão nova do Aylis a pasta de compilação mantém a versão antiga" | O que um projeto compilou com a versão anterior sai na primeira limpeza depois da troca, sem os prazos. Ficam as bibliotecas externas, que a versão nova reaproveita, e o do projeto preso a uma versão antiga: sem isso, ele compilaria tudo de novo a cada vez. |

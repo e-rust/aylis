@@ -149,13 +149,18 @@ pub fn installer_ide(options: &Options) -> Result<PathBuf, String> {
     let release = target.join("release");
     if !options.skip_build {
         println!("▶ compilando em release: aylis-ide, aylis-tool, aylis-migrate");
-        let mut cmd = Command::new("cargo");
-        crate::process::without_package_env(&mut cmd);
-        cmd.args(["build", "--release"]).current_dir(&root);
-        for (package, _) in BINARIES {
-            cmd.args(["-p", package]);
-        }
-        if !cmd.status().map_err(|e| format!("cargo: {e}"))?.success() {
+        let built = crate::cleanup::build_with_room(&target, || {
+            let mut cmd = Command::new("cargo");
+            crate::process::without_package_env(&mut cmd);
+            cmd.args(["build", "--release"]).current_dir(&root);
+            for (package, _) in BINARIES {
+                cmd.args(["-p", package]);
+            }
+            let status = cmd.status();
+            let ok = status.as_ref().map_or(true, |s| s.success());
+            (status, ok)
+        });
+        if !built.map_err(|e| format!("cargo: {e}"))?.success() {
             return Err("a compilação falhou".into());
         }
     }

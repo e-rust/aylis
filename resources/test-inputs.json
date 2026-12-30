@@ -787,6 +787,9 @@
     "exclusive": "compila os exemplos (memória)"
   },
   "aylis-tools/bin:aylis-tool": "pure",
+  "aylis-tools/build_room": {
+    "always": "compila um projeto pequeno com o cargo"
+  },
   "aylis-tools/build_index": {
     "always": "compila um projeto com o cargo de verdade",
     "exclusive": "compila (memória)"
