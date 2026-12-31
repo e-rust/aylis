@@ -87,6 +87,7 @@ pub mod tooldialogs;
 pub mod toolpacksview;
 pub mod trust;
 pub mod updates;
+pub mod rustupdate;
 pub mod viewsdialog;
 pub mod widgets;
 pub mod wizard;

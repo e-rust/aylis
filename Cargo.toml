@@ -11,7 +11,7 @@ exclude = ["examples/ERP/rust", "third_party/tray_icon"]
 version = "0.35.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.92"
+rust-version = "1.101"
 repository = "https://github.com/e-rust/aylis"
 
 # O código do aylis só com as linhas (backtrace com arquivo e linha, passo a passo por linha):

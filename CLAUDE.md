@@ -347,6 +347,9 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
   e, se passar, sai como instável. Cada alvo tem prazo (`--timeout` em minutos; padrão 20): o que passa
   dele é encerrado com os processos que abriu e sai como `travou`, com os testes que ainda
   rodavam. Comando longo fora do `test-all` vai sempre com `timeout` (nunca esperar sem prazo).
+- `rust-update` atualiza o Rust da máquina para o estável mais novo (`--check`: só diz se há). O Aylis
+  acompanha o mais novo: ao subir, mude o `rust-version` do workspace, o `MIN_RUST` do
+  `aylis_tools::env` e o pacote `rust` do `resources/packages.lock.json`, juntos.
 - `docs` regrava as ~275 páginas da documentação da Landing (componentes e guias).
 - `api-pages` refaz as páginas prontas da API (`crates/aylis-api/pages` → `resources/pages`): rode ao
   mudar uma delas; com um projeto e `docs` ou `stats`, cria e publica a personalizada dele.

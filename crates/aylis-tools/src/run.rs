@@ -579,7 +579,9 @@ pub fn script_with(project: &Project, script: &Path, output: &Path, coverage: bo
     options.coverage = coverage;
     let text = std::fs::read_to_string(script).map_err(|e| format!("{}: {e}", script.display()))?;
     let steps: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", script.display()))?;
-    options.script = Some((steps, output.to_path_buf()));
+    // O app roda noutra pasta: um caminho relativo é o de quem chamou.
+    let output = &std::path::absolute(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    options.script = Some((steps, output.clone()));
     let _ = std::fs::remove_file(output);
     run(project, &options, control, sink)?;
     std::fs::read_to_string(output).map_err(|e| format!("o roteiro não gravou o estado ({}): {e}", output.display()))

@@ -169,6 +169,7 @@ pub fn build(state: Shared) -> Ide {
     muted(&mut ui, doc_title);
     // O aviso de versão nova (escondido), logo abaixo da barra.
     crate::updates::build_banner(&mut ui, form);
+    crate::rustupdate::build_banner(&mut ui, form);
 
     // ----- status (à direita, o progresso estimado da compilação) -----
     let status_bar = ui.add(Layout::default(), form);
@@ -752,6 +753,7 @@ pub fn build(state: Shared) -> Ide {
     ids.home = home;
     ids.home_list = home_list;
     let _ = final_ids.set(ids);
+    crate::rustupdate::connect(&mut ui, &state, &ids);
     let ids = Rc::new(ids);
 
     // ----- barra de ferramentas -----

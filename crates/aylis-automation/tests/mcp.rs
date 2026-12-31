@@ -259,6 +259,14 @@ fn only_local_clients_with_the_token() {
     ui.set_prop(id, "active", false).unwrap();
     assert!(!ui.get::<McpServer>(id).unwrap().running());
     assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+
+    // E ligar de novo na mesma porta funciona na hora.
+    ui.set_prop(id, "port", port as i64).unwrap();
+    for _ in 0..20 {
+        ui.set_prop(id, "active", true).unwrap();
+        assert!(ui.get::<McpServer>(id).unwrap().running(), "{:?}", ui.get_prop(id, "last_error"));
+        ui.set_prop(id, "active", false).unwrap();
+    }
 }
 
 #[test]
@@ -580,8 +588,10 @@ fn the_server_announces_list_changes() {
     s.read_to_string(&mut out).unwrap();
     assert!(out.starts_with("HTTP/1.1 401"), "{out}");
 
+    // O ponto de partida das listas (o servidor guarda na primeira volta), e o fluxo registrado
+    // antes da mudança.
+    ui.process_posted();
     let rx = listen_events(port);
-    // O fluxo precisa estar registrado antes da mudança.
     let start = std::time::Instant::now();
     while ui.get::<McpServer>(ui.find("mcpEstoque").unwrap()).unwrap().listeners() == 0 {
         assert!(start.elapsed().as_secs() < 10, "o fluxo de avisos não abriu");

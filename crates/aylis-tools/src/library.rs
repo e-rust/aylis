@@ -36,13 +36,13 @@ pub fn call(library: &std::path::Path, entry: &str) -> Result<i32, String> {
 }
 
 /// O `aylis-tool` que carrega a biblioteca: este processo, se for ele; senão o que está ao lado
-/// do executável (a IDE) ou uma pasta acima (os testes, que rodam em `deps`).
+/// do executável (a IDE) ou, num teste, na pasta do perfil.
 pub fn tool_exe() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let name = format!("aylis-tool{}", std::env::consts::EXE_SUFFIX);
     if exe.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(&name)) {
         return Some(exe);
     }
-    let dir = exe.parent()?;
-    [dir.join(&name), dir.parent()?.join(&name)].into_iter().find(|p| p.is_file())
+    let dir = crate::units::test_profile_dir().or_else(|| exe.parent().map(std::path::Path::to_path_buf))?;
+    Some(dir.join(&name)).filter(|p| p.is_file())
 }

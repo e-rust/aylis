@@ -114,9 +114,37 @@ pub(crate) fn hash_of(file: &Path) -> Option<String> {
     named.or_else(|| (1..names.len()).find(|&i| is_hash(&names[i]) && names[i - 1] == "out").map(|i| names[i].clone()))
 }
 
+/// A pasta com os executáveis do perfil (`target/debug`) quando `exe` é um teste do cargo: ele roda em
+/// `deps` ou, do 1.100 em diante, em `build/<pacote>/<hash>/out`. `None`: um executável comum.
+fn profile_of_test(exe: &Path) -> Option<&Path> {
+    let dir = exe.parent()?;
+    if dir.ends_with("deps") {
+        return dir.parent();
+    }
+    let hash = dir.parent().filter(|_| dir.ends_with("out"))?;
+    let build = hash.parent()?.parent().filter(|b| b.ends_with("build"))?;
+    is_hash(&hash.file_name()?.to_string_lossy()).then(|| build.parent())?
+}
+
+/// A [`profile_of_test`] deste processo: os testes procuram ali o que o cargo compilou.
+pub fn test_profile_dir() -> Option<PathBuf> {
+    profile_of_test(&std::env::current_exe().ok()?).map(Path::to_path_buf)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_executable_is_known_in_both_layouts() {
+        let of = |p: &str| profile_of_test(Path::new(p)).map(|p| p.to_string_lossy().replace('\\', "/"));
+        assert_eq!(of("t/debug/deps/ide-0123456789abcdef.exe").as_deref(), Some("t/debug"));
+        assert_eq!(of("t/debug/build/aylis-ide/0123456789abcdef/out/ide-0123456789abcdef.exe").as_deref(), Some("t/debug"));
+        for common in ["t/debug/aylis-ide.exe", "C:/Aylis/aylis-ide.exe", "t/debug/build/app/out/app.exe", "app.exe"] {
+            assert_eq!(of(common), None, "{common}");
+        }
+        assert!(test_profile_dir().is_some(), "este é um teste");
+    }
 
     #[test]
     fn the_hash_is_found_in_both_layouts() {

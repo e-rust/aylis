@@ -147,16 +147,16 @@ pub fn use_private_config(dir: &Path) {
 
 static PRIVATE_CONFIG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// Um executável de teste (fica em `target/.../deps`).
+/// Se este processo é um teste do cargo: ele não lê nem grava a configuração de quem usa a IDE.
 pub(crate) fn running_tests() -> bool {
-    std::env::current_exe().ok().as_ref().and_then(|e| e.parent()).and_then(|d| d.file_name()).is_some_and(|n| n == "deps")
+    aylis_tools::test_profile_dir().is_some()
 }
 
 fn config_path() -> Option<PathBuf> {
     if let Some(path) = PRIVATE_CONFIG.get() {
         return Some(path.clone());
     }
-    // Os testes (o executável deles fica em `target/.../deps`) não mexem na configuração de
+    // Os testes não mexem na configuração de
     // quem usa a IDE (os recentes, o layout): cada execução de teste tem a sua.
     if running_tests() {
         return Some(std::env::temp_dir().join(format!("aylis-ide-test-{}", std::process::id())).join("config.json"));

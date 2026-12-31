@@ -141,6 +141,15 @@ fn sample_mp4() -> String {
     format!("{}/tests/data/sample.mp4", env!("CARGO_MANIFEST_DIR"))
 }
 
+/// Sem saída de áudio (a máquina da CI), o player não abre: o teste pula.
+fn no_audio_output() -> bool {
+    let none = output_devices().is_empty();
+    if none {
+        eprintln!("[aylis-skip] sem saída de áudio: teste pulado");
+    }
+    none
+}
+
 fn audio_player(ui: &mut Ui, f: ComponentId) -> ComponentId {
     let mp = ui.add(MediaPlayer::default(), f);
     ui.set_prop(mp, "volume", 0.0f32).unwrap();
@@ -149,6 +158,9 @@ fn audio_player(ui: &mut Ui, f: ComponentId) -> ComponentId {
 
 #[test]
 fn stop_while_opening_does_not_play_later() {
+    if no_audio_output() {
+        return;
+    }
     let dir = TempDir::new("stop_opening");
     let (mut ui, f) = setup();
     let mp = audio_player(&mut ui, f);
@@ -163,6 +175,9 @@ fn stop_while_opening_does_not_play_later() {
 
 #[test]
 fn seek_stays_within_the_duration() {
+    if no_audio_output() {
+        return;
+    }
     let dir = TempDir::new("seek_within");
     let (mut ui, f) = setup();
     let mp = audio_player(&mut ui, f);
@@ -180,6 +195,9 @@ fn seek_stays_within_the_duration() {
 
 #[test]
 fn autoplay_set_after_the_file_plays() {
+    if no_audio_output() {
+        return;
+    }
     let dir = TempDir::new("autoplay");
     let (mut ui, f) = setup();
     let mp = audio_player(&mut ui, f);
@@ -313,6 +331,9 @@ fn playlist_without_player_refuses_without_moving() {
 
 #[test]
 fn playlist_skips_a_bad_track_with_one_error() {
+    if no_audio_output() {
+        return;
+    }
     let dir = TempDir::new("pl_bad");
     let (mut ui, f) = setup();
     let files = [dir.wav("a.wav", 0.3), dir.junk("b.wav"), dir.wav("c.wav", 0.3)];
@@ -403,6 +424,9 @@ fn media_info_follows_a_video_player_and_clears_on_empty_file() {
     ui.set_prop(mi, "file", "").unwrap();
     pump(&mut ui, f, 0.3, start, |_| false);
     assert_eq!(ui.get::<MediaInfo>(mi).unwrap().duration, 0.0, "o file vazio manteve as tags");
+    if no_audio_output() {
+        return;
+    }
     // Ligado a um VideoPlayer.
     let v = ui.add(VideoPlayer::default(), f);
     ui.set_prop(v, "volume", 0.0f32).unwrap();
@@ -498,6 +522,9 @@ fn microphone_names_a_missing_device() {
 /// passo.
 #[test]
 fn seek_does_not_walk_a_large_screen() {
+    if no_audio_output() {
+        return;
+    }
     let dir = TempDir::new("seek_large");
     let file = dir.wav("tone.wav", 5.0);
     let measure = |extra: usize| {

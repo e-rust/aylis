@@ -1,0 +1,3 @@
+# Os arquivos saem do git como foram gravados: no Windows, o padrão dele troca o fim de linha, e o
+# código lido em execução (o `aylis-build`, os textos comparados nos testes) deixava de casar.
+* -text

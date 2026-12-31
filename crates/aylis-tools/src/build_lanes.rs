@@ -10,13 +10,13 @@
 //! O código do próprio projeto não vai junto: compila nas duas pastas. As pastas ao lado entram na
 //! limpeza como as outras `target-*` ([`crate::cleanup`]). `build_lanes = off` no `tools.json` desliga.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::build_index::{self, Index};
-use crate::units::{self, name_and_hash};
+use crate::units::{self, Unit, name_and_hash};
 
 /// Quantas pastas ao lado: além delas, a compilação espera a vez, como antes.
 const LANES: usize = 3;
@@ -106,7 +106,7 @@ fn open(shared: &Path, profiles: &[String], dir: &Path) -> Option<Lane> {
     let entry = index.projects.get(&build_index::project_key(dir)).or_else(|| index.projects.values().max_by_key(|p| p.built));
     let units: HashSet<String> = entry.into_iter().flat_map(|p| &p.units).filter(|(_, u)| !u.own).map(|(h, _)| h.clone()).collect();
     for profile in profiles {
-        link_units(&shared.join(profile), &lane.join(profile), &units);
+        link_units(&shared.join(profile), &lane.join(profile), &units, Different::Replace);
     }
     Some(Lane { dir: lane, _claim: claim })
 }
@@ -120,9 +120,8 @@ pub(crate) fn give_back(shared: &Path, lane: &Lane, args: &[&str], dir: &Path, u
     for profile in profiles_of(args).unwrap_or_default() {
         let to = shared.join(&profile);
         let Some(_lock) = crate::cleanup::cargo_lock(&to) else { continue };
-        // Só o que falta: o que está na principal pode ser mais novo que o daqui.
-        let present: HashSet<String> = units::list(&to).into_iter().map(|u| u.hash).collect();
-        link_units(&lane.dir.join(&profile), &to, &hashes.difference(&present).cloned().collect());
+        // Só o que falta. O que a principal compilou enquanto isso fica, e aí nada daqui serve lá.
+        link_units(&lane.dir.join(&profile), &to, &hashes, Different::Leave);
     }
 }
 
@@ -135,33 +134,58 @@ fn stamp(dir: &Path) -> Option<SystemTime> {
     entries(dir).filter_map(|(_, p)| std::fs::metadata(p).and_then(|m| m.modified()).ok()).max()
 }
 
-/// Liga as unidades `hashes` do perfil `from` no perfil `to`; devolve quantas. A que o destino já
-/// tem, igual ou mais nova, fica como está.
+/// As unidades de um perfil, cada uma com a data da impressão digital: a mesma nas duas pastas é a
+/// mesma compilação.
+fn stamped(profile: &Path) -> HashMap<String, (Unit, SystemTime)> {
+    units::list(profile).into_iter().filter_map(|u| stamp(&u.fingerprint).map(|t| (u.hash.clone(), (u, t)))).collect()
+}
+
+/// O que fazer quando as duas pastas compilaram a mesma unidade, cada uma por si.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Different {
+    /// O destino passa a ter o que está na origem.
+    Replace,
+    /// Nada é ligado.
+    Leave,
+}
+
+/// Liga as unidades `hashes` do perfil `from` no perfil `to`; devolve quantas.
+///
+/// Uma biblioteca só serve com as dependências contra as quais foi compilada, e duas compilações da
+/// mesma dependência não são iguais para o rustc (E0460, 31/12). Por isso as peças das duas pastas só
+/// se misturam se as que estão nas duas forem as mesmas (`different`).
 ///
 /// Outro cargo pode estar gravando em `from`: a impressão digital é lida antes dos arquivos e
 /// conferida depois, e a unidade que mudou no meio não entra. O que faltar o cargo compila.
-fn link_units(from: &Path, to: &Path, hashes: &HashSet<String>) -> usize {
+fn link_units(from: &Path, to: &Path, hashes: &HashSet<String>, different: Different) -> usize {
     let wanted = |name: &str| name_and_hash(name).map(|(_, h)| h.to_string()).filter(|h| hashes.contains(h));
-    let mut old = HashSet::new();
-    let mut take = Vec::new();
-    for unit in units::list(from).into_iter().filter(|u| hashes.contains(&u.hash)) {
-        let Some(stamp_from) = stamp(&unit.fingerprint) else { continue };
-        let Ok(name) = unit.fingerprint.strip_prefix(from) else { continue };
-        let there = to.join(name);
-        if there.is_dir() {
-            if stamp(&there).is_some_and(|t| t >= stamp_from) {
-                continue;
-            }
-            old.insert(unit.hash.clone());
-        }
-        take.push((unit, there, stamp_from));
-    }
-    if take.is_empty() {
+    let (source, mut present) = (stamped(from), stamped(to));
+    let newer = |present: &HashMap<String, (Unit, SystemTime)>, hash: &String, at: SystemTime| present.get(hash).is_none_or(|(_, t)| *t < at);
+    if !source.iter().any(|(h, (_, t))| hashes.contains(h) && newer(&present, h, *t)) {
         return 0;
     }
-    if !old.is_empty() {
+    let same = |hash: &String, at: SystemTime| source.get(hash).is_some_and(|(_, t)| *t == at);
+    if present.iter().any(|(h, (_, t))| hashes.contains(h) && !same(h, *t)) {
+        if different == Different::Leave {
+            return 0;
+        }
+        // O que o destino fez contra as peças dele sai junto: o cargo compila de novo.
+        let old: HashSet<String> = present.iter().filter(|(h, (_, t))| !same(h, *t)).map(|(h, _)| h.clone()).collect();
         crate::cleanup::delete_units(to, &old);
+        present = stamped(to);
+        if old.iter().any(|h| present.contains_key(h)) {
+            // Um arquivo em uso não saiu: a pasta continua com as peças dela.
+            return 0;
+        }
     }
+    let take: Vec<(Unit, PathBuf, SystemTime)> = source
+        .into_iter()
+        .filter(|(h, _)| hashes.contains(h) && !present.contains_key(h))
+        .filter_map(|(_, (unit, at))| {
+            let there = to.join(unit.fingerprint.strip_prefix(from).ok()?);
+            Some((unit, there, at))
+        })
+        .collect();
     let taking: HashSet<&String> = take.iter().map(|(u, ..)| &u.hash).collect();
     let mut failed = HashSet::new();
     for folder in ["deps", "build"] {
@@ -257,7 +281,7 @@ mod tests {
         make(&from, a, "one", ago(100));
         make(&from, b, "other", ago(100));
         let only_a = HashSet::from([a.to_string()]);
-        assert_eq!(link_units(&from, &to, &only_a), 1);
+        assert_eq!(link_units(&from, &to, &only_a, Different::Replace), 1);
         assert!(!to.join(format!("deps/libk-{b}.rlib")).exists());
         let time = |p: PathBuf| std::fs::metadata(p).unwrap().modified().unwrap();
         for f in [format!("deps/k-{a}.d"), format!(".fingerprint/k-{a}/lib-k"), format!("build/k-{a}/out/small.rs")] {
@@ -268,13 +292,28 @@ mod tests {
         let lib = format!("deps/libk-{a}.rlib");
         assert_eq!(crate::cleanup::links(&to.join(&lib)), 2, "a biblioteca é a mesma, sem ocupar mais disco");
         // A do destino é mais nova (acabou de ser gravada): fica.
-        assert_eq!(link_units(&from, &to, &only_a), 0);
+        assert_eq!(link_units(&from, &to, &only_a, Different::Replace), 0);
         // A da origem foi recompilada: troca, com um arquivo novo.
         std::fs::remove_file(from.join(&lib)).unwrap();
         make(&from, a, "two", now + Duration::from_secs(100));
         assert_eq!(std::fs::read_to_string(to.join(&lib)).unwrap(), "one");
-        assert_eq!(link_units(&from, &to, &only_a), 1);
+        assert_eq!(link_units(&from, &to, &only_a, Different::Replace), 1);
         assert_eq!(std::fs::read_to_string(to.join(&lib)).unwrap(), "two");
+        // As duas pastas compilaram a mesma `c`, cada uma por si, e só a origem tem a `d`, feita contra a
+        // dela: na volta à principal, nada passa; na ida, o destino fica com o par da origem, e o que ele
+        // tinha feito contra a `c` dele sai.
+        let (c, d, own) = ("00000000000000c1", "00000000000000d1", "00000000000000e1");
+        make(&from, c, "from", ago(50));
+        make(&from, d, "against from", ago(40));
+        make(&to, c, "to", ago(30));
+        make(&to, own, "against to", ago(20));
+        let both = HashSet::from([c.to_string(), d.to_string()]);
+        assert_eq!(link_units(&from, &to, &both, Different::Leave), 0);
+        assert!(!to.join(format!("deps/libk-{d}.rlib")).exists());
+        assert_eq!(link_units(&from, &to, &both, Different::Replace), 2);
+        assert_eq!(std::fs::read_to_string(to.join(format!("deps/libk-{c}.rlib"))).unwrap(), "from");
+        assert!(!to.join(format!("deps/libk-{own}.rlib")).exists(), "o que era da outra `c` compila de novo");
+        assert_eq!(std::fs::read_to_string(to.join(&lib)).unwrap(), "two", "o que é igual nas duas fica");
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -298,7 +337,7 @@ mod tests {
             let build = |target: &Path| {
                 let mut cargo = std::process::Command::new("cargo");
                 crate::process::without_package_env(&mut cargo);
-                cargo.args(["run", "-v", "--offline"]).current_dir(base.join("app")).env("CARGO_TARGET_DIR", target);
+                cargo.args(["run", "-v", "--offline", "--color", "never"]).current_dir(base.join("app")).env("CARGO_TARGET_DIR", target);
                 if new_layout {
                     // No cargo anterior ao 1.100, o formato novo é uma opção instável.
                     cargo.env("RUSTC_BOOTSTRAP", "1").env("CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT", "true");
@@ -317,7 +356,7 @@ mod tests {
             }
             let wanted: HashSet<String> = units.iter().filter(|u| u.package == "dep-one").map(|u| u.hash.clone()).collect();
             assert_eq!(wanted.len(), 3, "a biblioteca, o build script e a execução dele");
-            assert_eq!(link_units(&shared.join("debug"), &lane.join("debug"), &wanted), 3);
+            assert_eq!(link_units(&shared.join("debug"), &lane.join("debug"), &wanted, Different::Replace), 3);
             let text = build(&lane);
             assert!(text.contains("Fresh dep-one") && text.contains("Compiling app"), "{text}");
             // E a principal continua em dia.

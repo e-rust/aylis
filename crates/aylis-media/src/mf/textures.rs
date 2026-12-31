@@ -109,6 +109,11 @@ pub(crate) struct CardFrames {
     pub target: PacketDecoderTarget,
 }
 
+/// Se a placa converte vídeo (o dispositivo por software do Windows, não).
+pub(super) fn converts(gpu: &Arc<VideoGpu>) -> bool {
+    TexturePath::new(gpu.clone()).is_some()
+}
+
 impl CardFrames {
     /// `None` sem uma placa que decodifique e converta.
     pub(crate) fn new() -> Option<Self> {
@@ -163,7 +168,10 @@ mod tests {
     /// textura e fora do canto (o conversor da placa a misturaria com a dos vizinhos).
     #[test]
     fn the_color_comes_back_exact() {
-        let Some(gpu) = VideoGpu::get(None) else { return };
+        let Some((gpu, mut path)) = VideoGpu::get(None).and_then(|g| Some((g.clone(), TexturePath::new(g)?))) else {
+            eprintln!("[aylis-skip] sem placa que converta vídeo: teste pulado");
+            return;
+        };
         let (w, h) = (64usize, 48usize);
         for (format, deep) in [(DXGI_FORMAT_NV12, false), (DXGI_FORMAT_P010, true)] {
             let bytes = if deep { 2 } else { 1 };
@@ -200,7 +208,6 @@ mod tests {
             Yuv { width: 60, height: 40, y: plane(4 * stride + 2 * bytes), u: plane(chroma), v: plane(chroma + bytes), step: 2, shift: (1, 1), wide: deep.then_some(8), matrix: Matrix::Bt709, full: false }.to_bgra(&mut expected).unwrap();
             assert!(pixels[..] == expected[..], "{format:?}");
             // A textura entregue ao canvas: a mesma cor, a menos do arredondamento.
-            let mut path = TexturePath::new(gpu.clone()).unwrap();
             let near = |a: &[u8], b: &[u8], by: u8| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= by);
             let whole = path.convert_exact(&texture, 1, source, (60, 40), color, 1.0).unwrap().expect("a placa lê o formato");
             assert!(near(&pixels_of(&whole), &expected, 1), "{format:?}");

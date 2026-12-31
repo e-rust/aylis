@@ -23,7 +23,7 @@ com o nome do gerenciador da distribuição, com o "Corrigir" que instala o que 
 
 ## 2. O Rust
 
-O Aylis pede o Rust 1.92 ou mais novo (`rust-version` do workspace). Pelo `rustup`:
+O Aylis pede o Rust 1.101 ou mais novo (`rust-version` do workspace). Pelo `rustup`:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh

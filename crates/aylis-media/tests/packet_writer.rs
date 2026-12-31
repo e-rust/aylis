@@ -104,9 +104,44 @@ fn play(path: &Path, frames: usize) {
     assert!((1.1..=1.65).contains(&f.time), "a busca parou em {}", f.time);
 }
 
+/// Se o Windows decodifica o H.265: a extensão dele não vem em todas as edições (o Server, por exemplo).
+#[cfg(windows)]
+fn plays_h265() -> bool {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let mut ui = Ui::new();
+    aylis_media::register(&mut ui);
+    let id = ui.create("VideoPacketDecoder", None).unwrap();
+    ui.set_prop(id, "codec", "h265").unwrap();
+    ui.set_prop(id, "decoder", "cpu").unwrap();
+    // `Some(true)`: saiu um quadro; `Some(false)`: o erro de quem não tem o decodificador.
+    let answer = Arc::new(Mutex::new(None));
+    let (frame, error) = (answer.clone(), answer.clone());
+    VideoPacketDecoder::set_frame_handler(&mut ui, id, move |_| *frame.lock().unwrap() = Some(true));
+    ui.on(id, "on_error", move |_, _, _| *error.lock().unwrap() = Some(false));
+    let sink = VideoPacketDecoder::sink(&mut ui, id).unwrap();
+    for (data, time) in load("h265") {
+        sink.push(&data, time);
+    }
+    sink.finish();
+    let end = Instant::now() + Duration::from_secs(20);
+    while answer.lock().unwrap().is_none() && Instant::now() < end {
+        ui.process_posted();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let found = *answer.lock().unwrap();
+    let plays = found.expect("um quadro ou o erro");
+    if !plays {
+        eprintln!("[aylis-skip] este Windows não tem o decodificador de H.265: o arquivo foi gravado, mas não tocado");
+    }
+    plays
+}
+
 /// H.264, H.265 e H.264 com quadros B, com som em PCM: tudo volta no lugar, no player do Aylis.
 #[test]
 fn real_video_goes_into_the_file_and_comes_back() {
+    #[cfg(windows)]
+    let h265 = plays_h265();
     for name in ["h264", "h265", "h264_b"] {
         for (container, extension) in containers() {
             for sized in [false, true] {
@@ -122,7 +157,9 @@ fn real_video_goes_into_the_file_and_comes_back() {
                 let same = samples.iter().zip(&pcm).all(|(a, b)| (a * 32_768.0 - f32::from(*b)).abs() < 1.0);
                 assert!(same, "o PCM volta igual");
                 #[cfg(windows)]
-                play(&path, FRAMES);
+                if h265 || name != "h265" {
+                    play(&path, FRAMES);
+                }
                 std::fs::remove_file(&path).unwrap();
             }
         }
@@ -292,7 +329,9 @@ fn the_component_records_by_name() {
     assert_eq!(ui.invoke(id, "is_recording", &[]).unwrap(), PropValue::Bool(false));
     ffmpeg_opens(&path, 1);
     #[cfg(windows)]
-    play(&path, FRAMES);
+    if plays_h265() {
+        play(&path, FRAMES);
+    }
     std::fs::remove_file(path).unwrap();
 }
 

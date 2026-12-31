@@ -104,6 +104,7 @@ pub fn toggle(ui: &mut Ui) {
 pub fn start(ui: &mut Ui) {
     if enabled() && !dev_build() && crate::lite::can(crate::lite::Capability::Disk) {
         schedule(ui, None);
+        crate::rustupdate::start(ui);
     }
 }
 
@@ -140,7 +141,12 @@ pub fn check(ui: &mut Ui, manual: bool) {
         let poster = ui.poster();
         std::thread::spawn(move || {
             let fetched = aylis_tools::updates::fetch();
-            poster.post(move |ui| finish(ui, fetched, manual));
+            // O Rust mais novo, na mesma consulta.
+            let rust = aylis_tools::rust_update::check(true);
+            poster.post(move |ui| {
+                finish(ui, fetched, manual);
+                crate::rustupdate::finish(ui, rust, manual);
+            });
         });
     }
     #[cfg(target_arch = "wasm32")]

@@ -33,6 +33,10 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  # Os testes da IDE procuram os textos em português; as máquinas do GitHub são em inglês.
+  AYLIS_IDE_SYSTEM_LANG: pt
+  # Um `config.toml` do cargo gravado no meio (o Executar do Aylis grava o global) não muda a pasta.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
   audit:
@@ -47,9 +51,17 @@ jobs:
   windows:
     name: Windows (compilar e testar)
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
+      # A pasta temporária do sistema vem com o nome curto (`RUNNER~1`) e noutro disco: os testes
+      # comparam caminhos e pedem o relativo ao repositório.
+      - name: Pasta temporária no disco do repositório
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests"
+          echo "TEMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP\\tests" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: llvm-tools-preview
@@ -105,8 +117,8 @@ jobs:
         with:
           name: telas-que-mudaram
           path: |
-            target/visual/
-            target/llvm-cov-target/visual/
+            target/tmp/visual/
+            target/llvm-cov-target/tmp/visual/
           if-no-files-found: ignore
 
   linux:
@@ -130,13 +142,14 @@ jobs:
       # As telas da IDE, os exemplos e o visualizador de gravações com as referências do Linux
       # (crates/aylis-ide/tests/visual/*-linux.png; desenhadas sem janela, sem o Xvfb).
       - name: Telas comparadas com as referências
+        if: ${{ !cancelled() }}
         run: cargo test -p aylis-ide --test visual
       - name: Imagens das telas que mudaram
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: telas-que-mudaram-linux
-          path: target/visual/
+          path: target/tmp/visual/
           if-no-files-found: ignore
 
   # Cobertura por crate (item 11.4; base e reprovação no item 38, 4a): a tabela no resumo da
@@ -160,7 +173,7 @@ jobs:
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Medir
         # Um teste que falha reprova o job do Linux; aqui a medida sai assim mesmo.
-        run: cargo llvm-cov --ignore-run-fail --no-fail-fast -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-automation --lcov --output-path lcov-linux.info
+        run: cargo llvm-cov --ignore-run-fail -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-automation --lcov --output-path lcov-linux.info
       - name: lcov do Linux
         if: always()
         uses: actions/upload-artifact@v4

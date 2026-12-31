@@ -97,9 +97,11 @@ pub mod toolpacks;
 pub mod touched;
 pub mod trust;
 pub mod updates;
+pub mod rust_update;
 pub mod vcruntime;
 pub mod versions;
 mod units;
+pub use units::test_profile_dir;
 pub mod wsl;
 pub mod wsl_disk;
 

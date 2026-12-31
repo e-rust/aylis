@@ -556,7 +556,23 @@ impl SkiaCanvas<'_> {
             TextAlign::Center => rect.y + free / 2.0,
             TextAlign::Trailing => rect.y + free,
         };
-        paragraph.paint(self.canvas, (x + spacing_shift(style), y));
+        self.paint_paragraph(paragraph, x + spacing_shift(style), y);
+    }
+
+    /// Pinta com a linha de base num pixel inteiro do aparelho. O Skia já a arredonda, mas a que cai
+    /// no meio de dois pixels ia para um ou para outro conforme o resto da conta: rolando por cópia
+    /// numa escala quebrada, a mesma linha saía um pixel acima ou abaixo da pintura inteira. A conta
+    /// em 1/64 de pixel tira esse resto.
+    fn paint_paragraph(&self, paragraph: &Paragraph, x: f32, y: f32) {
+        let m = self.canvas.local_to_device_as_3x3();
+        let mut y = y;
+        if m.skew_x() == 0.0 && m.skew_y() == 0.0 && m.scale_y() > 0.0 {
+            // O Skia soma a altura da letra já arredondada, em pontos.
+            let baseline = m.scale_y() * (y + paragraph.alphabetic_baseline().round()) + m.translate_y();
+            let pixel = ((baseline * 64.0).round() / 64.0 + 0.5).floor();
+            y += (pixel - baseline) / m.scale_y();
+        }
+        paragraph.paint(self.canvas, (x, y));
     }
 }
 
@@ -946,7 +962,7 @@ impl<'a> Canvas for SkiaCanvas<'a> {
             let words = (style.h_align == TextAlign::Justify && !end).then(|| aylis_core::text::justify_line(line, rect.width, &mut measure)).flatten();
             if let Some(words) = words {
                 for (x, word) in words {
-                    line_paragraph(fonts, &word, &plain).paint(self.canvas, (rect.x + x + spacing_shift(style), top + line_height * i as f32));
+                    self.paint_paragraph(&line_paragraph(fonts, &word, &plain), rect.x + x + spacing_shift(style), top + line_height * i as f32);
                 }
                 continue;
             }
@@ -957,7 +973,7 @@ impl<'a> Canvas for SkiaCanvas<'a> {
                 TextAlign::Center => rect.x + (rect.width - width) / 2.0,
                 TextAlign::Trailing => rect.right() - width,
             };
-            paragraph.paint(self.canvas, (x + spacing_shift(style), top + line_height * i as f32));
+            self.paint_paragraph(&paragraph, x + spacing_shift(style), top + line_height * i as f32);
         }
     }
 

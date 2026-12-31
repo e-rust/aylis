@@ -713,10 +713,7 @@
     "crates/aylis/components.json",
     "resources/icons",
     "resources/lottie"
-  ],  "aylis-project/old_lists": [
-    "crates/aylis/components.json"
   ],
-
   "aylis-project/method_features": [
     "crates/aylis/components.json",
     "resources/icons",

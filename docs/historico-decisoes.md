@@ -1210,3 +1210,14 @@ Pedido: "resolva tudo, não quero nada pendente", com o que só um iPhone confer
 - **O que o Aylis monta sai da release no GitHub, e não mais do Drive** (o Skia do Windows sem a DLL e o do Android de 32 bits). O Drive fica só como reserva. Quem publica não depende da conta do autor.
 - **O Oracle usa a biblioteca que pede o Instant Client.** A que é só Rust devolveu 100 de 5.000 linhas, dizendo que não havia mais, e um erro de SQL derrubava a conexão. O Firebird é só Rust e não pede nada.
 - **O Oracle fora do computador local só conecta com TCPS,** ou com `tls: off` escrito. O Firebird cifra a conexão, mas não confere o certificado do servidor.
+
+## 70. O Rust mais novo e a CI que chega ao fim (31/12)
+
+Pedidos: "vamos padronizar o Aylis para o Rust mais novo", "a IDE deve avisar e rodar a atualização para o Rust mais novo com a autorização do usuário" e resolver a CI do GitHub, que falhava desde a 0.32.
+
+- **O mínimo passa a ser o Rust estável mais novo** (1.101), em vez da versão mais antiga que ainda compila. Quem atualiza o Aylis atualiza o Rust junto.
+- **A IDE nunca atualiza sozinha.** O Rust é da máquina inteira: vale para todos os projetos e refaz as compilações deles.
+- **Quem usa o beta ou o nightly não recebe o aviso:** a versão é escolha dele.
+- **Os testes não dependem do idioma da máquina.** `AYLIS_IDE_SYSTEM_LANG` faz o papel do idioma do sistema na bateria e na CI.
+- **O que a máquina da CI não tem (som, placa de vídeo, H.265) pula com aviso,** em vez de falhar ou de sair do teste.
+- **O git não troca mais o fim de linha** (`.gitattributes`). Um clone no Windows com o padrão do git quebrava a lista de classes da documentação.

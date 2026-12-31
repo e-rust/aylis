@@ -12,8 +12,9 @@ use crate::{Target, which};
 
 /// Versão mínima do Rust: o `rust-version` do workspace do Aylis (estava 1.86 com o
 /// workspace em 1.88, e o 1.87 passava na conferência e falhava no cargo; 1.92 desde a 0.5.0,
-/// o que o krilla do PDF pede). O teste `the_minimum_rust_is_the_workspace_one` confere.
-pub const MIN_RUST: (u32, u32) = (1, 92);
+/// o que o krilla do PDF pede; 1.101 desde 31/12, decisão do autor de acompanhar o mais novo). O
+/// teste `the_minimum_rust_is_the_workspace_one` confere.
+pub const MIN_RUST: (u32, u32) = (1, 101);
 
 #[cfg(test)]
 mod package_tests {
@@ -121,13 +122,13 @@ pub const NO_PACKAGE_SOURCE: &str =
     "Nenhuma origem de pacotes configurada: indique uma pasta de pacotes ou um espelho em Ferramentas → Opções da IDE → Pacotes (ou ponha a pasta pacotes ao lado da IDE).";
 
 impl Fix {
-    fn new(description: impl Into<String>, command: &[&str]) -> Self {
+    pub(crate) fn new(description: impl Into<String>, command: &[&str]) -> Self {
         Self { description: description.into(), command: command.iter().map(|s| s.to_string()).collect(), interactive: false, fetch: None, env: Vec::new(), after: None }
     }
 
     /// Instalar o pacote de ferramentas `name` (sem alternativa), se houver para esta
     /// plataforma.
-    fn download(name: &str) -> Option<Self> {
+    pub(crate) fn download(name: &str) -> Option<Self> {
         package_fix(name, None)
     }
 
@@ -204,6 +205,11 @@ fn packages_dir() -> Option<PathBuf> {
 fn outside_packages(path: PathBuf) -> Option<String> {
     let tools = packages_dir();
     (!tools.is_some_and(|t| path.starts_with(t))).then(|| path.display().to_string())
+}
+
+/// O Rust em uso é o de um pacote do Aylis (sem o rustup).
+pub(crate) fn rust_from_package() -> bool {
+    which("cargo").and_then(outside_packages).is_none()
 }
 
 /// Os alvos do Rust que o rustc do sistema (não o de um pacote) já tem.
@@ -706,11 +712,7 @@ fn rust_items(out: &mut Vec<Check>, target: Target, rust: &Rust) {
         }
         Some((major, minor, patch)) => out.push(
             Check::missing(target, "Versão do Rust", format!("{major}.{minor}.{patch} (precisa de {}.{} ou mais nova)", MIN_RUST.0, MIN_RUST.1))
-                .fix(match which("cargo").and_then(outside_packages) {
-                    // O Rust em uso é o do pacote: o pacote na versão do manifesto.
-                    None => Fix::download("rust").unwrap_or_else(|| Fix::new("Atualiza o Rust", &["rustup", "update", "stable"])),
-                    Some(_) => Fix::new("Atualiza o Rust", &["rustup", "update", "stable"]),
-                }),
+                .fix(crate::rust_update::fix()),
         ),
         None => out.push(Check::missing(target, "Versão do Rust", "rustc não respondeu")),
     }
@@ -1374,6 +1376,10 @@ fn linux_wsl(out: &mut Vec<Check>) {
             .fix(fix("Instala as bibliotecas pelo apt (como root)", format!("export DEBIAN_FRONTEND=noninteractive; (apt-get update && apt-get install -y {list}) || sudo apt-get install -y {list}")))
     });
     out.push(match cargo {
+        Some(v) if parse_version(&v).is_some_and(|(major, minor, _)| (major, minor) < MIN_RUST) => {
+            Check::missing(t, "Rust no Linux", format!("{} (precisa de {}.{} ou mais nova)", v.trim(), MIN_RUST.0, MIN_RUST.1))
+                .fix(fix("Atualiza o Rust no Linux", "[ -f \"$HOME/.cargo/env\" ] && . \"$HOME/.cargo/env\"; rustup update stable".into()))
+        }
         Some(v) => Check::ok(t, "Rust no Linux", v.trim()),
         None => Check::missing(t, "Rust no Linux", "não instalado")
             .fix(fix("Instala o Rust no Linux (rustup)", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal".into())),

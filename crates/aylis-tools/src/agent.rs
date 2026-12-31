@@ -483,6 +483,33 @@ mod tests {
         (Pairing { address, public, secret }, workdir)
     }
 
+    /// Uma entrada sem nada a ler, aberta até o aviso (ou 30 s).
+    struct OpenUntil(Receiver<()>);
+
+    impl Read for OpenUntil {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            let _ = self.0.recv_timeout(Duration::from_secs(30));
+            Ok(0)
+        }
+    }
+
+    /// A saída que avisa quando algo chegou.
+    struct Echoed {
+        bytes: Vec<u8>,
+        echoed: Sender<()>,
+    }
+
+    impl Write for Echoed {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.bytes.extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            let _ = self.echoed.send(());
+            Ok(())
+        }
+    }
+
     #[test]
     fn the_pairing_code_goes_and_comes_back() {
         let p = Pairing { address: "10.0.0.5:7444".into(), public: [7; 32], secret: [9; 32] };
@@ -534,10 +561,12 @@ mod tests {
         let here = local.display().to_string();
         let body = json!({ "seq": 1, "type": "request", "command": "setBreakpoints", "arguments": { "source": { "path": format!("{here}{}main.rs", std::path::MAIN_SEPARATOR) } } }).to_string();
         // O que vai para lá leva o caminho de lá; o eco volta e o repasse troca de novo.
-        let input = std::io::Cursor::new(dap_frame(&body));
-        let mut output = Vec::new();
+        // A entrada só fecha com o eco recebido: com a máquina ocupada, o PowerShell demora a abrir.
+        let (echoed, wait) = channel();
+        let input = std::io::Cursor::new(dap_frame(&body)).chain(OpenUntil(wait));
+        let mut output = Echoed { bytes: Vec::new(), echoed };
         relay_dap(&mut client, &here, &root, input, &mut output).unwrap();
-        let text = String::from_utf8_lossy(&output).to_string();
+        let text = String::from_utf8_lossy(&output.bytes).to_string();
         let _ = std::fs::remove_dir_all(&local);
         let _ = std::fs::remove_dir_all(&workdir);
         // O que voltou tem o caminho daqui de novo (foi trocado pelo de lá na ida).

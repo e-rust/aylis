@@ -629,11 +629,10 @@ pub fn aylis_migrate(project: &std::path::Path) -> Result<String, String> {
     }
 }
 
-/// Um executável na pasta da IDE (ou na de cima, para os testes, que rodam em `deps`).
+/// Um executável na pasta da IDE (nos testes, na do perfil).
 fn beside_ide(name: &str) -> Option<PathBuf> {
-    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let up = dir.parent().filter(|_| dir.ends_with("deps")).map(|d| d.join(env::exe(name)));
-    Some(dir.join(env::exe(name))).filter(|p| p.is_file()).or(up.filter(|p| p.is_file()))
+    let dir = aylis_tools::test_profile_dir().or_else(|| Some(std::env::current_exe().ok()?.parent()?.to_path_buf()))?;
+    Some(dir.join(env::exe(name))).filter(|p| p.is_file())
 }
 
 /// Confere o ambiente da plataforma antes de compilar. Erro (e pede para abrir o

@@ -265,6 +265,7 @@ impl aylis::prelude::PropEnum for ThemeName {
 pub struct ListViewItem {
     pub title: String,
     pub detail: String,
+    pub image: String,
 }
 
 impl ListViewItem {
@@ -273,6 +274,7 @@ impl ListViewItem {
         Self {
             title: v.get("title").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
             detail: v.get("detail").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            image: v.get("image").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
         }
     }
 
@@ -281,6 +283,7 @@ impl ListViewItem {
         let mut m = aylis::json::serde_json::Map::new();
         m.insert("title".into(), aylis::json::serde_json::Value::from(self.title.clone()));
         m.insert("detail".into(), aylis::json::serde_json::Value::from(self.detail.clone()));
+        m.insert("image".into(), aylis::json::serde_json::Value::from(self.image.clone()));
         aylis::json::serde_json::Value::Object(m)
     }
 

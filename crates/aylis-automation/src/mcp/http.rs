@@ -39,6 +39,8 @@ pub struct HttpServer {
     network: bool,
     stop: Arc<AtomicBool>,
     listeners: Listeners,
+    /// A thread que atende (o `stop` espera ela fechar a porta).
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
 /// Quem o servidor atende.
@@ -94,8 +96,13 @@ impl HttpServer {
             }
         }
         if !self.stop.swap(true, Ordering::Relaxed) {
-            // Acorda o `accept`.
-            let _ = TcpStream::connect(("127.0.0.1", self.port));
+            // Acorda o `accept` e espera a porta fechar: sem isso, ligar de novo logo em seguida
+            // achava a porta ocupada.
+            let awake = TcpStream::connect(("127.0.0.1", self.port)).is_ok();
+            let thread = self.thread.lock().ok().and_then(|mut t| t.take());
+            if let (true, Some(thread)) = (awake, thread) {
+                let _ = thread.join();
+            }
         }
     }
 }
@@ -127,7 +134,7 @@ pub fn start_with(port: u16, access: Access, thread: &str, handler: Handler) -> 
     let listeners: Listeners = Arc::default();
     let hearers = listeners.clone();
     let name = thread.to_string();
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name(name.clone())
         .spawn(move || {
             for stream in listener.incoming() {
@@ -154,7 +161,7 @@ pub fn start_with(port: u16, access: Access, thread: &str, handler: Handler) -> 
             }
         })
         .map_err(|e| e.to_string())?;
-    Ok(HttpServer { port, network, stop, listeners })
+    Ok(HttpServer { port, network, stop, listeners, thread: Mutex::new(Some(thread)) })
 }
 
 /// Uma requisição HTTP: método, caminho, cabeçalhos (minúsculos) e corpo.

@@ -40,6 +40,15 @@ fn capture(target: CaptureTarget, cursor: CaptureCursor) -> (Vec<(u32, u32, i64,
     (seen.lock().unwrap().clone(), result)
 }
 
+/// A sessão da máquina da CI não tem mouse nem uma barra de tarefas que o Windows deixe capturar.
+fn on_ci(what: &str) -> bool {
+    let ci = std::env::var_os("GITHUB_ACTIONS").is_some();
+    if ci {
+        eprintln!("[aylis-skip] {what}: não há na máquina da CI");
+    }
+    ci
+}
+
 #[test]
 fn an_area_of_the_monitor_with_the_cursor_apart() {
     let (frames, ended) = capture(CaptureTarget::Area { x: 10, y: 20, width: 320, height: 200 }, CaptureCursor::Separate);
@@ -47,12 +56,18 @@ fn an_area_of_the_monitor_with_the_cursor_apart() {
     let (w, h, delay, cursor) = frames.first().copied().expect("um quadro");
     assert_eq!((w, h), (320, 200), "cortado na área");
     assert!((0..1_000_000_000).contains(&delay), "o instante no mesmo relógio: {delay} ns");
+    if on_ci("o cursor do mouse") {
+        return;
+    }
     let (cw, ch, bytes) = cursor.expect("o cursor à parte");
     assert!(cw > 0 && ch > 0 && bytes == (cw * ch * 4) as usize);
 }
 
 #[test]
 fn a_window_even_when_covered() {
+    if on_ci("a barra de tarefas") {
+        return;
+    }
     use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
     // SAFETY: só procura a janela pelo nome da classe.
     let taskbar = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) }.expect("a barra de tarefas");

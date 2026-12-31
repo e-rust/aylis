@@ -1508,6 +1508,31 @@ fn a_newer_release_shows_the_update_banner() {
     assert!(!aylis_ide::updates::banner_visible(&ide.ui));
 }
 
+/// A faixa do Rust mais novo: aparece, só atualiza depois da pergunta, e o "Não" não roda nada.
+#[test]
+fn a_newer_rust_is_offered_and_waits_for_the_yes() {
+    use aylis_ide::rustupdate;
+    use aylis_tools::rust_update::RustUpdate;
+    let state = shared(Document::new());
+    let mut ide = app::build(state.clone());
+    ide.ui.show(ide.form).unwrap();
+    rustupdate::finish(&mut ide.ui, None, false);
+    assert!(!rustupdate::banner_visible(&ide.ui), "em dia não avisa");
+    let offer = Some(RustUpdate { installed: (1, 99, 0), latest: (1, 101, 0), required: true });
+    rustupdate::finish(&mut ide.ui, offer, false);
+    assert!(rustupdate::banner_visible(&ide.ui));
+    let button = rustupdate::update_button().unwrap();
+    ide.ui.click(button);
+    let dialog = *ide.ui.open_forms().last().unwrap();
+    assert_ne!(dialog, ide.form, "pergunta antes");
+    // A verificação de ambiente da abertura pode estar rodando: o que não pode é a correção.
+    let updating = || state.borrow().env_job.as_ref().is_some_and(|j| j.title.starts_with("Corrigindo"));
+    assert!(!updating(), "nada roda antes do sim");
+    ide.ui.set_modal_result(dialog, ModalResult::No);
+    assert!(!updating(), "o Não não atualiza");
+    assert!(rustupdate::banner_visible(&ide.ui), "o aviso continua");
+}
+
 /// O Design no código de um form sem aba aberta mostra esse form (antes voltava ao último
 /// design mostrado; relatado pelo autor em 10/11).
 #[test]

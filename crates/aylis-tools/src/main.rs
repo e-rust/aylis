@@ -494,6 +494,18 @@ fn main() -> ExitCode {
         },
         // Configura o Rust e as plataformas sem passo manual (o mesmo do Verificar ambiente da IDE).
         Some("setup") => setup(&args[1..]),
+        // Atualiza o Rust desta máquina para o estável mais novo (`--check`: só diz se há).
+        Some("rust-update") => match aylis_tools::rust_update::check(true) {
+            None => {
+                println!("O Rust está atualizado.");
+                Ok(())
+            }
+            Some(update) => {
+                use aylis_tools::rust_update::text;
+                println!("Rust {} instalado; o mais novo é o {}.", text(update.installed), text(update.latest));
+                if args.iter().any(|a| a == "--check") { Ok(()) } else { aylis_tools::rust_update::fix().run(&Control::new(), &mut print) }
+            }
+        },
         // Os pacotes de ferramentas (docs/pacotes.md): listar, instalar, remover, as origens,
         // montar a pasta de pacotes e preencher os hashes do manifesto.
         Some("packages") => packages(&args[1..]),

@@ -80,7 +80,9 @@ static GPUS: Mutex<Vec<Arc<VideoGpu>>> = Mutex::new(Vec::new());
 /// A placa em que os vídeos decodificam por padrão (o LUID do adaptador, como no
 /// [`GpuDevice::Direct3D11`]). `None` sem placa com decodificação.
 pub fn video_adapter() -> Option<i64> {
-    VideoGpu::get(None).map(|g| g.luid)
+    let gpu = VideoGpu::get(None)?;
+    // O dispositivo por software do Windows abre, mas não converte vídeo (uma máquina sem placa).
+    textures::converts(&gpu).then_some(gpu.luid)
 }
 
 fn luid_value(luid: LUID) -> i64 {

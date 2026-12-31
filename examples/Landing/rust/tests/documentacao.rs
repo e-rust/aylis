@@ -13,6 +13,13 @@ fn text(ui: &Ui, path: &str, prop: &str) -> String {
     }
 }
 
+/// O app em português: ele abre no idioma do sistema, que na máquina da CI é o inglês.
+fn app() -> Result<aylis::Application, aylis::Error> {
+    let mut app = landing::app()?;
+    aylis::Application::set_language(&mut app.ui, "pt-BR");
+    Ok(app)
+}
+
 /// Escolhe o item `item` de uma lista (como o clique) e dispara o `on_change`.
 fn choose(ui: &mut Ui, path: &str, item: &str) {
     let list = ui.find_path(path).unwrap();
@@ -24,7 +31,7 @@ fn choose(ui: &mut Ui, path: &str, item: &str) {
 
 #[test]
 fn a_documentacao_abre_em_tela_cheia_navega_busca_e_segue_os_links() {
-    let mut app = landing::app().expect("o app abre");
+    let mut app = app().expect("o app abre");
     let ui = &mut app.ui;
     let botao = ui.find_path("frmPrincipal.btnDocumentacao").unwrap();
     ui.fire(botao, "on_click", &EventArgs::None);
@@ -83,7 +90,7 @@ fn a_documentacao_abre_em_tela_cheia_navega_busca_e_segue_os_links() {
 #[test]
 fn os_botoes_extras_do_mouse_voltam_e_avancam_pelas_paginas() {
     use aylis::core::{Key, KeyEvent, Modifiers, PointerButton, PointerEvent};
-    let mut app = landing::app().expect("o app abre");
+    let mut app = app().expect("o app abre");
     let ui = &mut app.ui;
     let botao = ui.find_path("frmPrincipal.btnDocumentacao").unwrap();
     ui.fire(botao, "on_click", &EventArgs::None);
@@ -125,7 +132,7 @@ fn os_botoes_extras_do_mouse_voltam_e_avancam_pelas_paginas() {
 /// não usam), volta a imagem.
 #[test]
 fn a_component_page_shows_the_live_component_inside_the_page() {
-    let mut app = landing::app().expect("o app abre");
+    let mut app = app().expect("o app abre");
     let ui = &mut app.ui;
     let botao = ui.find_path("frmPrincipal.btnDocumentacao").unwrap();
     ui.fire(botao, "on_click", &EventArgs::None);
@@ -167,7 +174,7 @@ fn a_component_page_shows_the_live_component_inside_the_page() {
 /// volta à tela larga, o índice fica à esquerda de novo.
 #[test]
 fn on_the_phone_the_index_is_a_full_screen_menu() {
-    let app = landing::app().expect("o app abre");
+    let app = app().expect("o app abre");
     let mut h = app.headless();
     let botao = h.ui.find_path("frmPrincipal.btnDocumentacao").unwrap();
     h.ui.fire(botao, "on_click", &EventArgs::None);

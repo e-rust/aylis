@@ -505,6 +505,8 @@ fn run_exe(exe: &TestExe, limit: Duration) -> (Outcome, Duration) {
         // A saída dos que passaram também: é nela que vem a marca dos pulados.
         c.arg("--show-output");
         c.current_dir(&exe.manifest_dir).env("CARGO_MANIFEST_DIR", &exe.manifest_dir).env("CARGO_PKG_NAME", &exe.package);
+        // Os testes da IDE procuram os textos em português, seja qual for o idioma do sistema.
+        c.env("AYLIS_IDE_SYSTEM_LANG", "pt");
         c
     };
     let crashed = |why: String| Outcome { passed: 0, failed: 0, ignored: 0, failures: vec![why], flaky: false, crashed: true, timed_out: false, skipped: Vec::new() };

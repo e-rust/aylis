@@ -4106,3 +4106,15 @@ O que precisa de Mac, celular ou outro hardware está em
 
 600. **O Firebird e o Oracle no `Database`** (31/12). `FirebirdDriver` e `OracleDriver`, com as tabelas prontas da API e as migrações. Testados no Firebird 5.0.5 e no Oracle 26ai Free: tipos, transações, deadlock, pool, conexão derrubada, usuário na trigger e erros. O Firebird não pede nada instalado; o Oracle pede o Instant Client no servidor. Somam ao executável 0,79 MB e 0,46 MB. Limites em `docs/api.md`; testes em `databases`, no `aylis-db`.
      *Esperado:* uma API com o `Database` ligado a um `FirebirdDriver` lê e grava uma tabela pelo `ApiTable`.
+
+601. **O aviso do Rust mais novo** (31/12). O Aylis passou a pedir o Rust 1.101. A IDE mostra uma faixa quando há um Rust mais novo ou quando o instalado é antigo para o Aylis, e só atualiza depois do "Sim". No terminal, `aylis-tool rust-update` (`--check` só diz se há). O Linux do WSL também tem a versão conferida no Verificar ambiente. Testes `a_newer_rust_is_offered_and_waits_for_the_yes` e `rust_update`.
+     *Esperado:* quando sair o próximo Rust, a faixa aparece no dia; "Atualizar o Rust…" pergunta, e o andamento sai nas mensagens.
+
+602. **O texto que mudava um pixel de lugar ao rolar** (31/12). Com a escala da tela quebrada (celular Android, Linux), a letra que caía no meio de dois pixels ia para um ou para outro conforme a rolagem. Achado pela CI no Linux. Teste `scroll_fractional_scale`.
+     *Esperado:* rolar uma lista devagar num celular não deixa linhas de texto tremidas.
+
+603. **Duas compilações ao mesmo tempo que quebravam a seguinte** (31/12). Quando a pasta principal e a `target-lane1` compilavam a mesma biblioteca, as peças das duas se misturavam e o Rust recusava com "found possibly newer version of crate". Agora as duas só trocam peças quando o que têm em comum é igual. Teste `linked_units_share_the_file_and_the_rest_is_copied`.
+     *Esperado:* executar dois projetos ao mesmo tempo, várias vezes, sem esse erro.
+
+604. **O `McpServer` do app fecha a porta na hora** (31/12). Desligar e ligar em seguida podia achar a porta ainda ocupada. Teste `only_local_clients_with_the_token`.
+     *Esperado:* mudar a porta ou o token com o servidor ligado não dá "porta em uso".

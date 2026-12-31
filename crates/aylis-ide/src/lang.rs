@@ -39,9 +39,11 @@ fn catalog(code: &str) -> Option<&'static str> {
     })
 }
 
-/// O idioma do sistema entre os da IDE (`pt` se não houver).
+/// O idioma do sistema entre os da IDE (`pt` se não houver). `AYLIS_IDE_SYSTEM_LANG` faz o papel dele nos
+/// testes, que procuram os textos em português também num sistema em inglês.
 pub fn system_language() -> &'static str {
-    let tag = sys_locale::get_locale().unwrap_or_default().to_lowercase();
+    let given = std::env::var("AYLIS_IDE_SYSTEM_LANG").ok().filter(|v| !v.is_empty());
+    let tag = given.or_else(sys_locale::get_locale).unwrap_or_default().to_lowercase();
     let base = tag.split(['-', '_']).next().unwrap_or_default();
     LANGUAGES.iter().map(|(c, _)| *c).find(|c| *c == base).unwrap_or("pt")
 }
