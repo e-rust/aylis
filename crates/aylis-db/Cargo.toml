@@ -22,7 +22,7 @@ firebird = ["dep:rsfbclient-rust", "dep:rsfbclient-core"]
 oracle = ["dep:oracle"]
 
 [dependencies]
-aylis-core = { version = "=0.35.0", path = "../aylis-core", features = ["serde"] }
+aylis-core = { version = "=0.35.1", path = "../aylis-core", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
