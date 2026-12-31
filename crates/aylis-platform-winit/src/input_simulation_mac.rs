@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use aylis_core::input_simulation::SimulatedInput;
 use aylis_core::{KeyCode, PointerButton};
 use objc2_foundation::NSPoint;
+use winit::keyboard::PhysicalKey;
+use winit::platform::scancode::PhysicalKeyExtScancode;
 
 type Ref = *mut c_void;
 
@@ -115,6 +117,13 @@ impl System {
         }
     }
 
+    fn key(&mut self, native: u32, code: KeyCode, down: bool) {
+        let flag = modifier(code);
+        if down { self.flags |= flag } else { self.flags &= !flag }
+        // SAFETY: a fonte está viva.
+        self.post(unsafe { CGEventCreateKeyboardEvent(self.source, native as u16, down) });
+    }
+
     fn position(&self) -> NSPoint {
         // SAFETY: o evento vazio traz a posição do mouse e é solto aqui.
         unsafe {
@@ -158,11 +167,9 @@ impl System {
             }
             SimulatedInput::Key { code, down } => {
                 let native = super::native_code(*code).ok_or_else(|| super::unknown_key(*code))?;
-                let flag = modifier(*code);
-                if *down { self.flags |= flag } else { self.flags &= !flag }
-                // SAFETY: a fonte está viva.
-                self.post(unsafe { CGEventCreateKeyboardEvent(self.source, native as u16, *down) });
+                self.key(native, *code, *down);
             }
+            SimulatedInput::NativeKey { code, down } => self.key(*code, crate::input::code(PhysicalKey::from_scancode(*code)), *down),
             SimulatedInput::Text(text) => {
                 for c in text.chars() {
                     // O Return e o Tab como tecla; o resto, pelo texto, sem os modificadores.

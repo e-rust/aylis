@@ -141,7 +141,9 @@ fn linux_wsl(project: &Project, _options: &Options, control: &Control, sink: Sin
     let distro = crate::wsl::distro().ok_or("nenhuma distribuição Linux no WSL (Ferramentas → Verificar ambiente instala o Ubuntu)")?;
     // Compila na pasta-espelho.
     let script = crate::wsl::run_script(project);
-    match crate::wsl::run(&distro, &script, control, sink, true)? {
+    let code = crate::wsl::run(&distro, &script, control, sink, true)?;
+    crate::wsl_disk::after_build(&distro, sink);
+    match code {
         Some(0) | None => Ok("Programa terminou.".into()),
         Some(3) => Err("o Rust não está instalado no Linux do WSL (Ferramentas → Verificar ambiente instala)".into()),
         Some(c) => Err(format!("terminou com código {c} (a compilação ou o programa; veja as mensagens)")),

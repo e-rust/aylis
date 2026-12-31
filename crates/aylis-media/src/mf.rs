@@ -30,6 +30,8 @@ use crate::audio::{AudioOpener, AudioSource};
 use crate::video::{AUTO_CPU_MAX_PIXELS, Frame, GpuFrame, GpuFrameSource, MediaSource, VideoDecode, VideoDecoder, VideoDecoderFactory, VideoInfo};
 
 mod packets;
+#[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
+pub(crate) mod textures;
 mod samples;
 pub(crate) use packets::open as open_packets;
 
@@ -519,15 +521,15 @@ impl TexturePath {
 
     /// Converte o quadro decodificado (na placa) numa textura compartilhada.
     fn convert(&mut self, sample: &IMFSample, key: ProcessorKey, fps: f64, time: f64) -> Result<Frame, String> {
-        // SAFETY: COM do Media Foundation e do Direct3D 11; o `pInputSurface` da estrutura
-        // é solto à mão depois da conversão (ManuallyDrop).
+        let (decoded, index) = sample_texture(sample)?;
+        self.convert_texture(&decoded, index, key, fps, time)
+    }
+
+    /// O mesmo, com a textura do decodificador e a posição do quadro nela.
+    fn convert_texture(&mut self, decoded: &ID3D11Texture2D, index: u32, key: ProcessorKey, fps: f64, time: f64) -> Result<Frame, String> {
+        // SAFETY: COM do Direct3D 11; o `pInputSurface` da estrutura é solto à mão depois da
+        // conversão (ManuallyDrop).
         unsafe {
-            let buffer = sample.GetBufferByIndex(0).map_err(err)?;
-            let dxgi: IMFDXGIBuffer = buffer.cast().map_err(|_| "o quadro não está na placa de vídeo".to_string())?;
-            let mut raw = std::ptr::null_mut();
-            dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw).map_err(err)?;
-            let decoded = ID3D11Texture2D::from_raw(raw);
-            let index = dxgi.GetSubresourceIndex().map_err(err)?;
             self.processor(key, fps)?;
             let size = key.2;
             let slot = self.slot(size)?;
@@ -538,7 +540,7 @@ impl TexturePath {
                 Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: index } },
             };
             let mut input = None;
-            self.video_device.CreateVideoProcessorInputView(&decoded, &p.enumerator, &in_desc, Some(&mut input)).map_err(err)?;
+            self.video_device.CreateVideoProcessorInputView(decoded, &p.enumerator, &in_desc, Some(&mut input)).map_err(err)?;
             let mut stream = D3D11_VIDEO_PROCESSOR_STREAM { Enable: true.into(), pInputSurface: std::mem::ManuallyDrop::new(input), ..Default::default() };
             // A correção de cor: o conversor escreve na textura de passagem, e o shader dela, na
             // textura do canvas.
@@ -584,6 +586,18 @@ impl TexturePath {
             };
             Ok(Frame::texture(GpuFrame::new(surface, TextureFrame { slot }), time))
         }
+    }
+}
+
+/// A textura de um quadro decodificado na placa, e a posição dele nela.
+fn sample_texture(sample: &IMFSample) -> Result<(ID3D11Texture2D, u32), String> {
+    // SAFETY: COM do Media Foundation; a textura que ele devolve vem com uma referência nossa.
+    unsafe {
+        let buffer = sample.GetBufferByIndex(0).map_err(err)?;
+        let dxgi: IMFDXGIBuffer = buffer.cast().map_err(|_| "o quadro não está na placa de vídeo".to_string())?;
+        let mut raw = std::ptr::null_mut();
+        dxgi.GetResource(&ID3D11Texture2D::IID, &mut raw).map_err(err)?;
+        Ok((ID3D11Texture2D::from_raw(raw), dxgi.GetSubresourceIndex().map_err(err)?))
     }
 }
 

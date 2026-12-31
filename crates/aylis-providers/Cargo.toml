@@ -31,8 +31,11 @@ documents = ["docs-pdf", "docs-sheets", "docs-text"]
 hunspell = ["dep:spellbook"]
 # O reconhecimento de texto em imagem (`TextRecognizer`, `WindowsOcr` e `TesseractOcr`): no
 # Windows, o `Windows.Media.Ocr` do sistema (WinRT); no macOS, o Vision (pelo runtime do
-# Objective-C); no Linux, o Tesseract (carregado na hora); nas outras plataformas o padrão recusa.
-ocr = ["dep:libc", "dep:objc2", "dep:objc2-foundation", "dep:windows", "windows/Foundation", "windows/Foundation_Collections", "windows/Globalization", "windows/Graphics_Imaging", "windows/Media_Ocr", "windows/Storage_Streams"]
+# Objective-C); no Linux, o Tesseract (carregado na hora); no Android e no iPhone, o ML Kit.
+ocr = ["ml", "dep:libc", "dep:objc2", "dep:objc2-foundation", "dep:windows", "windows/Foundation", "windows/Foundation_Collections", "windows/Globalization", "windows/Graphics_Imaging", "windows/Media_Ocr", "windows/Storage_Streams"]
+# O ML Kit do Google nos componentes de aprendizado de máquina: no Android, pelo Java que o
+# `aylis-tool` põe no app; no iPhone, pelos frameworks do Google. Nas outras, não faz nada.
+ml = ["dep:jni", "dep:ndk-context", "dep:objc2", "dep:objc2-foundation", "dep:block2"]
 websocket = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 
 [dependencies]
@@ -92,6 +95,17 @@ libc = { version = "0.2", optional = true }
 # mesmas versões do `aylis-platform-winit`.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.5", optional = true }
+objc2-foundation = { version = "0.2", optional = true, features = ["NSString", "NSGeometry", "NSRange"] }
+
+# O ML Kit do Android (feature `ml`), pelo JNI.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", optional = true }
+ndk-context = { version = "0.1", optional = true }
+
+# O ML Kit do iPhone (feature `ml`), pelo runtime do Objective-C.
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2 = { version = "0.5", optional = true }
+block2 = { version = "0.5", optional = true }
 objc2-foundation = { version = "0.2", optional = true, features = ["NSString", "NSGeometry", "NSRange"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

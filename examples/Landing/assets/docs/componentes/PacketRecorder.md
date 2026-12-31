@@ -12,7 +12,7 @@ Grava o que já chega comprimido (uma câmera, a tela remota) num MP4 ou num MKV
 |---|---|---|---|
 | `container` | Formato do arquivo | um de: `mp4`, `mkv` | O arquivo: `mp4` (abre em todo lugar; a queda no meio perde a gravação) ou `mkv` (o que já foi gravado sobrevive; a feature `media-mkv`, que a IDE liga sozinha). |
 | `record_video` | Gravar vídeo | lógico | Grava o vídeo. |
-| `video_codec` | Codec do vídeo | um de: `h264`, `h265` | O formato em que o vídeo chega (`h264` ou `h265`). |
+| `video_codec` | Codec do vídeo | um de: `h264`, `h265`, `av1`, `other` | O formato em que o vídeo chega (`h264` ou `h265`). |
 | `video_parameters` | Parâmetros do vídeo | texto | Os parâmetros do vídeo (VPS, SPS, PPS) que chegaram à parte, em base64: Annex-B, `avcC` ou `hvcC`. Vazio: os de dentro do primeiro quadro-chave. |
 | `record_audio` | Gravar o som | lógico | Grava o som. |
 | `audio_codec` | Codec do som | um de: `aac`, `pcm`, `alaw`, `ulaw` | O formato em que o som chega: `aac`, `pcm`, `alaw` ou `ulaw`. |

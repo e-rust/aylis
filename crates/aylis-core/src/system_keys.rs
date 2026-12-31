@@ -37,6 +37,8 @@ impl LockKeys {
 pub struct KeyboardCaptureRequest {
     /// O Alt+F4 também vai para o app (sem isso, fecha a janela, como sempre).
     pub alt_f4: bool,
+    /// Todas as teclas vêm da captura, na ordem em que foram apertadas (Windows).
+    pub all_keys: bool,
 }
 
 /// A plataforma sabe prender o teclado (Windows, X11 e Wayland).
@@ -83,7 +85,7 @@ impl Ui {
     }
 
     /// O que os componentes do form `form` pedem (`None`: nenhum pede). Com mais de um, o
-    /// Alt+F4 vai se um deles pedir.
+    /// Alt+F4 e todas as teclas vão se um deles pedir.
     pub fn keyboard_capture(&self, form: ComponentId) -> Option<KeyboardCaptureRequest> {
         let state = self.extension_ref::<CaptureState>()?;
         let mut out: Option<KeyboardCaptureRequest> = None;
@@ -91,6 +93,7 @@ impl Ui {
             if self.contains(*id) && self.root_of(*id) == form {
                 let merged = out.get_or_insert_with(KeyboardCaptureRequest::default);
                 merged.alt_f4 |= request.alt_f4;
+                merged.all_keys |= request.all_keys;
             }
         }
         out

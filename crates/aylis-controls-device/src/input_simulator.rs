@@ -20,6 +20,7 @@ use aylis_core::{Component, EventArgs, EventCtx, KeyCode, MethodInfo, PointerBut
 /// - `wheel(x, y)` em dentes: `y` positivo rola para baixo;
 /// - `key_down`, `key_up` e `key_press` com a tecla física pelo nome do [`KeyCode`] (`KeyA`,
 ///   `Enter`, `ControlLeft`): a posição no teclado, seja qual for o layout;
+/// - `native_key(code, down)`: a tecla pelo código do sistema (o scancode), como outra máquina a mandou;
 /// - `press_shortcut("Ctrl+Shift+S")`: a combinação inteira;
 /// - `type_text("Olá")`: o texto, seja qual for o layout.
 ///
@@ -97,6 +98,12 @@ impl InputSimulator {
 
     pub fn key_up(&mut self, code: KeyCode) -> Result<(), String> {
         self.send(vec![SimulatedInput::Key { code, down: false }])
+    }
+
+    /// A tecla pelo código do sistema (o scancode do Windows, com o `0xE000` da estendida; o do evdev
+    /// no Linux; o `kVK_` do macOS): a que veio assim de outra máquina.
+    pub fn native_key(&mut self, code: u32, down: bool) -> Result<(), String> {
+        self.send(vec![SimulatedInput::NativeKey { code, down }])
     }
 
     /// Aperta e solta a tecla.
@@ -265,6 +272,7 @@ impl Component for InputSimulator {
             MethodInfo::new("key_down", &[PropKind::String], None).params(&["key"]),
             MethodInfo::new("key_up", &[PropKind::String], None).params(&["key"]),
             MethodInfo::new("key_press", &[PropKind::String], None).params(&["key"]),
+            MethodInfo::new("native_key", &[PropKind::Int, PropKind::Bool], None).params(&["code", "down"]),
             MethodInfo::new("press_shortcut", &[PropKind::String], None).params(&["shortcut"]),
             MethodInfo::new("type_text", &[PropKind::String], None).params(&["text"]),
             MethodInfo::new("release_all", &[], None),
@@ -292,6 +300,7 @@ impl Component for InputSimulator {
             "key_down" => self.key_down(key()?)?,
             "key_up" => self.key_up(key()?)?,
             "key_press" => self.key_press(key()?)?,
+            "native_key" => self.native_key(int(0).max(0) as u32, args.get(1).and_then(|v| v.to_bool().ok()).unwrap_or(false))?,
             "press_shortcut" => self.press_shortcut(&text(0))?,
             "type_text" => self.type_text(&text(0))?,
             "release_all" => self.release_all(),

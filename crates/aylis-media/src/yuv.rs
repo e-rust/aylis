@@ -34,6 +34,7 @@ pub(crate) struct Plane<'a> {
     pub stride: usize,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Yuv<'a> {
     pub width: usize,
     pub height: usize,
@@ -50,6 +51,14 @@ pub(crate) struct Yuv<'a> {
     pub matrix: Matrix,
     /// O brilho vai de 0 a 255 (senão, de 16 a 235).
     pub full: bool,
+}
+
+/// Em quantas threads converter: uma a cada 300 mil pixels (o vídeo pequeno, e a parede de câmeras,
+/// numa só), até 8.
+fn threads(pixels: usize) -> usize {
+    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let cores = *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+    (pixels / 300_000).clamp(1, 8).min(cores)
 }
 
 impl Yuv<'_> {
@@ -75,26 +84,47 @@ impl Yuv<'_> {
         let gv = table(&|v| -c(v) * 2.0 * kr * (1.0 - kr) / kg);
         let bu = table(&|v| c(v) * 2.0 * (1.0 - kb));
         let clamp = |v: i32| (v >> 16).clamp(0, 255) as u8;
-        for (row, line) in out.chunks_exact_mut(self.width * 4).take(self.height).enumerate() {
-            let y = &self.y.data[row * self.y.stride..];
-            let at = (row >> self.shift.1) * self.u.stride;
-            let (u, v) = (&self.u.data[at..], &self.v.data[(row >> self.shift.1) * self.v.stride..]);
-            let mut paint = |sample: &dyn Fn(&[u8], usize) -> usize| {
-                // Uma cor vale por `1 << shift` pixels.
-                for (i, pixels) in line.chunks_mut(4 << self.shift.0).enumerate() {
-                    let (cu, cv) = (sample(u, i * self.step), sample(v, i * self.step));
-                    let (r, g, b) = (rv[cv], gu[cu] + gv[cv], bu[cu]);
-                    for (k, p) in pixels.chunks_exact_mut(4).enumerate() {
-                        let l = luma[sample(y, (i << self.shift.0) + k)];
-                        p.copy_from_slice(&[clamp(l + b), clamp(l + g), clamp(l + r), 255]);
+        let rows = |first: usize, out: &mut [u8]| {
+            for (row, line) in out.chunks_exact_mut(self.width * 4).enumerate().map(|(i, l)| (first + i, l)) {
+                let y = &self.y.data[row * self.y.stride..];
+                let at = (row >> self.shift.1) * self.u.stride;
+                let (u, v) = (&self.u.data[at..], &self.v.data[(row >> self.shift.1) * self.v.stride..]);
+                let mut paint = |sample: &dyn Fn(&[u8], usize) -> usize| {
+                    // Uma cor vale por `1 << shift` pixels.
+                    for (i, pixels) in line.chunks_mut(4 << self.shift.0).enumerate() {
+                        let (cu, cv) = (sample(u, i * self.step), sample(v, i * self.step));
+                        let (r, g, b) = (rv[cv], gu[cu] + gv[cv], bu[cu]);
+                        for (k, p) in pixels.chunks_exact_mut(4).enumerate() {
+                            let l = luma[sample(y, (i << self.shift.0) + k)];
+                            p.copy_from_slice(&[clamp(l + b), clamp(l + g), clamp(l + r), 255]);
+                        }
                     }
+                };
+                match self.wide {
+                    None => paint(&|d, i| usize::from(d[i])),
+                    Some(down) => paint(&|d, i| usize::from(u16::from_le_bytes([d[i * 2], d[i * 2 + 1]]) >> down).min(255)),
                 }
-            };
-            match self.wide {
-                None => paint(&|d, i| usize::from(d[i])),
-                Some(down) => paint(&|d, i| usize::from(u16::from_le_bytes([d[i * 2], d[i * 2 + 1]]) >> down).min(255)),
             }
+        };
+        let out = &mut out[..self.width * self.height * 4];
+        let threads = threads(self.width * self.height);
+        if threads < 2 {
+            rows(0, out);
+            return Some(());
         }
+        // Em faixas de linhas. A primeira fica nesta thread.
+        let band = self.height.div_ceil(threads);
+        std::thread::scope(|s| {
+            let mut bands = out.chunks_mut(band * self.width * 4).enumerate();
+            let first = bands.next();
+            for (i, part) in bands {
+                let rows = &rows;
+                s.spawn(move || rows(i * band, part));
+            }
+            if let Some((_, part)) = first {
+                rows(0, part);
+            }
+        });
         Some(())
     }
 }
@@ -141,6 +171,18 @@ mod tests {
         let widen = |d: &[u8], up: u32| d.iter().flat_map(|&b| (u16::from(b) << up).to_le_bytes()).collect::<Vec<u8>>();
         let (y8, uv8) = (widen(&y, 8), widen(&uv, 8));
         assert_eq!(run(Yuv { y: plane(&y8, 16), u: plane(&uv8, 16), v: plane(&uv8[2..], 16), step: 2, wide: Some(8), ..base() }), planar);
+        // Em faixas, com mais linhas que threads e um resto: o mesmo que linha a linha.
+        let (w, h) = (1000usize, 1501usize);
+        let y: Vec<u8> = (0..w * h).map(|i| (i * 7 / 5) as u8).collect();
+        let uv: Vec<u8> = (0..w * h.div_ceil(2)).map(|i| (i * 11 / 3) as u8).collect();
+        let whole = Yuv { width: w, height: h, y: plane(&y, w), u: plane(&uv, w), v: plane(&uv[1..], w), step: 2, ..base() };
+        let mut out = vec![0; w * h * 4];
+        whole.to_bgra(&mut out).unwrap();
+        for row in (0..h - 1).step_by(2) {
+            let mut two = vec![0; w * 2 * 4];
+            Yuv { height: 2, y: plane(&y[row * w..], w), u: plane(&uv[row / 2 * w..], w), v: plane(&uv[row / 2 * w + 1..], w), ..whole }.to_bgra(&mut two).unwrap();
+            assert!(out[row * w * 4..][..two.len()] == two, "linha {row}");
+        }
         // Cortado: recusa, sem pânico.
         assert!(Yuv { y: plane(&y[..20], 8), ..base() }.to_bgra(&mut vec![0; w * h * 4]).is_none());
     }

@@ -10,7 +10,7 @@ O reconhecimento de texto em imagem. Não visual: `recognize(image)` devolve o n
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `provider` | Provedor | componente | O provedor do OCR (vazio: o do sistema, o `WindowsOcr` no Windows, o Vision no macOS e o `TesseractOcr` no Linux). |
+| `provider` | Provedor | componente | O provedor do OCR (vazio: o do sistema, o `WindowsOcr` no Windows, o Vision no macOS, o `TesseractOcr` no Linux e o `MlKitOcr` no Android e no iPhone). |
 | `language` | Idioma | texto | A língua do texto, em BCP-47 (`pt-BR`, `en-US`); vazio: a do sistema. |
 
 ## Eventos

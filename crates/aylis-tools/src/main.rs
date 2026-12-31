@@ -5,6 +5,7 @@
 //! aylis-tool run <projeto.aylisproj> [--target ...] [--device] [--serial s] [--coverage]
 //! aylis-tool publish <projeto.aylisproj> [--target ...] [--out pasta] [--debug] [--features a,b] [--abis arm64-v8a,armeabi-v7a]
 //! aylis-tool clean [--days 7] [--target pasta] [--project projeto.aylisproj]
+//! aylis-tool wsl-disk [--clean] [--compact] [--move [pasta]] [--distro nome]
 //! aylis-tool installer-ide [--out pasta] [--skip-build] [--with-packages nome,...|all]
 //! aylis-tool tool-package [--binaries pasta] [--out pasta]   o aylis-tool com o MCP num zip, sem a IDE
 //! aylis-tool versions [core|ide|tool x.y.z]   as três versões do repositório do Aylis (docs/versoes.md)
@@ -248,6 +249,11 @@ fn main() -> ExitCode {
             println!("{} ({} bytes, SHA-256 {}); o manifesto foi atualizado. Ponha o arquivo na pasta de pacotes (aylis-tool packages pack) e no espelho.", built.archive.display(), built.size, built.sha256);
             Ok(())
         })(),
+        // As bibliotecas do Maven que o ML Kit pede: resolve as dependências e regrava
+        // resources/android-libs.lock.json, com o SHA-256 de cada arquivo.
+        Some("android-libs") => aylis_tools::android_libs::update_lock(&aylis_tools::aylis_root().join("resources").join("android-libs.lock.json"), &mut |s| println!("{s}")),
+        // As do ML Kit no iPhone: confere as versões no CocoaPods e regrava resources/ios-libs.lock.json.
+        Some("ios-libs") => aylis_tools::ios_libs::update_lock(&aylis_tools::aylis_root().join("resources").join("ios-libs.lock.json"), &mut |s| println!("{s}")),
         // Os documentos de teste do aylis-docview (PDF, XLSX, DOCX montados à mão).
         Some("test-docs") => {
             let dir = aylis_tools::aylis_root().join("crates").join("aylis-docview").join("tests").join("data");
@@ -566,6 +572,34 @@ fn main() -> ExitCode {
             }
             Ok(())
         })(),
+        // O espaço do Linux do WSL: sem opção, mostra; as outras mudam (a compactação e a mudança de
+        // lugar desligam o WSL inteiro, o Docker inclusive).
+        Some("wsl-disk") => (|| -> Result<(), String> {
+            use aylis_tools::wsl_disk;
+            let distro = value_of(&args, "--distro").or_else(aylis_tools::wsl::distro).ok_or("nenhuma distribuição Linux no WSL")?;
+            let gb = |b: u64| format!("{:.1} GB", b as f64 / (1024.0 * 1024.0 * 1024.0));
+            let has = |name: &str| args.iter().any(|a| a == name);
+            if has("--clean") {
+                let r = wsl_disk::clean(&distro)?;
+                println!("{distro}: {} unidades que nenhum programa usa mais, {}", r.units, gb(r.bytes));
+            }
+            if has("--compact") {
+                println!("desligando o WSL e compactando o disco virtual…");
+                let (before, after) = wsl_disk::compact(&distro)?;
+                println!("{} → {}", gb(before), gb(after));
+            }
+            if has("--move") {
+                let to = value_of(&args, "--move").filter(|v| !v.starts_with("--")).map(PathBuf::from).unwrap_or_else(|| wsl_disk::default_place(&distro));
+                println!("desligando o WSL e levando o disco virtual para {} (leva minutos)…", to.display());
+                wsl_disk::move_to(&distro, &to)?;
+            }
+            let disk = wsl_disk::disk(&distro).ok_or_else(|| format!("não achei o disco virtual do {distro}"))?;
+            println!("{distro}: {} em {}", gb(disk.bytes), disk.file.display());
+            if let Some(a) = wsl_disk::disk(&distro).and_then(wsl_disk::advice) {
+                println!("⚠ {}", wsl_disk::notice(&a));
+            }
+            Ok(())
+        })(),
         // O instalador da IDE (dist/aylis-ide-<versão>-setup.exe). Rode pelo `cargo run`: o aylis-tool em
         // release não pode se sobrescrever enquanto está aberto.
         // A auditoria das dependências (cargo deny, regras em deny.toml).
@@ -788,7 +822,7 @@ fn main() -> ExitCode {
             println!("pronto: {}", published.main.display());
             Ok(())
         }),
-        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] [--store] [--upload] [--build n] [--brotli] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | docs".into()),
+        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] [--store] [--upload] [--build n] [--brotli] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | wsl-disk [--clean] [--compact] [--move [pasta]] [--distro nome] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | android-libs | ios-libs | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | docs".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

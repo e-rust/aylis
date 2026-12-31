@@ -320,6 +320,8 @@ fn cargo_once(
     }
     let mut command = Command::new(program);
     without_package_env(&mut command);
+    // O que vem depois do `--` (os argumentos do compilador, no `cargo rustc`) tem de ir no fim.
+    let (args, last) = args.split_at(args.iter().position(|a| *a == "--").unwrap_or(args.len()));
     command.args(args).args(["--message-format=json", "--color", "never"]).current_dir(dir);
     // Dependências sem informação de depuração (os .pdb delas passam de gigabytes); o
     // código do projeto continua depurável.
@@ -338,6 +340,7 @@ fn cargo_once(
     if !write_cargo_config(dir, &main, static_crt) && static_crt {
         command.args(["--config", &format!("target.'{STATIC_CRT_TARGET}'.{STATIC_CRT_FLAGS}")]);
     }
+    command.args(last);
     let mut out = CargoOutput::default();
     let mut success = None;
     // O que esta compilação usou, para o índice da limpeza (mesmo se falhar: o que compilou

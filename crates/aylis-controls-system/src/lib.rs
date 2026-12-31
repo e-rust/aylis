@@ -25,7 +25,7 @@ pub use folder_watcher::{FOLDER_CHANGE, FOLDER_CHANGE_EVENT, FolderChange, Folde
 mod processes;
 pub use processes::{PROCESS_INFO, ProcessInfo, ProcessWatcher, processes};
 mod awake;
-pub use awake::{AwakeGuard, KeepAwake, keep_awake};
+pub use awake::{AwakeGuard, KeepAwake, keep_awake, wake_display};
 mod gpu_usage;
 pub use gpu_usage::gpu_usage;
 mod helper_process;
@@ -443,6 +443,7 @@ impl Component for ApplicationEvents {
             MethodInfo::new("run_elevated", &[PropKind::String, PropKind::List, PropKind::Bool], None).params(&["program", "arguments", "hidden"]),
             MethodInfo::new("firewall_status", &[], Some(PropKind::Record(&aylis_core::firewall::FIREWALL_STATUS_RECORD))),
             MethodInfo::new("firewall_allow", &[PropKind::Bool], None).params(&["public"]),
+            MethodInfo::new("wake_display", &[], None),
             MethodInfo::new("gpu_usage", &[], Some(PropKind::Float)),
             MethodInfo::new("disk_space", &[PropKind::String], Some(PropKind::Record(&DISK_SPACE_RECORD))).params(&["path"]),
             MethodInfo::new("resource_usage", &[], Some(PropKind::Record(&RESOURCE_USAGE_RECORD))),
@@ -511,6 +512,10 @@ impl Component for ApplicationEvents {
                     let change = FirewallChange { allowed: status.allowed, block: aylis_core::PropEnum::name(status.block).into(), public_network: status.public_network, error };
                     ui.fire(id, "on_firewall_change", &EventArgs::Text(serde_json::to_string(&change).unwrap_or_default()));
                 });
+                PropValue::Null
+            }
+            "wake_display" => {
+                wake_display()?;
                 PropValue::Null
             }
             "gpu_usage" => PropValue::Float(gpu_usage()),

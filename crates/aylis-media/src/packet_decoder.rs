@@ -1,9 +1,10 @@
 //! O vídeo que chega por pacotes (a câmera IP, a tela remota) decodificado em quadros: o app entrega
-//! o H.264 ou o H.265 e o [`VideoPacketDecoder`] mostra num [`VideoPlayer`] ou devolve os quadros.
+//! o H.264, o H.265 ou o AV1 e o [`VideoPacketDecoder`] mostra num [`VideoPlayer`] ou devolve os quadros.
 //!
 //! Quem decodifica é um [`PacketDecoder`]: o do sistema (Media Foundation, GStreamer, VideoToolbox,
 //! MediaCodec) ou o do `provider` do componente, como o `FfmpegPacketDecoder` (a feature `ffmpeg`).
-//! Um provedor próprio é um componente que responde à mensagem [`PacketDecoderRequest`].
+//! Um provedor próprio é um componente que responde à mensagem [`PacketDecoderRequest`]; com o codec
+//! `other`, ele recebe os pacotes como vieram, e o formato é só dele.
 //!
 //! Um atraso não se acumula: com a fila cheia, os pacotes que chegam caem fora até o próximo
 //! quadro-chave, e o app é avisado (`on_keyframe_needed`) para pedir um à origem.
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 use aylis_core::messages::t;
 use aylis_core::{Component, ComponentId, EventArgs, EventCtx, GpuDevice, MethodInfo, Poster, PropKind, PropValue, Ui, properties};
 
+use crate::av1::Av1State;
 use crate::h26x::{self, PacketVideoCodec, Parameters};
 use crate::packet_recorder::{bytes_arg, time_arg};
 use crate::video::{Frame, FrameSink, VideoDecode};
@@ -35,7 +37,10 @@ pub struct PacketDecoderOptions {
     pub height: u32,
     /// Quantos quadros podem sair fora da ordem de entrada (os B); `None`: o vídeo não diz.
     pub reorder: Option<u32>,
-    /// Os parâmetros (VPS, SPS, PPS) em Annex-B. Vão também no começo de cada quadro-chave.
+    /// O vídeo é 4:4:4 (a cor em cada pixel, o texto nítido da tela remota).
+    pub yuv444: bool,
+    /// Os parâmetros (VPS, SPS, PPS) em Annex-B; no AV1, o OBU do cabeçalho da sequência. Vão também
+    /// no começo de cada quadro-chave. Vazio no `other`.
     pub parameters: Vec<u8>,
 }
 
@@ -50,7 +55,7 @@ pub struct PacketDecoderTarget {
 
 /// Um decodificador de pacotes. Nasce e vive numa thread só (a do [`VideoPacketDecoder`]).
 pub trait PacketDecoder {
-    /// Entrega um quadro comprimido inteiro, em Annex-B, com o instante dele em segundos.
+    /// Entrega um quadro comprimido inteiro (em Annex-B; no AV1, os OBUs; no `other`, como veio), com o instante dele em segundos.
     fn push(&mut self, packet: &[u8], time: f64) -> Result<(), String>;
     /// O próximo quadro pronto, na ordem de mostrar, esperando até `wait`. `None`: ainda não há.
     fn next_frame(&mut self, wait: Duration) -> Result<Option<Frame>, String>;
@@ -100,6 +105,12 @@ impl PacketDecoderFactory for SystemPacketDecoder {
     }
 
     fn open(&self, options: &PacketDecoderOptions) -> Result<Box<dyn PacketDecoder>, String> {
+        if options.codec == PacketVideoCodec::Other || cfg!(target_vendor = "apple") && options.codec == PacketVideoCodec::Av1 {
+            return Err(aylis_core::messages::tf("o decodificador do sistema não aceita o formato {0}: ligue um provedor", &[&options.codec.label()]));
+        }
+        if options.yuv444 && cfg!(any(windows, target_os = "android")) {
+            return Err(aylis_core::messages::tf("o decodificador do sistema não aceita o formato {0}: ligue um provedor", &[&format!("{} 4:4:4", options.codec.label())]));
+        }
         #[cfg(windows)]
         return crate::mf::open_packets(options);
         #[cfg(target_os = "linux")]
@@ -169,6 +180,7 @@ struct State {
     factory: Arc<dyn PacketDecoderFactory>,
     outlet: Outlet,
     parameters: Parameters,
+    av1: Av1State,
     /// Só um quadro-chave serve agora.
     waiting: bool,
     /// A thread; solto, ela acaba.
@@ -196,6 +208,7 @@ impl Shared {
         s.jobs = None;
         s.waiting = true;
         s.parameters = Parameters::default();
+        s.av1 = Av1State::default();
         change(&mut s);
     }
 }
@@ -204,23 +217,81 @@ impl Shared {
 #[derive(Clone)]
 pub struct PacketDecoderSink(Arc<Shared>);
 
+/// Um pacote lido: o que vai ao decodificador e o que se sabe dele.
+struct Prepared {
+    data: Vec<u8>,
+    key: bool,
+    /// É um quadro-chave com tudo o que o decodificador precisa para começar.
+    complete: bool,
+    size: (u32, u32),
+    reorder: Option<u32>,
+    yuv444: bool,
+    parameters: Vec<u8>,
+}
+
+impl State {
+    /// `None`: o pacote não tem imagem.
+    fn prepare(&mut self, packet: &[u8], key: bool) -> Option<Prepared> {
+        let codec = self.codec;
+        match codec {
+            PacketVideoCodec::Other => Some(Prepared { data: packet.to_vec(), key, complete: key, size: (0, 0), reorder: None, yuv444: false, parameters: Vec::new() }),
+            PacketVideoCodec::Av1 => {
+                let read = self.av1.read(packet)?;
+                let sequence = self.av1.sequence;
+                Some(Prepared {
+                    data: read.data,
+                    key: read.key,
+                    complete: read.key && sequence.is_some(),
+                    size: sequence.map_or((0, 0), |s| (s.width, s.height)),
+                    reorder: None,
+                    yuv444: sequence.is_some_and(|s| s.yuv444),
+                    parameters: if read.key { self.av1.header().to_vec() } else { Vec::new() },
+                })
+            }
+            PacketVideoCodec::H264 | PacketVideoCodec::H265 => {
+                let nals = h26x::nals(packet);
+                self.parameters.update(codec, &nals);
+                if !nals.iter().any(|n| codec.is_picture(n)) {
+                    return None;
+                }
+                let key = h26x::is_keyframe(codec, &nals);
+                let sps = self.parameters.sps(codec);
+                let parameters = if key { h26x::annex_b(self.parameters.nals.iter().map(Vec::as_slice)) } else { Vec::new() };
+                // Os parâmetros vão no começo de todo quadro-chave, uma vez só.
+                let mut data = parameters.clone();
+                data.extend(h26x::annex_b(nals.into_iter().filter(|n| !key || !codec.is_parameter(n))));
+                Some(Prepared {
+                    data,
+                    key,
+                    complete: key && self.parameters.complete(codec),
+                    size: sps.map_or((0, 0), |s| (s.width, s.height)),
+                    reorder: sps.and_then(|s| s.reorder),
+                    yuv444: sps.is_some_and(|s| s.chroma == 3),
+                    parameters,
+                })
+            }
+        }
+    }
+}
+
 impl PacketDecoderSink {
-    /// Um quadro comprimido inteiro (todos os NALs dele), em Annex-B ou em tamanho e NAL, com o
-    /// instante em que aparece, em segundos. Devolve `false` com o que não serve: antes do primeiro
-    /// quadro-chave, ou com a fila cheia, até o próximo.
+    /// Um quadro comprimido inteiro, com o instante em que aparece, em segundos: no H.264 e no H.265,
+    /// todos os NALs dele, em Annex-B ou em tamanho e NAL; no AV1, todos os OBUs, com o tamanho em cada
+    /// um. Devolve `false` com o que não serve: antes do primeiro quadro-chave, ou com a fila cheia,
+    /// até o próximo. No codec `other`, vale como quadro-chave (veja [`push_keyed`](Self::push_keyed)).
     pub fn push(&self, packet: &[u8], time: f64) -> bool {
+        self.push_keyed(packet, time, true)
+    }
+
+    /// Como o [`push`](Self::push), dizendo se é um quadro-chave: para o codec `other`, que o Aylis não
+    /// lê. Nos outros, quem diz é o próprio pacote.
+    pub fn push_keyed(&self, packet: &[u8], time: f64, key: bool) -> bool {
         let mut s = self.0.lock();
         if s.closed {
             return false;
         }
-        let codec = s.codec;
-        let nals = h26x::nals(packet);
-        s.parameters.update(codec, &nals);
-        if !nals.iter().any(|n| codec.is_picture(n)) {
-            return false;
-        }
-        let key = h26x::is_keyframe(codec, &nals);
-        if s.waiting && !(key && s.parameters.complete(codec)) {
+        let Some(p) = s.prepare(packet, key) else { return false };
+        if s.waiting && !p.complete {
             return false;
         }
         if self.0.queued.load(Ordering::Acquire) >= QUEUE {
@@ -230,22 +301,17 @@ impl PacketDecoderSink {
             return false;
         }
         s.waiting = false;
-        let size = s.parameters.sps(codec);
-        let list = s.parameters.nals.iter().map(Vec::as_slice);
-        let parameters = if key { h26x::annex_b(list) } else { Vec::new() };
-        // Os parâmetros vão no começo de todo quadro-chave, uma vez só.
-        let mut data = parameters.clone();
-        data.extend(h26x::annex_b(nals.into_iter().filter(|n| !key || !codec.is_parameter(n))));
         let options = PacketDecoderOptions {
-            codec,
+            codec: s.codec,
             decode: s.decode,
             low_latency: s.low_latency,
-            width: size.map_or(0, |s| s.width),
-            height: size.map_or(0, |s| s.height),
-            reorder: size.and_then(|s| s.reorder),
-            parameters,
+            width: p.size.0,
+            height: p.size.1,
+            reorder: p.reorder,
+            yuv444: p.yuv444,
+            parameters: p.parameters,
         };
-        self.send(&mut s, Job::Packet { data, time, key, options })
+        self.send(&mut s, Job::Packet { data: p.data, time, key: p.key, options })
     }
 
     /// Não vem mais nada: os quadros que o decodificador guardou saem.
@@ -370,6 +436,8 @@ impl Worker {
             let Some(frame) = d.next_frame(wait)? else { break };
             self.pending = self.pending.saturating_sub(1);
             self.delivered += 1;
+            // O provedor pode ter passado da placa para o processador.
+            self.shared.hardware.store(d.is_hardware(), Ordering::Relaxed);
             self.last_error.clear();
             self.outlet.deliver(frame);
             self.shared.frames.fetch_add(1, Ordering::Relaxed);
@@ -408,11 +476,11 @@ impl Worker {
     }
 }
 
-/// Decodifica o H.264 e o H.265 que o app recebe por pacotes, numa thread própria, e mostra no
+/// Decodifica o H.264, o H.265 e o AV1 que o app recebe por pacotes, numa thread própria, e mostra no
 /// [`VideoPlayer`] do `target` (ou entrega os quadros ao `on_frame` do código). Não visual; sem
 /// pacotes, nada roda.
 pub struct VideoPacketDecoder {
-    /// O formato dos pacotes (`h264` ou `h265`).
+    /// O formato dos pacotes: `h264`, `h265`, `av1` ou `other` (o que só o `provider` do app conhece). O AV1 usa o decodificador do sistema no Windows (a extensão de vídeo AV1), no Linux e no Android; o 4:4:4 (a cor em cada pixel) pede um provedor no Windows e no Android.
     pub codec: PacketVideoCodec,
     /// Onde decodificar: `auto` e `gpu` tentam a placa e caem no processador; `cpu`, só ele.
     pub decoder: VideoDecode,
@@ -435,6 +503,7 @@ impl Default for VideoPacketDecoder {
             factory: Arc::new(SystemPacketDecoder),
             outlet: Outlet { poster: None, player: None, handler: None },
             parameters: Parameters::default(),
+            av1: Av1State::default(),
             waiting: true,
             jobs: None,
             closed: false,
@@ -529,6 +598,7 @@ impl Component for VideoPacketDecoder {
     fn methods(&self) -> &'static [MethodInfo] {
         const METHODS: &[MethodInfo] = &[
             MethodInfo::new("write", &[PropKind::String, PropKind::Float], Some(PropKind::Bool)).params(&["packet_base64", "time"]),
+            MethodInfo::new("write_keyed", &[PropKind::String, PropKind::Float, PropKind::Bool], Some(PropKind::Bool)).params(&["packet_base64", "time", "key"]),
             MethodInfo::new("finish", &[], None),
             MethodInfo::new("reset", &[], None),
             MethodInfo::new("frames", &[], Some(PropKind::Int)),
@@ -541,11 +611,12 @@ impl Component for VideoPacketDecoder {
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let sink = PacketDecoderSink(self.shared.clone());
         match method {
-            "write" => {
+            "write" | "write_keyed" => {
                 let packet = bytes_arg(args, 0)?;
                 let (factory, player) = Self::connect_parts(ctx.ui, ctx.id, self.target, self.provider)?;
                 self.plug(ctx.ui.poster(), ctx.id, factory, player);
-                Ok(PropValue::Bool(sink.push(&packet, time_arg(args, 1))))
+                let key = method == "write" || args.get(2).and_then(|v| v.to_bool().ok()).unwrap_or(false);
+                Ok(PropValue::Bool(sink.push_keyed(&packet, time_arg(args, 1), key)))
             }
             "finish" => {
                 sink.finish();

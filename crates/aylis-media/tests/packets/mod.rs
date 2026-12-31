@@ -1,5 +1,5 @@
 //! Os pacotes de verdade dos testes: 24 quadros de 320 x 192 a 10 por segundo, comprimidos pelo
-//! codificador do Windows, com um quadro-chave a cada 12. O quadro `i` é cinza com o brilho
+//! codificador do Windows (o AV1, pelo `rav1e`), com um quadro-chave a cada 12. O quadro `i` é cinza com o brilho
 //! `40 + 8 i`: o brilho do que sai diz qual quadro é.
 #![allow(dead_code)]
 

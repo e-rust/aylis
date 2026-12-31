@@ -601,9 +601,20 @@ impl Drop for CameraView {
     }
 }
 
+/// O quadro mais novo, para quem lê ao vivo (o `BarcodeScanner` com `source`).
+impl aylis_core::providers::FrameProvider for CameraView {
+    fn current_image(&self, _ui: &Ui) -> Option<Image> {
+        self.frames.lock().ok()?.queue.back().and_then(Frame::to_image)
+    }
+}
+
 impl Component for CameraView {
     fn class_name(&self) -> &'static str {
         "CameraView"
+    }
+
+    fn provided(&self) -> Option<aylis_core::providers::Provided<'_>> {
+        Some(aylis_core::providers::Provided::Frames(self))
     }
 
     fn control(&self) -> Option<&ControlBase> {

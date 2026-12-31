@@ -23,6 +23,10 @@ Imagem de um campo: campo `blob` com os bytes da imagem (PNG, JPEG...) ou campo 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `zoomable` | Ampliar com pinça | lógico | A pinça amplia e o dedo arrasta a imagem ampliada. |
+| `wheel_zoom` | Zoom pela roda | lógico | Com `zoomable`: a roda do mouse amplia em volta do ponteiro sem o Ctrl (o que está em volta não rola com o mouse em cima da imagem). |
+| `drag_pan` | Arrastar para mover | lógico | Com `zoomable`: o botão esquerdo do mouse arrasta a imagem ampliada, e dois cliques voltam à imagem inteira. |
+| `max_zoom` | Zoom máximo | número | A maior ampliação (5 = cinco vezes). |
+| `zoom_bounds` | Limite do zoom | um de: `control`, `image` | O que não sai da área ao mover: `control` (as faixas vazias do `contain` andam junto) ou `image` (sem vão nas bordas, e no meio enquanto couber). |
 
 ### Dados
 

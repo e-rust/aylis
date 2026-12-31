@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use aylis_core::{Canvas, Color, Component, ComponentId, ControlBase, EventArgs, EventCtx, GestureEvent, Image, ImageFit, MethodInfo, PaintCtx, PointF, PropKind, PropValue, RectF, Stroke, Ui, WheelEvent, properties};
+use aylis_core::{Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, GestureEvent, Image, ImageFit, MethodInfo, PaintCtx, PointF, PointerButton, PointerEvent, PointerKind, PropEnum, PropKind, PropValue, RectF, Stroke, Ui, WheelEvent, properties};
 
 use crate::leaf_control;
 
@@ -16,6 +16,51 @@ pub const IMAGE_POINT: aylis_core::RecordInfo = aylis_core::RecordInfo { name: "
 /// O registro do lugar da imagem no controle (o `image_rect` do [`ImageView`]).
 pub const IMAGE_RECT: aylis_core::RecordInfo =
     aylis_core::RecordInfo { name: "ImageRect", fields: &[("x", PropKind::Float), ("y", PropKind::Float), ("width", PropKind::Float), ("height", PropKind::Float)] };
+
+/// O registro do zoom e do deslocamento (o `view` do [`ImageView`]).
+pub const IMAGE_VIEW: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "ImageViewport", fields: &[("zoom", PropKind::Float), ("x", PropKind::Float), ("y", PropKind::Float)] };
+
+/// A vista de uma imagem ampliada ([`ImageView::view`]): um ponto `p` do controle, sem zoom,
+/// aparece em `offset + p * zoom`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ImageViewport {
+    /// 1 = a imagem como o `fit` a põe.
+    pub zoom: f32,
+    /// Quanto a vista andou, em pontos do controle (`x` negativo: para a esquerda).
+    pub offset: PointF,
+}
+
+/// O que não sai da área ao mover a imagem ampliada (o `zoom_bounds` do [`ImageView`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ZoomBounds {
+    /// O controle inteiro: as faixas vazias do `contain` também andam.
+    #[default]
+    Control,
+    /// Só a imagem: no eixo em que ela é maior que o controle, encosta na borda, sem abrir vão;
+    /// no eixo em que ainda cabe, fica onde o `fit` a põe (no meio, no `contain`).
+    Image,
+}
+
+impl PropEnum for ZoomBounds {
+    const NAMES: &'static [&'static str] = &["control", "image"];
+
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Control, Self::Image].get(index).copied()
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// O zoom de cada unidade do delta da roda, com o `wheel_zoom`: um dente (100) dá uns 20%, e o
+/// touchpad, que manda deltas pequenos, amplia aos poucos.
+const WHEEL_ZOOM: f32 = 1.0018;
+/// O zoom de cada dente do Ctrl+roda, sem o `wheel_zoom`.
+const CTRL_WHEEL_ZOOM: f32 = 1.1;
+/// Quanto o mouse anda, apertado, até deixar de ser um clique.
+const DRAG_START: f32 = 4.0;
 
 /// O que o desenho por cima da imagem ([`ImageView::set_overlay`]) sabe do espaço dela.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -48,8 +93,14 @@ type OverlayFn = dyn Fn(&mut dyn Canvas, &PaintCtx<'_>, &ImageSpace);
 /// Na IDE (modo de design), sem imagem, mostra um contorno tracejado para ser encontrada.
 ///
 /// Com `zoomable` (decidido em 14/11; desligado para o ícone e o logo não reagirem), a pinça
-/// amplia de 1x a 5x em volta dos dedos e os dois dedos arrastam; ampliada, um dedo também
-/// arrasta (sem ampliar, o arrasto vai para a rolagem de fora).
+/// amplia de 1x ao `max_zoom` em volta dos dedos e os dois dedos arrastam; ampliada, um dedo
+/// também arrasta (sem ampliar, o arrasto vai para a rolagem de fora), e o Ctrl+roda amplia em
+/// volta do ponteiro. Para o mouse, desligados: o `wheel_zoom` (a roda sem o Ctrl) e o
+/// `drag_pan` (o botão esquerdo arrasta, e dois cliques voltam à imagem inteira).
+///
+/// O código lê e muda a vista com [`ImageView::view`], [`ImageView::set_view`] e
+/// [`ImageView::zoom_at`], também com o `zoomable` desligado: a tela em que o arrasto desenha
+/// fica com o mouse e move a vista ela mesma. Trocar a imagem mantém o zoom.
 ///
 /// Com `animate` (desligado: um GIF de um form existente continua parado no primeiro quadro),
 /// o GIF e o WebP animados tocam com os quadros e as esperas do arquivo, iguais nos três
@@ -63,7 +114,6 @@ type OverlayFn = dyn Fn(&mut dyn Canvas, &PaintCtx<'_>, &ImageSpace);
 /// com o `on_transform` avisando do zoom e do deslocamento.
 ///
 /// [`set_picture`]: ImageView::set_picture
-#[derive(Default)]
 pub struct ImageView {
     pub base: ControlBase,
     /// Caminho do arquivo, relativo à pasta do projeto (só os do projeto; um do disco, pelo
@@ -76,6 +126,17 @@ pub struct ImageView {
     pub radius: f32,
     /// A pinça amplia e o dedo arrasta a imagem ampliada.
     pub zoomable: bool,
+    /// Com `zoomable`: a roda do mouse amplia em volta do ponteiro sem o Ctrl (o que está em
+    /// volta não rola com o mouse em cima da imagem).
+    pub wheel_zoom: bool,
+    /// Com `zoomable`: o botão esquerdo do mouse arrasta a imagem ampliada, e dois cliques
+    /// voltam à imagem inteira.
+    pub drag_pan: bool,
+    /// A maior ampliação (5 = cinco vezes).
+    pub max_zoom: f32,
+    /// O que não sai da área ao mover: `control` (as faixas vazias do `contain` andam junto) ou
+    /// `image` (sem vão nas bordas, e no meio enquanto couber).
+    pub zoom_bounds: ZoomBounds,
     /// Toca o GIF e o WebP animados (desligado: o primeiro quadro).
     pub animate: bool,
     /// `fast`: a imagem reduzida sai pelo filtro linear, mais barato e serrilhado na redução
@@ -88,6 +149,12 @@ pub struct ImageView {
     /// A ampliação de agora (1 = sem; 0 vale 1) e o deslocamento da imagem ampliada.
     zoom: Cell<f32>,
     offset: Cell<PointF>,
+    /// O arrasto do mouse em curso (`drag_pan`): onde apertou e o deslocamento de então.
+    drag: Option<(PointF, PointF)>,
+    /// O último aperto virou arrasto: o soltar não é um clique.
+    dragged: bool,
+    /// O cursor do app, enquanto a mão do `drag_pan` está no lugar dele.
+    app_cursor: Option<CursorShape>,
     /// Imagem definida por código: tem prioridade sobre `image`.
     picture: Option<Image>,
     /// Último arquivo lido: (caminho, imagem).
@@ -96,6 +163,35 @@ pub struct ImageView {
     painted: Cell<Option<(u64, aylis_core::SizeF)>>,
     /// O desenho do app por cima da imagem.
     overlay: Option<Box<OverlayFn>>,
+}
+
+impl Default for ImageView {
+    fn default() -> Self {
+        Self {
+            base: ControlBase::default(),
+            image: String::new(),
+            fit: ImageFit::default(),
+            radius: 0.0,
+            zoomable: false,
+            wheel_zoom: false,
+            drag_pan: false,
+            max_zoom: 5.0,
+            zoom_bounds: ZoomBounds::default(),
+            animate: false,
+            image_quality: Default::default(),
+            animation: RefCell::default(),
+            still: Cell::default(),
+            zoom: Cell::default(),
+            offset: Cell::default(),
+            drag: None,
+            dragged: false,
+            app_cursor: None,
+            picture: None,
+            loaded: RefCell::default(),
+            painted: Cell::default(),
+            overlay: None,
+        }
+    }
 }
 
 impl ImageView {
@@ -181,6 +277,22 @@ impl ImageView {
         ui.get::<ImageView>(id)?.point_to_view(ui, p)
     }
 
+    /// O zoom e o deslocamento de agora. `None`: `id` não é um `Image`.
+    pub fn view(ui: &Ui, id: ComponentId) -> Option<ImageViewport> {
+        Some(ui.get::<ImageView>(id)?.viewport(ui))
+    }
+
+    /// Muda o zoom (de 1 ao `max_zoom`) e o deslocamento, cortado para a imagem não sair da área
+    /// (o `zoom_bounds`). `set_view(ui, id, 1.0, PointF::ZERO)` volta à imagem inteira.
+    pub fn set_view(ui: &mut Ui, id: ComponentId, zoom: f32, offset: PointF) {
+        let _ = ui.invoke(id, "set_view", &[zoom.into(), offset.x.into(), offset.y.into()]);
+    }
+
+    /// Muda o zoom (de 1 ao `max_zoom`) com o ponto `at` do controle parado no lugar.
+    pub fn zoom_at(ui: &mut Ui, id: ComponentId, zoom: f32, at: PointF) {
+        let _ = ui.invoke(id, "zoom_at", &[zoom.into(), at.x.into(), at.y.into()]);
+    }
+
     fn point_to_image(&self, ui: &Ui, p: PointF) -> Option<PointF> {
         let (r, size) = self.placed(ui)?;
         Some(PointF::new((p.x - r.x) * size.width / r.width, (p.y - r.y) * size.height / r.height))
@@ -193,20 +305,30 @@ impl ImageView {
 
     /// Onde a imagem inteira está no controle e o tamanho dela em pixels.
     fn placed(&self, ui: &Ui) -> Option<(RectF, aylis_core::SizeF)> {
-        let image = self.current_image(ui)?;
-        let known = image.known_size().or_else(|| self.painted.get().filter(|(id, _)| *id == image.id()).map(|(_, s)| s));
-        // Ainda não pintada: o tamanho do cabeçalho do arquivo, sem decodificar.
-        let size = known.or_else(|| {
-            let aylis_core::ImageSource::Encoded(bytes) = image.source() else { return None };
-            let (w, h) = ::image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
-            Some(aylis_core::SizeF::new(w as f32, h as f32))
-        })?;
-        let b = self.base.bounds();
-        let (src, dest) = self.destination(size, RectF::new(0.0, 0.0, b.width, b.height));
+        let size = self.image_size(ui)?;
+        let (src, dest) = self.destination(size, self.area());
         if src.width <= 0.0 || src.height <= 0.0 || dest.width <= 0.0 || dest.height <= 0.0 {
             return None;
         }
         Some((whole_image(size, src, dest), size))
+    }
+
+    /// O controle, nas coordenadas dele.
+    fn area(&self) -> RectF {
+        let b = self.base.bounds();
+        RectF::new(0.0, 0.0, b.width, b.height)
+    }
+
+    /// O tamanho da imagem mostrada, em pixels dela.
+    fn image_size(&self, ui: &Ui) -> Option<aylis_core::SizeF> {
+        let image = self.current_image(ui)?;
+        let known = image.known_size().or_else(|| self.painted.get().filter(|(id, _)| *id == image.id()).map(|(_, s)| s));
+        // Ainda não pintada: o tamanho do cabeçalho do arquivo, sem decodificar.
+        known.or_else(|| {
+            let aylis_core::ImageSource::Encoded(bytes) = image.source() else { return None };
+            let (w, h) = ::image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+            Some(aylis_core::SizeF::new(w as f32, h as f32))
+        })
     }
 
     /// A parte da imagem desenhada e onde, no controle `r`, com o `fit`, o zoom e o deslocamento.
@@ -217,18 +339,78 @@ impl ImageView {
         if z <= 1.0 {
             return (src, dest);
         }
-        let o = self.offset.get();
+        // Cortado aqui: o controle pode ter mudado de tamanho, ou a imagem, de proporção.
+        let o = self.clamped(z, self.offset.get(), Some(dest), r);
         (src, RectF::new(r.x + o.x + (dest.x - r.x) * z, r.y + o.y + (dest.y - r.y) * z, dest.width * z, dest.height * z))
     }
 
-    /// Grava o zoom e o deslocamento; mudou algo: repinta e avisa (o `on_transform`).
-    fn set_view(&mut self, ctx: &mut EventCtx<'_>, zoom: f32, offset: PointF) {
-        let old = (self.zoom(), self.offset.get());
+    /// O deslocamento dentro do `zoom_bounds`, com a imagem, sem zoom, em `dest` (`None`: ainda
+    /// sem o tamanho dela) no controle `r`.
+    fn clamped(&self, z: f32, offset: PointF, dest: Option<RectF>, r: RectF) -> PointF {
+        if z <= 1.0 {
+            return PointF::ZERO;
+        }
+        match (self.zoom_bounds, dest) {
+            (ZoomBounds::Image, Some(d)) => {
+                PointF::new(clamp_axis(z, offset.x, d.x - r.x, d.width, r.width), clamp_axis(z, offset.y, d.y - r.y, d.height, r.height))
+            }
+            _ => PointF::new(offset.x.clamp(r.width - r.width * z, 0.0), offset.y.clamp(r.height - r.height * z, 0.0)),
+        }
+    }
+
+    /// O zoom e o deslocamento que valem agora.
+    fn viewport(&self, ui: &Ui) -> ImageViewport {
+        let zoom = self.zoom();
+        let offset = if zoom <= 1.0 { PointF::ZERO } else { self.clamped(zoom, self.offset.get(), self.unzoomed(ui), self.area()) };
+        ImageViewport { zoom, offset }
+    }
+
+    /// Onde a imagem fica sem zoom, no controle.
+    fn unzoomed(&self, ui: &Ui) -> Option<RectF> {
+        self.image_size(ui).map(|size| self.fit.place(size, self.area()).1)
+    }
+
+    /// Grava o zoom e o deslocamento, nos limites; mudou algo: repinta e avisa (o
+    /// `on_transform`).
+    fn change_view(&mut self, ctx: &mut EventCtx<'_>, zoom: f32, offset: PointF) {
+        let old = self.viewport(ctx.ui);
+        let mut zoom = zoom.clamp(1.0, self.max_zoom.max(1.0));
+        // Reduzir de volta para na imagem inteira, sem o resto das contas (ao ampliar, não: o
+        // passo do touchpad pode ser menor que isso).
+        if zoom < 1.001 && zoom < old.zoom {
+            zoom = 1.0;
+        }
         self.zoom.set(zoom);
-        self.offset.set(offset);
+        self.offset.set(self.clamped(zoom, offset, self.unzoomed(ctx.ui), self.area()));
+        self.update_cursor();
         ctx.repaint();
-        if (self.zoom(), offset) != old {
+        if self.viewport(ctx.ui) != old {
             ctx.fire("on_transform", EventArgs::None);
+        }
+    }
+
+    /// Muda o zoom com o ponto `at` do controle no lugar, e anda `pan`.
+    fn change_zoom(&mut self, ctx: &mut EventCtx<'_>, zoom: f32, at: PointF, pan: PointF) {
+        let old = self.viewport(ctx.ui);
+        let zoom = zoom.clamp(1.0, self.max_zoom.max(1.0));
+        let (o, k) = (old.offset, zoom / old.zoom);
+        self.change_view(ctx, zoom, PointF::new(at.x - (at.x - o.x) * k + pan.x, at.y - (at.y - o.y) * k + pan.y));
+    }
+
+    /// O botão esquerdo do mouse arrasta agora?
+    fn can_drag(&self) -> bool {
+        self.zoomable && self.drag_pan && self.zoom() > 1.0
+    }
+
+    /// A mão no cursor enquanto dá para arrastar; depois, o cursor do app volta.
+    fn update_cursor(&mut self) {
+        if self.can_drag() {
+            if self.app_cursor.is_none() {
+                self.app_cursor = Some(self.base.cursor());
+            }
+            self.base.set_cursor(if self.drag.is_some() { CursorShape::Grabbing } else { CursorShape::Grab });
+        } else if let Some(cursor) = self.app_cursor.take() {
+            self.base.set_cursor(cursor);
         }
     }
 
@@ -282,8 +464,19 @@ impl ImageView {
     }
 }
 
+/// A imagem mostrada, para quem lê ao vivo (o `source` do `FaceDetector`).
+impl aylis_core::providers::FrameProvider for ImageView {
+    fn current_image(&self, ui: &Ui) -> Option<Image> {
+        ImageView::current_image(self, ui)
+    }
+}
+
 impl Component for ImageView {
     leaf_control!("Image");
+
+    fn provided(&self) -> Option<aylis_core::providers::Provided<'_>> {
+        Some(aylis_core::providers::Provided::Frames(self))
+    }
 
     // Sem fundo: o `fill` próprio vira o fundo do controle.
     fn transparent_background(&self) -> bool {
@@ -295,6 +488,10 @@ impl Component for ImageView {
         fit: ImageFit => "Appearance",
         radius: f32 => "Appearance",
         zoomable: bool => "Behavior",
+        wheel_zoom: bool => "Behavior",
+        drag_pan: bool => "Behavior",
+        max_zoom: f32 [min(1.0)] => "Behavior",
+        zoom_bounds: ZoomBounds => "Behavior",
         animate: bool => "Appearance",
         image_quality: aylis_core::ImageQuality => "Appearance";
         events: on_transform: ()
@@ -309,6 +506,9 @@ impl Component for ImageView {
             MethodInfo::new("image_rect", &[], Some(PropKind::Record(&IMAGE_RECT))),
             MethodInfo::new("to_image", &[PropKind::Float, PropKind::Float], Some(PropKind::Record(&IMAGE_POINT))).params(&["x", "y"]),
             MethodInfo::new("to_view", &[PropKind::Float, PropKind::Float], Some(PropKind::Record(&IMAGE_POINT))).params(&["x", "y"]),
+            MethodInfo::new("view", &[], Some(PropKind::Record(&IMAGE_VIEW))),
+            MethodInfo::new("set_view", &[PropKind::Float, PropKind::Float, PropKind::Float], None).params(&["zoom", "x", "y"]),
+            MethodInfo::new("zoom_at", &[PropKind::Float, PropKind::Float, PropKind::Float], None).params(&["zoom", "x", "y"]),
         ];
         METHODS
     }
@@ -317,7 +517,20 @@ impl Component for ImageView {
     /// código, o acesso tipado recebe os bytes.
     fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
         let text = || args.first().and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        let axis = |i: usize| args.get(i).and_then(|v| v.to_f32().ok()).filter(|v| v.is_finite()).ok_or_else(|| format!("Image.{method}: falta o número {}", i + 1));
         match method {
+            "view" => {
+                let v = self.viewport(ctx.ui);
+                return Ok(PropValue::String(serde_json::json!({"zoom": v.zoom, "x": v.offset.x, "y": v.offset.y}).to_string()));
+            }
+            "set_view" => {
+                self.change_view(ctx, axis(0)?, PointF::new(axis(1)?, axis(2)?));
+                return Ok(PropValue::Null);
+            }
+            "zoom_at" => {
+                self.change_zoom(ctx, axis(0)?, PointF::new(axis(1)?, axis(2)?), PointF::ZERO);
+                return Ok(PropValue::Null);
+            }
             "set_image_file" => {
                 let path = text();
                 let bytes = aylis_core::files::read(&path).map_err(|e| format!("{path}: {e}"))?;
@@ -341,7 +554,6 @@ impl Component for ImageView {
                 return Ok(PropValue::String(rect.unwrap_or_default()));
             }
             "to_image" | "to_view" => {
-                let axis = |i: usize| args.get(i).and_then(|v| v.to_f32().ok()).ok_or_else(|| format!("Image.{method}: falta o número {}", i + 1));
                 let p = PointF::new(axis(0)?, axis(1)?);
                 let out = if method == "to_image" { self.point_to_image(ctx.ui, p) } else { self.point_to_view(ctx.ui, p) };
                 return Ok(PropValue::String(out.map(|p| serde_json::json!({"x": p.x, "y": p.y}).to_string()).unwrap_or_default()));
@@ -361,9 +573,21 @@ impl Component for ImageView {
         if name == "zoomable" {
             self.base.set_captures_zoom_wheel(self.zoomable);
         }
-        // Desligado, volta ao tamanho de antes.
-        if name == "zoomable" && !self.zoomable {
-            self.set_view(ctx, 1.0, PointF::ZERO);
+        match name {
+            // Desligado, volta ao tamanho de antes.
+            "zoomable" if !self.zoomable => {
+                self.drag = None;
+                self.change_view(ctx, 1.0, PointF::ZERO);
+            }
+            "max_zoom" | "zoom_bounds" => {
+                let v = self.viewport(ctx.ui);
+                self.change_view(ctx, v.zoom, v.offset);
+            }
+            "zoomable" | "drag_pan" => {
+                self.drag = None;
+                self.update_cursor();
+            }
+            _ => {}
         }
     }
 
@@ -371,37 +595,84 @@ impl Component for ImageView {
         if !self.zoomable {
             return;
         }
-        let b = self.base.bounds();
-        let (old, new) = (self.zoom(), (self.zoom() * event.delta_scale).clamp(1.0, 5.0));
         // O ponto entre os dedos fica no lugar; o arrasto dos dois dedos anda junto.
-        let o = self.offset.get();
-        let c = event.center;
-        let moved = PointF::new(c.x - (c.x - o.x) * (new / old) + event.pan.x, c.y - (c.y - o.y) * (new / old) + event.pan.y);
-        self.set_view(ctx, new, clamp_offset(new, moved, (b.width, b.height)));
+        self.change_zoom(ctx, self.zoom() * event.delta_scale, event.center, event.pan);
         ctx.set_handled();
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
-        // Ctrl+roda (o mouse): amplia de 10 em 10%, em volta do ponteiro, de 1x a 5x.
-        if self.zoomable && event.modifiers.ctrl && !event.touch {
-            let up = if event.delta.y != 0.0 { event.delta.y > 0.0 } else { event.delta.x > 0.0 };
-            let b = self.base.bounds();
-            let (old, new) = (self.zoom(), (self.zoom() * if up { 1.1 } else { 1.0 / 1.1 }).clamp(1.0, 5.0));
-            let (o, c) = (self.offset.get(), event.position);
-            let moved = PointF::new(c.x - (c.x - o.x) * (new / old), c.y - (c.y - o.y) * (new / old));
-            self.set_view(ctx, new, clamp_offset(new, moved, (b.width, b.height)));
-            ctx.set_handled();
+        if !self.zoomable {
             return;
         }
         // Ampliada: o dedo arrasta a imagem (sem ampliar, a rolagem de fora recebe).
-        if !self.zoomable || !event.touch || self.zoom() <= 1.0 {
+        if event.touch {
+            let v = self.viewport(ctx.ui);
+            if v.zoom > 1.0 {
+                self.change_view(ctx, v.zoom, PointF::new(v.offset.x + event.delta.x, v.offset.y + event.delta.y));
+                ctx.set_handled();
+            }
             return;
         }
-        let b = self.base.bounds();
-        let o = self.offset.get();
-        let zoom = self.zoom();
-        self.set_view(ctx, zoom, clamp_offset(zoom, PointF::new(o.x + event.delta.x, o.y + event.delta.y), (b.width, b.height)));
+        // O mouse e o touchpad: em volta do ponteiro.
+        let step = if self.wheel_zoom && event.delta.y != 0.0 {
+            WHEEL_ZOOM.powf(event.delta.y)
+        } else if event.modifiers.ctrl {
+            let up = if event.delta.y != 0.0 { event.delta.y > 0.0 } else { event.delta.x > 0.0 };
+            if up { CTRL_WHEEL_ZOOM } else { 1.0 / CTRL_WHEEL_ZOOM }
+        } else {
+            return;
+        };
+        self.change_zoom(ctx, self.zoom() * step, event.position, PointF::ZERO);
+        // Arrastando com o botão apertado: o arrasto segue daqui.
+        if self.drag.is_some() {
+            self.drag = Some((event.position, self.viewport(ctx.ui).offset));
+        }
         ctx.set_handled();
+    }
+
+    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.dragged = false;
+        // O dedo arrasta pelo `wheel`.
+        if event.button != PointerButton::Primary || event.kind == PointerKind::Touch || !self.can_drag() {
+            return;
+        }
+        if event.click_count == 2 {
+            self.change_view(ctx, 1.0, PointF::ZERO);
+        } else {
+            self.drag = Some((event.position, self.viewport(ctx.ui).offset));
+            self.update_cursor();
+        }
+        ctx.set_handled();
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let Some((from, start)) = self.drag else { return };
+        let (dx, dy) = (event.position.x - from.x, event.position.y - from.y);
+        if !self.dragged && dx.abs().max(dy.abs()) < DRAG_START {
+            return;
+        }
+        self.dragged = true;
+        self.change_view(ctx, self.zoom(), PointF::new(start.x + dx, start.y + dy));
+        ctx.set_handled();
+    }
+
+    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button == PointerButton::Primary && self.drag.take().is_some() {
+            self.update_cursor();
+        }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.drag = None;
+        self.dragged = false;
+        self.update_cursor();
+    }
+
+    /// Soltar depois de arrastar não é um clique.
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        if !std::mem::take(&mut self.dragged) {
+            ctx.fire("on_click", EventArgs::None);
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -441,9 +712,17 @@ impl Component for ImageView {
     }
 }
 
-/// O deslocamento que mantém a imagem ampliada `z` vezes cobrindo o controle.
-fn clamp_offset(z: f32, offset: PointF, (w, h): (f32, f32)) -> PointF {
-    PointF::new(offset.x.clamp(w - w * z, 0.0), offset.y.clamp(h - h * z, 0.0))
+/// O deslocamento `offset` num eixo, com a imagem ampliada `z` vezes: maior que o controle
+/// (`area`), sem abrir vão nas bordas; menor, com a sobra repartida como sem zoom (`start` e
+/// `size`: onde a imagem fica sem ele).
+fn clamp_axis(z: f32, offset: f32, start: f32, size: f32, area: f32) -> f32 {
+    let (zoomed, free) = (size * z, area - size);
+    let at = if zoomed >= area {
+        (offset + start * z).clamp(area - zoomed, 0.0)
+    } else {
+        (area - zoomed) * if free > 0.0 { start / free } else { 0.5 }
+    };
+    at - start * z
 }
 
 /// Onde ficaria a imagem inteira, de tamanho `size`, com a parte `src` dela desenhada em `dest`

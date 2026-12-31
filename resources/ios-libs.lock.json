@@ -1,0 +1,472 @@
+{
+  "aylis": 1,
+  "libraries": {
+    "GTMSessionFetcher": {
+      "version": "3.5.0",
+      "size": 220359,
+      "sha256": "45f568e05e18ecd6334099538beaae820ab68a6ea10aaf064cd4398039147446",
+      "url": "https://github.com/google/gtm-session-fetcher/archive/refs/tags/v3.5.0.tar.gz",
+      "depends": [],
+      "bundles": {
+        "GTMSessionFetcher_Core_Privacy": "Sources/Core/Resources/PrivacyInfo.xcprivacy"
+      }
+    },
+    "GoogleDataTransport": {
+      "version": "10.1.1",
+      "size": 209144,
+      "sha256": "44e930fa535b9a7b9c8bee2ef697ae78d1c552607246bd051ce9f886b67dccdd",
+      "url": "https://github.com/google/GoogleDataTransport/archive/refs/tags/CocoaPods-10.1.1.tar.gz",
+      "depends": [
+        "PromisesObjC",
+        "nanopb"
+      ],
+      "bundles": {
+        "GoogleDataTransport_Privacy": "GoogleDataTransport/Resources/PrivacyInfo.xcprivacy"
+      }
+    },
+    "GoogleToolboxForMac": {
+      "version": "4.2.1",
+      "size": 455683,
+      "sha256": "62d48dedb21366babe39f30e1d339ed113f2381aa1bf9ace2f8288d20f90ece6",
+      "url": "https://github.com/google/google-toolbox-for-mac/archive/refs/tags/v4.2.1.tar.gz",
+      "depends": [],
+      "bundles": {
+        "GoogleToolboxForMac_Logger_Privacy": "Resources/Logger/PrivacyInfo.xcprivacy",
+        "GoogleToolboxForMac_Privacy": "Resources/Base/PrivacyInfo.xcprivacy"
+      }
+    },
+    "GoogleUtilities": {
+      "version": "8.1.5",
+      "size": 133273,
+      "sha256": "18e6765460be8993d4217d82fcb15313028508d8a506570d5d26e730c2f737b2",
+      "url": "https://github.com/google/GoogleUtilities/archive/refs/tags/CocoaPods-8.1.5.tar.gz",
+      "depends": [],
+      "bundles": {
+        "GoogleUtilities_Privacy": "GoogleUtilities/Privacy/Resources/PrivacyInfo.xcprivacy"
+      }
+    },
+    "MLImage": {
+      "version": "1.0.0-beta8",
+      "size": 7044,
+      "sha256": "51225b102f9434c94364fa40931ae137181a1acccf2f57fed2764b33033e885b",
+      "url": "https://dl.google.com/dl/cpdc/438c904a2516b489/MLImage-1.0.0-beta8.tar.gz",
+      "depends": [],
+      "bundles": {}
+    },
+    "MLKitBarcodeScanning": {
+      "version": "8.0.0",
+      "size": 15061140,
+      "sha256": "0c02b98367c6c7cc80f69336d682f0cf934dc2f701329114706fd15304fdb5d4",
+      "url": "https://dl.google.com/dl/cpdc/8464320924888ef3/MLKitBarcodeScanning-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitVision"
+      ],
+      "bundles": {}
+    },
+    "MLKitCommon": {
+      "version": "14.0.0",
+      "size": 2953632,
+      "sha256": "5c35abbd10a9412c4d1765e67999dd16bc99592ebaa4f993aea48a1c543c7fe2",
+      "url": "https://dl.google.com/dl/cpdc/00f258dabdb58dfa/MLKitCommon-14.0.0.tar.gz",
+      "depends": [
+        "GTMSessionFetcher",
+        "GoogleDataTransport",
+        "GoogleToolboxForMac",
+        "GoogleUtilities"
+      ],
+      "bundles": {}
+    },
+    "MLKitDigitalInkRecognition": {
+      "version": "8.0.0",
+      "size": 21138553,
+      "sha256": "c3583332816949e7edddc9321a33d96f1cc84677c783105fb05df915cf753909",
+      "url": "https://dl.google.com/dl/cpdc/95473d50497208d4/MLKitDigitalInkRecognition-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitMDD",
+        "SSZipArchive"
+      ],
+      "bundles": {
+        "MLKitDigitalInkRecognition_resource": "Resources/MLKitDigitalInkRecognition_resource"
+      }
+    },
+    "MLKitEntityExtraction": {
+      "version": "1.0.0-beta15",
+      "size": 11732780,
+      "sha256": "453a3e36b099dc26af3d6dcf5470857f3bada8a06a7ea08c54e523f1431851d4",
+      "url": "https://dl.google.com/dl/cpdc/a3481ae4d5fcd3fb/MLKitEntityExtraction-1.0.0-beta15.tar.gz",
+      "depends": [
+        "MLKitNaturalLanguage"
+      ],
+      "bundles": {}
+    },
+    "MLKitFaceDetection": {
+      "version": "8.0.0",
+      "size": 35863688,
+      "sha256": "315b2ea1fedb84adeaf7e9f44829d92b79180e2b76c28132e584d21f251f9cda",
+      "url": "https://dl.google.com/dl/cpdc/f06945444b6acdf3/MLKitFaceDetection-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "GoogleMVFaceDetectorResources": "Resources/GoogleMVFaceDetectorResources"
+      }
+    },
+    "MLKitImageLabeling": {
+      "version": "8.0.0",
+      "size": 5203840,
+      "sha256": "4a99c12f31d6266be94dc84472c0ef613db1d0338ea50cd5c0313748c86a8fe9",
+      "url": "https://dl.google.com/dl/cpdc/629f05dfebf60182/MLKitImageLabeling-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitImageLabelingCommon",
+        "MLKitVision",
+        "MLKitVisionKit"
+      ],
+      "bundles": {
+        "MLKitImageLabelingResources": "Resources/MLKitImageLabelingResources"
+      }
+    },
+    "MLKitImageLabelingCommon": {
+      "version": "10.0.0",
+      "size": 244569,
+      "sha256": "fcb1045662f166aabcade6bcc026f7408bf7694fc6d60ed2f770df786f5e9876",
+      "url": "https://dl.google.com/dl/cpdc/c2934e6ac770bc61/MLKitImageLabelingCommon-10.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitVision"
+      ],
+      "bundles": {}
+    },
+    "MLKitImageLabelingCustom": {
+      "version": "8.0.0",
+      "size": 1243053,
+      "sha256": "ce3cbe80e656410206866ae03541fdeb0cc996f7158c52da6b977224d5bf95c0",
+      "url": "https://dl.google.com/dl/cpdc/3802a4825a165398/MLKitImageLabelingCustom-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitImageLabelingCommon",
+        "MLKitVision",
+        "MLKitVisionKit"
+      ],
+      "bundles": {}
+    },
+    "MLKitLanguageID": {
+      "version": "9.0.0",
+      "size": 7058709,
+      "sha256": "7e0b2ca604eb48bc229a972cda86c276e1a64e1f936bb144d9156ff9b5e80703",
+      "url": "https://dl.google.com/dl/cpdc/abd494a0381d8d03/MLKitLanguageID-9.0.0.tar.gz",
+      "depends": [
+        "MLKitNaturalLanguage"
+      ],
+      "bundles": {}
+    },
+    "MLKitMDD": {
+      "version": "10.0.0",
+      "size": 1209546,
+      "sha256": "c9e5135d15037096bab677c335d52e35239f44da51eaca3afb400c0bf544d3ef",
+      "url": "https://dl.google.com/dl/cpdc/b14ff2c7cc91cb0f/MLKitMDD-10.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon"
+      ],
+      "bundles": {}
+    },
+    "MLKitNaturalLanguage": {
+      "version": "10.0.0",
+      "size": 637259,
+      "sha256": "51ecfefdbe2ee3e479809c8945d602bff5581b38ab63239980794688f4e01309",
+      "url": "https://dl.google.com/dl/cpdc/16c4bb76b6337f56/MLKitNaturalLanguage-10.0.0.tar.gz",
+      "depends": [
+        "GTMSessionFetcher",
+        "GoogleToolboxForMac",
+        "MLKitCommon"
+      ],
+      "bundles": {}
+    },
+    "MLKitObjectDetection": {
+      "version": "8.0.0",
+      "size": 3687202,
+      "sha256": "08f75916e0ae6915d809fc5d738786b7f051b7b741af4637ce65c7e0cf010d74",
+      "url": "https://dl.google.com/dl/cpdc/cb57920303b3ea02/MLKitObjectDetection-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitObjectDetectionCommon",
+        "MLKitVision",
+        "MLKitVisionKit"
+      ],
+      "bundles": {
+        "MLKitObjectDetectionResources": "Resources/MLKitObjectDetectionResources"
+      }
+    },
+    "MLKitObjectDetectionCommon": {
+      "version": "10.0.0",
+      "size": 1215997,
+      "sha256": "3adb5084a7eaae02d375f8d0ee047a889640d9fb504501164c782758366d6dbc",
+      "url": "https://dl.google.com/dl/cpdc/692d0e0b52c0ed59/MLKitObjectDetectionCommon-10.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "MLKitObjectDetectionCommonResources": "Resources/MLKitObjectDetectionCommonResources"
+      }
+    },
+    "MLKitObjectDetectionCustom": {
+      "version": "8.0.0",
+      "size": 1245754,
+      "sha256": "44cc36063b7e149471efa4e9abd0ada3854ee4f3127f86ddbe52709312871627",
+      "url": "https://dl.google.com/dl/cpdc/0bbb0b636011c18b/MLKitObjectDetectionCustom-8.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitObjectDetectionCommon",
+        "MLKitVision",
+        "MLKitVisionKit"
+      ],
+      "bundles": {}
+    },
+    "MLKitPoseDetection": {
+      "version": "1.0.0-beta16",
+      "size": 5190227,
+      "sha256": "bab1ddc85514553ff741c0427bcb741677172af96d4950eaf63f46f1694617c8",
+      "url": "https://dl.google.com/dl/cpdc/6dac78f485fb9567/MLKitPoseDetection-1.0.0-beta16.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitPoseDetectionCommon",
+        "MLKitXenoCommon"
+      ],
+      "bundles": {
+        "MLKitPoseDetectionFastResources": "Resources/MLKitPoseDetectionFastResources"
+      }
+    },
+    "MLKitPoseDetectionAccurate": {
+      "version": "1.0.0-beta16",
+      "size": 8585303,
+      "sha256": "9907c231d278a62240e7afe7960632605a9f5505e2d8ebc8368a356c99b31acb",
+      "url": "https://dl.google.com/dl/cpdc/413dc2d9a29c6102/MLKitPoseDetectionAccurate-1.0.0-beta16.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitPoseDetectionCommon",
+        "MLKitXenoCommon"
+      ],
+      "bundles": {
+        "MLKitPoseDetectionAccurateResources": "Resources/MLKitPoseDetectionAccurateResources"
+      }
+    },
+    "MLKitPoseDetectionCommon": {
+      "version": "1.0.0-beta16",
+      "size": 275177,
+      "sha256": "5b7908a8969c3049535bf7428c60b0c627914704b4dd5bd167186a943b29078e",
+      "url": "https://dl.google.com/dl/cpdc/8f7c2f27120fabc4/MLKitPoseDetectionCommon-1.0.0-beta16.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitXenoCommon"
+      ],
+      "bundles": {
+        "MLKitPoseDetectionCommonResources": "Resources/MLKitPoseDetectionCommonResources"
+      }
+    },
+    "MLKitSegmentationCommon": {
+      "version": "1.0.0-beta14",
+      "size": 262677,
+      "sha256": "7b3a97894acf8d046c5a8dedfb62253c00610950fceac3efe0cd136b645f0026",
+      "url": "https://dl.google.com/dl/cpdc/4455d2596eeafe15/MLKitSegmentationCommon-1.0.0-beta14.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitXenoCommon"
+      ],
+      "bundles": {
+        "MLKitSegmentationCommonResources": "Resources/MLKitSegmentationCommonResources"
+      }
+    },
+    "MLKitSegmentationSelfie": {
+      "version": "1.0.0-beta14",
+      "size": 448009,
+      "sha256": "2b5ca11fa6ccf90ee2b93210020cc4612d39a4c38935c21484a4f00e076879cc",
+      "url": "https://dl.google.com/dl/cpdc/90fed58b2417f0ff/MLKitSegmentationSelfie-1.0.0-beta14.tar.gz",
+      "depends": [
+        "MLKitSegmentationCommon"
+      ],
+      "bundles": {
+        "MLKitSegmentationSelfieResources": "Resources/MLKitSegmentationSelfieResources"
+      }
+    },
+    "MLKitSmartReply": {
+      "version": "8.0.0",
+      "size": 19395114,
+      "sha256": "8b23319a31d5cddde1bfebe0124f50126a646504b2cd00199adb8c63011e5d21",
+      "url": "https://dl.google.com/dl/cpdc/2734589bbcfe2c30/MLKitSmartReply-8.0.0.tar.gz",
+      "depends": [
+        "MLKitLanguageID",
+        "MLKitNaturalLanguage"
+      ],
+      "bundles": {
+        "PredictOnDeviceResource": "Resources/PredictOnDeviceResource"
+      }
+    },
+    "MLKitTextRecognition": {
+      "version": "7.0.0",
+      "size": 811586,
+      "sha256": "d9572545a7b41a3d739736e85828b7eb20b296ac68329b344fb5accbc4717575",
+      "url": "https://dl.google.com/dl/cpdc/d19e9c059f422b0c/MLKitTextRecognition-7.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitTextRecognitionCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "LatinOCRResources": "Resources/LatinOCRResources"
+      }
+    },
+    "MLKitTextRecognitionChinese": {
+      "version": "6.0.0",
+      "size": 1654983,
+      "sha256": "61c9bdc5f08553991576f3d8121cbb5a2eec7a867a6d970cfb803879ad0415e0",
+      "url": "https://dl.google.com/dl/cpdc/88856ee0a4da8910/MLKitTextRecognitionChinese-6.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitTextRecognitionCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "ChineseOCRResources": "Resources/ChineseOCRResources"
+      }
+    },
+    "MLKitTextRecognitionCommon": {
+      "version": "6.0.0",
+      "size": 34887257,
+      "sha256": "839b085fde8933d247b74dfc7b5820f9f559ebc33797ea76560935c22f1950c7",
+      "url": "https://dl.google.com/dl/cpdc/ffd1e8a2dd89e128/MLKitTextRecognitionCommon-6.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitVision"
+      ],
+      "bundles": {}
+    },
+    "MLKitTextRecognitionDevanagari": {
+      "version": "6.0.0",
+      "size": 1279713,
+      "sha256": "4702c70446c1851ec5b20012369266c9e6aee78bc40d468f312470e1308a65e3",
+      "url": "https://dl.google.com/dl/cpdc/179643a21ac697ae/MLKitTextRecognitionDevanagari-6.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitTextRecognitionCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "DevanagariOCRResources": "Resources/DevanagariOCRResources"
+      }
+    },
+    "MLKitTextRecognitionJapanese": {
+      "version": "6.0.0",
+      "size": 1549531,
+      "sha256": "7881fc4cbf6f4a14ebb7af7490996ff3034cfc4591951ac465d34b6afafccc3e",
+      "url": "https://dl.google.com/dl/cpdc/1855262723e8ed6b/MLKitTextRecognitionJapanese-6.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitTextRecognitionCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "JapaneseOCRResources": "Resources/JapaneseOCRResources"
+      }
+    },
+    "MLKitTextRecognitionKorean": {
+      "version": "6.0.0",
+      "size": 1475133,
+      "sha256": "6607eb1d3115d322cb40d3a1bb510ab9ec42266c8a293b261a5ba786129a126f",
+      "url": "https://dl.google.com/dl/cpdc/7bfa31d60eef9311/MLKitTextRecognitionKorean-6.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitTextRecognitionCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "KoreanOCRResources": "Resources/KoreanOCRResources"
+      }
+    },
+    "MLKitTranslate": {
+      "version": "8.0.0",
+      "size": 31323923,
+      "sha256": "825bcf450309febeeeb8cfd886269115ce67bc46751116f70d3f81c5d3817bf3",
+      "url": "https://dl.google.com/dl/cpdc/2beeb631ff9efd40/MLKitTranslate-8.0.0.tar.gz",
+      "depends": [
+        "MLKitNaturalLanguage",
+        "SSZipArchive"
+      ],
+      "bundles": {
+        "MLKitTranslate_resource": "Resources/MLKitTranslate_resource"
+      }
+    },
+    "MLKitVision": {
+      "version": "10.0.0",
+      "size": 350223,
+      "sha256": "829c1da53747f5ac8cee974078ee3640dcb4bee295cb3994c9df374a70f2fee5",
+      "url": "https://dl.google.com/dl/cpdc/4e1652530984149e/MLKitVision-10.0.0.tar.gz",
+      "depends": [
+        "GTMSessionFetcher",
+        "GoogleToolboxForMac",
+        "MLImage",
+        "MLKitCommon"
+      ],
+      "bundles": {}
+    },
+    "MLKitVisionKit": {
+      "version": "11.0.0",
+      "size": 27546464,
+      "sha256": "91d8705e54fa0be85a38d4ac748a71d55f16c5f832b9fc895168bfc2d1dfe0f4",
+      "url": "https://dl.google.com/dl/cpdc/b05cd122dd48f6f1/MLKitVisionKit-11.0.0.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitImageLabelingCommon",
+        "MLKitObjectDetectionCommon",
+        "MLKitVision"
+      ],
+      "bundles": {}
+    },
+    "MLKitXenoCommon": {
+      "version": "1.0.0-beta16",
+      "size": 19295136,
+      "sha256": "65a773703176e0f0514535d657fc510d59ba7c60a478dde8e01848e591a89ff6",
+      "url": "https://dl.google.com/dl/cpdc/2fc196cfaef9b4b9/MLKitXenoCommon-1.0.0-beta16.tar.gz",
+      "depends": [
+        "MLKitCommon",
+        "MLKitVision"
+      ],
+      "bundles": {
+        "MLKitXenoResources": "Resources/MLKitXenoResources"
+      }
+    },
+    "PromisesObjC": {
+      "version": "2.4.1",
+      "size": 102751,
+      "sha256": "47fbf290c2564b3b058cdf080f44aa5ef115d2cb9f41a5d2df832d17f05f31e7",
+      "url": "https://github.com/google/promises/archive/refs/tags/2.4.1.tar.gz",
+      "depends": [],
+      "bundles": {
+        "FBLPromises_Privacy": "Sources/FBLPromises/Resources/PrivacyInfo.xcprivacy"
+      }
+    },
+    "SSZipArchive": {
+      "version": "2.6.0",
+      "size": 3940993,
+      "sha256": "adb8acd48286b5fa50d49ad06336427fdf0649a486cb23122c156ebf20cc4b58",
+      "url": "https://github.com/ZipArchive/ZipArchive/archive/refs/tags/2.6.0.tar.gz",
+      "depends": [],
+      "bundles": {
+        "SSZipArchive": "SSZipArchive/Supporting Files/Privacyinfo.xcprivacy"
+      }
+    },
+    "nanopb": {
+      "version": "3.30910.0",
+      "size": 276862,
+      "sha256": "e000912fcceca1b8d9c741f29a24c75958903fc98de4982a64d6422c0149a7ca",
+      "url": "https://github.com/nanopb/nanopb/archive/refs/tags/0.3.9.10.tar.gz",
+      "depends": [],
+      "bundles": {
+        "nanopb_Privacy": "spm_resources/PrivacyInfo.xcprivacy"
+      }
+    }
+  }
+}

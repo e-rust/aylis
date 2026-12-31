@@ -1,0 +1,46 @@
+# SpeechRecognizer
+
+Transforma fala em texto no aparelho, do microfone (até o `stop`) ou de um arquivo: o texto vai chegando no `on_partial` e vem inteiro no `on_speech`. O ML Kit só tem no Android 12 ou mais novo.
+
+**Paleta:** Machine Learning · **componente não visual**
+
+## Propriedades
+
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `provider` | Provedor | componente | Quem faz (vazio: o ML Kit do Google, que só tem este item no Android). |
+| `language` | Idioma | texto | A língua da fala (vazio: a do aparelho). |
+| `mode` | Modo | um de: `basic`, `advanced` | O do sistema ou o modelo generativo. |
+| `word_times` | Tempo das palavras | lógico | Quando cada palavra foi dita. |
+
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_speech` | — | — |  |
+| `on_partial` | — | — |  |
+| `on_level` | — | — |  |
+| `on_model` | — | — |  |
+| `on_progress` | — | — |  |
+| `on_error` | — | — |  |
+
+## Em código
+
+No form, o `SpeechRecognizer1` com o evento ligado (no Object Inspector, na aba Eventos):
+
+```json
+{ "class": "SpeechRecognizer", "name": "SpeechRecognizer1", "on_speech": "speech_recognizer1_speech" }
+```
+
+E o handler, um método do form (`self.SpeechRecognizer1` já é um `SpeechRecognizer`):
+
+```rust
+impl FrmPrincipal {
+    pub fn speech_recognizer1_speech(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        let atual = self.SpeechRecognizer1.language(ui);
+        self.SpeechRecognizer1.set_language(ui, format!("{atual}!"));
+    }
+}
+```

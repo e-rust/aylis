@@ -163,6 +163,7 @@
   "aylis-controls/image_overlay": "pure",
   "aylis-controls/image_quality": "pure",
   "aylis-controls/image_sources": "pure",
+  "aylis-controls/image_zoom": "pure",
   "aylis-controls/industrial": "pure",
   "aylis-controls/industrial_controls": "pure",
   "aylis-controls/input_simulator": "pure",
@@ -758,6 +759,7 @@
     "exclusive": "portas e prazos"
   },
   "aylis-providers/lib": "pure",
+  "aylis-providers/ml": "pure",
   "aylis-providers/net": "pure",
   "aylis-providers/ocr": {
     "always": "o OCR do sistema e as línguas instaladas"

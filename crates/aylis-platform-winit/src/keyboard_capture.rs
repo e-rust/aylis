@@ -4,8 +4,9 @@
 //! solta tudo.
 //!
 //! - **Windows:** o gancho `WH_KEYBOARD_LL`, instalado só enquanto a janela está em foco, numa thread só dele. Ele
-//!   engole a tecla do sistema e a entrega à janela como `WM_KEYDOWN`/`WM_KEYUP` comuns (não os
-//!   `WM_SYS*`, que o `DefWindowProc` transformaria no menu da janela ou no fechar). O
+//!   engole a tecla do sistema (ou todas, com `all_keys`) e a entrega à janela como
+//!   `WM_KEYDOWN`/`WM_KEYUP` comuns ([`crate::window_keys`]; não os `WM_SYS*`, que o
+//!   `DefWindowProc` transformaria no menu da janela ou no fechar). O
 //!   Ctrl+Alt+Del e o Win+L ficam com o sistema (ele não deixa).
 //! - **X11:** o `XGrabKeyboard` na conexão do winit (a da janela: um grab é do cliente que o
 //!   pede), com `owner_events`, para as teclas chegarem pelo caminho de sempre.
@@ -15,7 +16,7 @@
 //!   (sem ele, pergunta a cada abertura; o Aylis avisa uma vez no stderr).
 //! - **macOS, celular e navegador:** nada (o `available` do componente é falso).
 
-use aylis_core::ComponentId;
+use aylis_core::{ComponentId, KeyboardCaptureRequest};
 use winit::window::{Window, WindowId};
 
 use crate::App;
@@ -31,7 +32,7 @@ pub(crate) fn linux_app_id(app_id: &str) -> Option<String> {
 pub(crate) struct Held {
     form: ComponentId,
     window: WindowId,
-    alt_f4: bool,
+    request: KeyboardCaptureRequest,
     grab: Grab,
 }
 
@@ -44,9 +45,9 @@ impl App {
             .iter()
             .filter(|w| !w.is_extra())
             .find(|w| w.window.has_focus())
-            .and_then(|w| self.ui.keyboard_capture(w.form).map(|r| (w.form, w.window.id(), r.alt_f4)));
+            .and_then(|w| self.ui.keyboard_capture(w.form).map(|r| (w.form, w.window.id(), r)));
         let same = match (&self.keyboard_held, wanted) {
-            (Some(h), Some((form, window, alt_f4))) => h.form == form && h.window == window && h.alt_f4 == alt_f4,
+            (Some(h), Some((form, window, request))) => h.form == form && h.window == window && h.request == request,
             (None, None) => true,
             _ => false,
         };
@@ -54,13 +55,13 @@ impl App {
             return;
         }
         self.release_keyboard();
-        if let Some((form, id, alt_f4)) = wanted {
+        if let Some((form, id, request)) = wanted {
             let app_id = &self.options.app_id;
-            let grab = self.windows.iter().find(|w| w.window.id() == id).and_then(|w| Grab::take(&w.window, alt_f4, app_id));
+            let grab = self.windows.iter().find(|w| w.window.id() == id).and_then(|w| Grab::take(&w.window, request, app_id));
             // Sem o grab (outro programa prendeu, o compositor recusou), tenta de novo no
             // próximo `about_to_wait`.
             if let Some(grab) = grab {
-                self.keyboard_held = Some(Held { form, window: id, alt_f4, grab });
+                self.keyboard_held = Some(Held { form, window: id, request, grab });
                 self.ui.set_keyboard_captured(Some(form));
             }
         }
@@ -90,9 +91,9 @@ pub(crate) enum Grab {
 
 impl Grab {
     #[allow(unused_variables, unreachable_code)]
-    fn take(window: &Window, alt_f4: bool, app_id: &str) -> Option<Self> {
+    fn take(window: &Window, request: KeyboardCaptureRequest, app_id: &str) -> Option<Self> {
         #[cfg(windows)]
-        return win::Hook::install(window, alt_f4).map(Grab::Hook);
+        return win::Hook::install(window, request).map(Grab::Hook);
         #[cfg(all(target_os = "linux", not(target_os = "android")))]
         if let Some(inhibitor) = wayland::Inhibitor::new(window, app_id) {
             return Some(Grab::Wayland(inhibitor));
@@ -117,25 +118,34 @@ impl Grab {
 
 #[cfg(windows)]
 mod win {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
+    use aylis_core::KeyboardCaptureRequest;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LWIN, VK_RWIN, VK_SNAPSHOT, VK_SPACE, VK_TAB,
+        GetAsyncKeyState, VIRTUAL_KEY, VK_CAPITAL, VK_CONTROL, VK_ESCAPE, VK_F4, VK_LCONTROL, VK_LMENU, VK_LWIN, VK_NUMLOCK, VK_RMENU, VK_RWIN, VK_SCROLL, VK_SNAPSHOT, VK_SPACE, VK_TAB,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE,
-        PeekMessageW, PostMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT,
+        CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_DESKTOPSWITCH, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_EXTENDED, LLKHF_INJECTED,
+        LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_QUIT,
     };
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::Window;
 
+    use crate::window_keys::{self, CapturedKey};
+
     thread_local! {
-        /// A janela que recebe as teclas e se o Alt+F4 vai junto (o gancho roda na thread que o
+        /// A janela que recebe as teclas e o que foi pedido (o gancho roda na thread que o
         /// instalou, a desta captura).
-        static TARGET: Cell<(isize, bool)> = const { Cell::new((0, false)) };
+        static TARGET: Cell<(isize, KeyboardCaptureRequest)> = const { Cell::new((0, KeyboardCaptureRequest { alt_f4: false, all_keys: false })) };
+        /// As teclas engolidas e ainda apertadas. O soltar de uma tecla que o sistema viu descer é
+        /// dele: engolido, ela ficaria presa para os outros programas.
+        static HELD: RefCell<Vec<CapturedKey>> = const { RefCell::new(Vec::new()) };
+        /// O Ctrl que o Windows inventa antes do AltGr está apertado.
+        static ALT_GR: Cell<bool> = const { Cell::new(false) };
     }
 
     /// O gancho, numa thread só dele: o Windows espera a resposta de cada tecla e tira, sem
@@ -145,17 +155,17 @@ mod win {
     }
 
     impl Hook {
-        pub(super) fn install(window: &Window, alt_f4: bool) -> Option<Self> {
+        pub(super) fn install(window: &Window, request: KeyboardCaptureRequest) -> Option<Self> {
             let RawWindowHandle::Win32(handle) = window.window_handle().ok()?.as_raw() else { return None };
-            Self::spawn(handle.hwnd.get(), alt_f4)
+            Self::spawn(handle.hwnd.get(), request)
         }
 
-        pub(super) fn spawn(hwnd: isize, alt_f4: bool) -> Option<Self> {
+        fn spawn(hwnd: isize, request: KeyboardCaptureRequest) -> Option<Self> {
             let (ready, answer) = std::sync::mpsc::channel();
             std::thread::Builder::new()
                 .name("aylis-keyboard".into())
                 .spawn(move || {
-                    TARGET.set((hwnd, alt_f4));
+                    TARGET.set((hwnd, request));
                     let mut msg = MSG::default();
                     // SAFETY: cria a fila de mensagens desta thread (o fim chega por ela) e instala
                     // o gancho de baixo nível, global (thread 0), com o módulo do executável.
@@ -166,10 +176,14 @@ mod win {
                     // SAFETY: só pega o id desta thread.
                     let _ = ready.send(hook.is_ok().then(|| unsafe { GetCurrentThreadId() }));
                     let Ok(hook) = hook else { return };
-                    // SAFETY: o laço de mensagens desta thread (o gancho roda dentro dele), até o
-                    // `WM_QUIT` do `remove`; o gancho é o instalado acima.
+                    // SAFETY: o laço de mensagens desta thread (os ganchos rodam dentro dele), até o
+                    // `WM_QUIT` do `remove`; os ganchos são os instalados aqui.
                     unsafe {
-                        while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                        let switch = SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(desktop_switched), 0, 0, WINEVENT_OUTOFCONTEXT);
+                        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                            DispatchMessageW(&msg);
+                        }
+                        let _ = UnhookWinEvent(switch);
                         let _ = UnhookWindowsHookEx(hook);
                     }
                 })
@@ -182,6 +196,7 @@ mod win {
             unsafe {
                 let _ = PostThreadMessageW(self.thread, WM_QUIT, WPARAM(0), LPARAM(0));
             }
+            window_keys::reset_state();
         }
     }
 
@@ -196,35 +211,79 @@ mod win {
         }
     }
 
-    /// O `lParam` do `WM_KEYDOWN`/`WM_KEYUP`: uma repetição, o scancode, a tecla estendida e,
-    /// no soltar, o estado anterior e a transição.
-    pub(super) fn key_lparam(scan: u32, extended: bool, up: bool) -> isize {
-        let mut l: u32 = 1 | ((scan & 0xFF) << 16);
-        if extended {
-            l |= 1 << 24;
+    /// A tecla fica com o app, ao descer. Com `all_keys`, todas, menos as travas: o Caps Lock e o Num
+    /// Lock mudam a luz e o estado do teclado, que são do sistema.
+    fn is_taken(vk: VIRTUAL_KEY, alt: bool, ctrl: bool, request: KeyboardCaptureRequest) -> bool {
+        if request.all_keys { !matches!(vk, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL) } else { is_system_key(vk, alt, ctrl, request.alt_f4) }
+    }
+
+    /// A tela segura (o Ctrl+Alt+Del, o bloqueio) tomou o teclado: o soltar das teclas não chega
+    /// aqui, e elas ficariam presas no app.
+    unsafe extern "system" fn desktop_switched(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+        let (hwnd, _) = TARGET.get();
+        for key in HELD.take() {
+            window_keys::deliver(hwnd, CapturedKey { up: true, ..key });
         }
-        if up {
-            l |= (1 << 30) | (1 << 31);
+        ALT_GR.set(false);
+    }
+
+    /// O que fazer com uma tecla: engolir e, se `Some`, entregar à janela.
+    fn take_key(k: &KBDLLHOOKSTRUCT, foreground: bool, request: KeyboardCaptureRequest) -> Option<Option<CapturedKey>> {
+        let vk = VIRTUAL_KEY(k.vkCode as u16);
+        let up = k.flags.0 & LLKHF_UP.0 != 0;
+        // O Ctrl inventado vem com o bit 9 do scancode.
+        if request.all_keys && vk == VK_LCONTROL && k.scanCode & 0x200 != 0 {
+            if up {
+                return ALT_GR.get().then_some(None);
+            }
+            ALT_GR.set(foreground);
+            return foreground.then_some(None);
         }
-        l as i32 as isize
+        let held = HELD.with_borrow(|h| h.iter().position(|key| key.vk == vk));
+        // As engolidas não chegam ao sistema: o Alt delas é o daqui.
+        let holds = |vk: VIRTUAL_KEY| HELD.with_borrow(|h| h.iter().any(|key| key.vk == vk));
+        let alt = k.flags.0 & LLKHF_ALTDOWN.0 != 0 || holds(VK_LMENU) || holds(VK_RMENU) && !ALT_GR.get();
+        // SAFETY: só lê o estado do Ctrl.
+        let ctrl = unsafe { GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 };
+        if if up { held.is_none() } else { !foreground || !is_taken(vk, alt, ctrl, request) } {
+            return None;
+        }
+        let key = CapturedKey {
+            vk,
+            scan: k.scanCode,
+            extended: k.flags.0 & LLKHF_EXTENDED.0 != 0,
+            up,
+            repeat: held.is_some(),
+            alt_gr: vk == VK_RMENU && ALT_GR.get(),
+            system: vk == VK_F4 && alt && !request.alt_f4,
+        };
+        match held {
+            Some(at) if up => {
+                HELD.with_borrow_mut(|h| h.remove(at));
+                if vk == VK_RMENU {
+                    ALT_GR.set(false);
+                }
+            }
+            None => HELD.with_borrow_mut(|h| h.push(key)),
+            _ => {}
+        }
+        // Sem o foco, o winit já soltou as teclas da janela.
+        Some(foreground.then_some(key))
     }
 
     unsafe extern "system" fn proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code == HC_ACTION as i32 {
             // SAFETY: no `HC_ACTION` o `lParam` do gancho de baixo nível é um `KBDLLHOOKSTRUCT`.
             let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-            let (hwnd, alt_f4) = TARGET.get();
+            let (hwnd, request) = TARGET.get();
             // As teclas injetadas (teclados na tela, automação) passam como estão.
             let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
-            // SAFETY: só lê a janela em primeiro plano e o estado do Ctrl.
-            let (foreground, ctrl) = unsafe { (GetForegroundWindow().0 as isize, GetAsyncKeyState(VK_CONTROL.0 as i32) < 0) };
-            let alt = k.flags.0 & LLKHF_ALTDOWN.0 != 0;
-            if hwnd != 0 && !injected && foreground == hwnd && is_system_key(VIRTUAL_KEY(k.vkCode as u16), alt, ctrl, alt_f4) {
-                let up = k.flags.0 & LLKHF_UP.0 != 0;
-                let message = if up { WM_KEYUP } else { WM_KEYDOWN };
-                let l = key_lparam(k.scanCode, k.flags.0 & LLKHF_EXTENDED.0 != 0, up);
-                // SAFETY: a janela é a do app; a mensagem vai para a fila dela.
-                let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), message, WPARAM(k.vkCode as usize), LPARAM(l)) };
+            // SAFETY: só lê a janela em primeiro plano.
+            let foreground = unsafe { GetForegroundWindow() }.0 as isize == hwnd;
+            if hwnd != 0 && !injected && let Some(key) = take_key(k, foreground, request) {
+                if let Some(key) = key {
+                    window_keys::deliver(hwnd, key);
+                }
                 return LRESULT(1);
             }
         }
@@ -249,17 +308,39 @@ mod win {
             assert!(!is_system_key(VIRTUAL_KEY(b'R' as u16), false, false, true));
         }
 
+        fn press(vk: VIRTUAL_KEY, scan: u32, up: bool) -> KBDLLHOOKSTRUCT {
+            KBDLLHOOKSTRUCT { vkCode: vk.0.into(), scanCode: scan, flags: if up { LLKHF_UP } else { Default::default() }, ..Default::default() }
+        }
+
+        /// Com `all_keys`, todas pelo mesmo caminho (as travas ficam com o sistema), e o soltar de uma
+        /// tecla que o sistema viu descer é dele.
         #[test]
-        fn the_lparam_carries_the_scancode_and_the_release() {
-            // A tecla Windows esquerda: scancode 0x5B, estendida.
-            let down = key_lparam(0x5B, true, false) as u32;
-            assert_eq!(down & 0xFFFF, 1);
-            assert_eq!((down >> 16) & 0xFF, 0x5B);
-            assert_ne!(down & (1 << 24), 0);
-            assert_eq!(down & (1 << 31), 0);
-            let up = key_lparam(0x5B, true, true) as u32;
-            assert_ne!(up & (1 << 30), 0);
-            assert_ne!(up & (1 << 31), 0);
+        fn all_the_keys_are_taken_and_released() {
+            let all = KeyboardCaptureRequest { all_keys: true, alt_f4: false };
+            let r = VIRTUAL_KEY(b'R' as u16);
+            assert_eq!(take_key(&press(r, 0x13, true), true, all), None, "desceu antes da captura");
+            let down = take_key(&press(r, 0x13, false), true, all).flatten().unwrap();
+            assert!(!down.up && !down.repeat);
+            assert!(take_key(&press(r, 0x13, false), true, all).flatten().unwrap().repeat);
+            assert_eq!(take_key(&press(r, 0x13, true), false, all), Some(None), "sem o foco, engolido sem entregar");
+            assert_eq!(take_key(&press(VK_CAPITAL, 0x3A, false), true, all), None);
+            assert_eq!(take_key(&press(r, 0x13, false), false, all), None, "outra janela");
+            // O Alt+F4 continua fechando.
+            take_key(&press(VK_LMENU, 0x38, false), true, all);
+            assert!(take_key(&press(VK_F4, 0x3E, false), true, all).flatten().unwrap().system);
+            assert!(!take_key(&press(VK_F4, 0x3E, false), true, KeyboardCaptureRequest { alt_f4: true, ..all }).flatten().unwrap().system);
+            HELD.take();
+        }
+
+        /// O AltGr: o Ctrl inventado não vai como tecla, só marca o Alt da direita.
+        #[test]
+        fn alt_gr_is_one_key() {
+            let all = KeyboardCaptureRequest { all_keys: true, alt_f4: false };
+            assert_eq!(take_key(&press(VK_LCONTROL, 0x21D, false), true, all), Some(None));
+            assert!(take_key(&press(VK_RMENU, 0x38, false), true, all).flatten().unwrap().alt_gr);
+            assert_eq!(take_key(&press(VK_LCONTROL, 0x21D, true), true, all), Some(None));
+            assert!(take_key(&press(VK_RMENU, 0x38, true), true, all).flatten().unwrap().alt_gr);
+            assert!(!ALT_GR.get());
         }
     }
 }

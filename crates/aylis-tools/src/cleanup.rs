@@ -7,7 +7,8 @@
 //! Cada unidade de compilação do cargo tem um hash de 16 dígitos repetido em
 //! `.fingerprint/<pacote>-<hash>`, `deps/<crate>-<hash>.*`, `examples/<nome>-<hash>.*` e
 //! `build/<pacote>-<hash>` (o nome muda: `aylis-ide` num, `aylis_ide` no outro; o hash é o
-//! mesmo). Uma unidade sai de todos esses lugares de uma vez.
+//! mesmo); do cargo 1.100 em diante, tudo fica em `build/<pacote>/<hash>` ([`crate::units`] conhece os
+//! dois). Uma unidade sai de todos esses lugares de uma vez.
 //!
 //! As que um projeto compilou pelo aylis estão no índice ([`crate::build_index`]) e saem quando
 //! nenhum projeto vivo precisa mais delas:
@@ -68,6 +69,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::build_index::{self, Index};
+use crate::units::{self, name_and_hash};
 
 /// Quanto foi apagado.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,7 +102,7 @@ pub const DEFAULT_MIN_FREE_PERCENT: u64 = 0;
 /// O maior percentual aceito.
 pub const MAX_FREE_PERCENT: u64 = 90;
 /// O que foi usado há menos que isto não sai por falta de espaço (a compilação em curso).
-const IN_USE: Duration = Duration::from_secs(3600);
+pub(crate) const IN_USE: Duration = Duration::from_secs(3600);
 /// Quanto liberar quando o disco acaba no meio de uma compilação, em GB: só o mínimo das Opções
 /// acabaria de novo logo adiante.
 const BUILD_ROOM_GB: u64 = 20;
@@ -119,7 +121,7 @@ const SAME_BUILD: Duration = Duration::from_secs(15 * 60);
 /// comandos não recompila tudo a cada vez.
 const ALTERNATE: Duration = Duration::from_secs(24 * 3600);
 /// Quantas pastas do `incremental/` ficam por crate (lib, bin e teste da lib dividem o nome).
-const INCREMENTAL_PER_CRATE: usize = 4;
+pub(crate) const INCREMENTAL_PER_CRATE: usize = 4;
 /// A pasta da compilação com cobertura, dentro da compartilhada (`line_coverage`).
 pub const COVERAGE_DIR: &str = "aylis-coverage";
 /// Dias sem uso até a compilação com cobertura de um projeto sair.
@@ -301,7 +303,7 @@ pub fn low_space_notice(target: &Path, r: &Cleanup) -> Option<String> {
 /// As pastas de compilação irmãs da compartilhada (`F:\aylis\target-rel` ao lado de
 /// `F:\aylis\target`): o cargo chamado com um `CARGO_TARGET_DIR` próprio (o release longe do
 /// debug, um worktree na mesma versão, os checks de outra plataforma) as cria e ninguém apaga.
-/// Só conta a que tem um perfil do cargo (`.fingerprint`); com o último uso de cada uma.
+/// Só conta a que tem um perfil do cargo; com o último uso de cada uma.
 fn siblings(target: &Path) -> Vec<(PathBuf, SystemTime)> {
     let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else { return Vec::new() };
     let prefix = format!("{}-", name.to_string_lossy());
@@ -321,6 +323,8 @@ fn siblings(target: &Path) -> Vec<(PathBuf, SystemTime)> {
             .flat_map(|p| [(p.clone(), true), (p.join(".fingerprint"), false), (p.join("deps"), false), (p.join("incremental"), false)])
             .flat_map(|(p, files_only)| std::fs::read_dir(p).into_iter().flatten().flatten().map(move |e| (e, files_only)))
             .filter_map(|(e, files_only)| e.metadata().ok().filter(|m| !(files_only && m.is_dir())).and_then(|m| m.modified().ok()))
+            // No formato novo, a data está dentro da pasta de cada unidade.
+            .chain(found.iter().flat_map(|p| units::list(p)).filter(|u| u.folder().is_some()).filter_map(|u| newest(&u.fingerprint)))
             .max();
         // O que veio da compartilhada guarda a data de lá: o uso da pasta ao lado é o da marca.
         let lane = std::fs::metadata(path.join(crate::build_lanes::MARKER)).and_then(|m| m.modified()).ok();
@@ -366,7 +370,7 @@ fn clean_siblings(target: &Path, limit: SystemTime, needed: u64, now: SystemTime
             continue;
         }
         drop(locks);
-        let units = profiles.iter().map(|p| std::fs::read_dir(p.join(".fingerprint")).map_or(0, |d| d.count())).sum::<usize>();
+        let units = profiles.iter().map(|p| units::list(p).len()).sum::<usize>();
         // O que saiu mesmo se o meio falhar (um arquivo aberto por outro programa).
         let before = freed(&dir);
         let _ = std::fs::remove_dir_all(&dir);
@@ -455,28 +459,22 @@ fn free_up(target: &Path, needed: u64, policy: &Policy, now: SystemTime, busy: B
                 return r;
             }
             let Some(_lock) = cargo_lock(profile) else { continue };
-            let folder = if stage == Stage::Incremental { "incremental" } else { ".fingerprint" };
-            let mut items: Vec<(SystemTime, PathBuf, Option<String>)> = Vec::new();
-            for e in std::fs::read_dir(profile.join(folder)).into_iter().flatten().flatten() {
-                let Some(used) = newest(&e.path()).filter(|u| old(*u)) else { continue };
-                let name = e.file_name().to_string_lossy().to_string();
-                let hash = name_and_hash(&name).map(|(_, h)| h.to_string());
-                let wanted = match (&stage, &hash) {
-                    (Stage::Incremental, _) => true,
-                    (_, None) => false,
-                    (Stage::Unwanted, Some(h)) => v.known.contains(h) && !v.keep.contains(h),
-                    (Stage::Oldest, Some(_)) => true,
-                };
-                if wanted {
-                    items.push((used, e.path(), hash));
-                }
-            }
+            let found: Vec<(PathBuf, Option<String>)> = match stage {
+                Stage::Incremental => std::fs::read_dir(profile.join("incremental")).into_iter().flatten().flatten().map(|e| (e.path(), None)).collect(),
+                Stage::Unwanted | Stage::Oldest => units::list(profile)
+                    .into_iter()
+                    .filter(|u| stage == Stage::Oldest || (v.known.contains(&u.hash) && !v.keep.contains(&u.hash)))
+                    .map(|u| (u.fingerprint, Some(u.hash)))
+                    .collect(),
+            };
+            let mut items: Vec<(SystemTime, PathBuf, Option<String>)> =
+                found.into_iter().filter_map(|(path, hash)| newest(&path).filter(|u| old(*u)).map(|used| (used, path, hash))).collect();
             items.sort_by_key(|(used, ..)| *used);
             for (_, path, hash) in items {
                 if r.bytes >= needed {
                     return r;
                 }
-                match hash.filter(|_| stage != Stage::Incremental) {
+                match hash {
                     Some(hash) => r += delete_units(profile, &HashSet::from([hash])),
                     None => r.bytes += delete(&path),
                 }
@@ -805,8 +803,7 @@ pub fn size_of(target: &Path) -> u64 {
     size(target)
 }
 
-/// As pastas de perfil (`target/debug`, `target/x86_64-linux-android/release`...): as que
-/// têm `.fingerprint`. Sem as da cobertura (`aylis-coverage/debug`), que têm índice e regra
+/// As pastas de perfil (`target/debug`, `target/x86_64-linux-android/release`...). Sem as da cobertura (`aylis-coverage/debug`), que têm índice e regra
 /// próprios ([`clean_coverage`]).
 fn profiles(target: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -816,20 +813,13 @@ fn profiles(target: &Path) -> Vec<PathBuf> {
         if !p.is_dir() || e.file_name() == COVERAGE_DIR {
             continue;
         }
-        if p.join(".fingerprint").is_dir() {
+        if units::is_profile(&p) {
             out.push(p);
         } else if let Ok(sub) = std::fs::read_dir(&p) {
-            out.extend(sub.flatten().map(|s| s.path()).filter(|s| s.join(".fingerprint").is_dir()));
+            out.extend(sub.flatten().map(|s| s.path()).filter(|s| units::is_profile(s)));
         }
     }
     out
-}
-
-/// O nome e o hash de `aylis_core-0123456789abcdef.rlib` ou `aylis-core-0123456789abcdef`.
-pub(crate) fn name_and_hash(file: &str) -> Option<(&str, &str)> {
-    let base = file.split('.').next()?;
-    let (name, hash) = base.rsplit_once('-')?;
-    (hash.len() == 16 && hash.chars().all(|c| c.is_ascii_hexdigit()) && !name.is_empty()).then_some((name, hash))
 }
 
 /// O alvo de uma unidade: o pacote e o tipo (`lib-aylis_core`, `test-integration-test-fps`,
@@ -840,7 +830,7 @@ fn target_key(folder: &Path, package: &str) -> String {
         .flatten()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| !n.ends_with(".json") && !n.starts_with("dep-") && n != "invoked.timestamp" && n != "output")
+        .filter(|n| !n.ends_with(".json") && !n.starts_with("dep-") && n != "invoked.timestamp" && !n.starts_with("output"))
         .min()
         .unwrap_or_default();
     format!("{package}/{kind}")
@@ -900,7 +890,7 @@ fn delete(p: &Path) -> u64 {
 /// Dos itens de um grupo (`(chave, último uso)`), os que saem: os sem uso desde `limit` e
 /// os substituídos (fica a mais nova, as da mesma compilação que ela e uma alternativa
 /// recente; no máximo `max`).
-fn superseded<K: Clone>(mut group: Vec<(K, SystemTime)>, limit: SystemTime, now: SystemTime, max: usize) -> Vec<K> {
+pub(crate) fn superseded<K: Clone>(mut group: Vec<(K, SystemTime)>, limit: SystemTime, now: SystemTime, max: usize) -> Vec<K> {
     group.sort_by(|a, b| b.1.cmp(&a.1));
     let Some(&(_, latest)) = group.first() else { return Vec::new() };
     let mut took_alternate = false;
@@ -945,24 +935,14 @@ pub(crate) fn delete_units(profile: &Path, stale: &HashSet<String>) -> Cleanup {
     if stale.is_empty() {
         return r;
     }
-    let mut files: HashMap<String, Vec<PathBuf>> = HashMap::new();
-    for folder in ["deps", "examples", "build"] {
-        for e in std::fs::read_dir(profile.join(folder)).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().to_string();
-            if let Some((_, h)) = name_and_hash(&name).filter(|(_, h)| stale.contains(*h)) {
-                files.entry(h.to_string()).or_default().push(e.path());
-            }
-        }
-    }
+    let mut files = units::files(profile, stale);
     // O que pode estar aberto primeiro (`false` vem antes).
     let not_loadable = |p: &PathBuf| {
         let ext = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         !matches!(ext.as_str(), "exe" | "dll" | "so" | "dylib" | "pdb")
     };
-    for e in std::fs::read_dir(profile.join(".fingerprint")).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        let Some((_, hash)) = name_and_hash(&name).filter(|(_, h)| stale.contains(*h)) else { continue };
-        let mut paths = files.remove(hash).unwrap_or_default();
+    for unit in units::list(profile).into_iter().filter(|u| stale.contains(&u.hash)) {
+        let mut paths = files.remove(&unit.hash).unwrap_or_default();
         paths.sort_by_key(not_loadable);
         let mut whole = true;
         for p in paths {
@@ -975,7 +955,11 @@ pub(crate) fn delete_units(profile: &Path, stale: &HashSet<String>) -> Cleanup {
             }
         }
         if whole {
-            r.bytes += delete(&e.path());
+            // No formato novo, a pasta da unidade, e a do pacote quando era a última dele.
+            r.bytes += delete(unit.folder().unwrap_or(&unit.fingerprint));
+            if let Some(package) = unit.folder().and_then(Path::parent) {
+                let _ = std::fs::remove_dir(package);
+            }
             r.units += 1;
         }
     }
@@ -1000,14 +984,13 @@ fn clean_profile(profile: &Path, limit: SystemTime, now: SystemTime, v: &Verdict
     let mut present = HashSet::new();
     let mut stale = HashSet::new();
     let mut used_at = HashMap::new();
-    let checks = check_units(profile);
-    for e in std::fs::read_dir(profile.join(".fingerprint")).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        let Some((package, hash)) = name_and_hash(&name) else { continue };
+    let checks = units::checks(profile);
+    for units::Unit { package, hash, fingerprint } in units::list(profile) {
+        let (package, hash) = (package.as_str(), hash.as_str());
         present.insert(hash.to_string());
-        let Some(used) = newest(&e.path()) else { continue };
-        used_at.insert(hash.to_string(), (used, e.path()));
-        if v.outdated.contains(hash) && uses_aylis(&e.path(), package) {
+        let Some(used) = newest(&fingerprint) else { continue };
+        used_at.insert(hash.to_string(), (used, fingerprint.clone()));
+        if v.outdated.contains(hash) && uses_aylis(&fingerprint, package) {
             stale.insert(hash.to_string());
             continue;
         }
@@ -1020,13 +1003,13 @@ fn clean_profile(profile: &Path, limit: SystemTime, now: SystemTime, v: &Verdict
             }
             continue;
         }
-        if v.since.is_some_and(|since| used < since) && uses_aylis(&e.path(), package) {
+        if v.since.is_some_and(|since| used < since) && uses_aylis(&fingerprint, package) {
             stale.insert(hash.to_string());
             continue;
         }
         // O `cargo check` (o do editor, o rust-analyzer) e o build do mesmo alvo vivem juntos:
         // não se substituem (antes, um tirava o outro a cada limpeza, e tudo compilava de novo).
-        let mut key = target_key(&e.path(), package);
+        let mut key = target_key(&fingerprint, package);
         if checks.contains(hash) {
             key.push_str(" (check)");
         }
@@ -1057,23 +1040,6 @@ fn clean_profile(profile: &Path, limit: SystemTime, now: SystemTime, v: &Verdict
         }
     }
     r
-}
-
-/// As unidades de `cargo check` do perfil: as que só têm `.rmeta` (e o `.d`) em `deps`. O alvo
-/// e o nome da impressão digital são os mesmos do build (`lib-aylis_core`).
-fn check_units(profile: &Path) -> HashSet<String> {
-    let (mut meta, mut full) = (HashSet::new(), HashSet::new());
-    for e in std::fs::read_dir(profile.join("deps")).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        let Some((_, hash)) = name_and_hash(&name) else { continue };
-        match name.rsplit('.').next() {
-            Some("rmeta") => meta.insert(hash.to_string()),
-            Some("d") => false,
-            _ => full.insert(hash.to_string()),
-        };
-    }
-    meta.retain(|h| !full.contains(h));
-    meta
 }
 
 #[cfg(test)]
@@ -1193,6 +1159,87 @@ mod tests {
         let now = SystemTime::now();
         assert_eq!(plain(&profile, now - Duration::from_secs(3600), now).units, 0);
         assert_eq!(profiles(&target), vec![profile]);
+        let _ = std::fs::remove_dir_all(&target);
+    }
+
+    /// A unidade no formato do cargo 1.100 (`build/<pacote>/<hash>`).
+    fn unit_in_folder(profile: &Path, package: &str, hash: &str, kind: &str) {
+        let dir = profile.join("build").join(package).join(hash);
+        for (file, size) in [("fingerprint/invoked.timestamp".to_string(), 0), (format!("fingerprint/{kind}"), 0), (format!("out/lib{package}-{hash}.rlib"), 100), (format!("out/{package}.pdb"), 100)] {
+            std::fs::create_dir_all(dir.join(&file).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(file), vec![0u8; size]).unwrap();
+        }
+        std::fs::write(profile.join(".cargo-lock"), b"").unwrap();
+    }
+
+    /// Todas as regras na pasta do cargo 1.100, com o que sobrou do cargo anterior ao lado: a troca de
+    /// formato deixava a pasta crescer sem limite, porque a limpeza não achava nada nela.
+    #[test]
+    fn the_folder_of_the_new_cargo_is_cleaned_too() {
+        let base = std::env::temp_dir().join(format!("aylis_cleanup_layout_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let target = base.join("target");
+        let profile = target.join("debug");
+        let (old, a, b, c) = ("00000000000000a0", "00000000000000a1", "00000000000000a2", "00000000000000a3");
+        unit(&profile, "core", old, "lib-core", "core");
+        unit_in_folder(&profile, "core", a, "lib-core");
+        unit_in_folder(&profile, "outro", b, "lib-outro");
+        let exists = |p: &Path, h: &str| units::list(p).iter().any(|u| u.hash == h);
+        let day = Duration::from_secs(24 * 3600);
+        let real = SystemTime::now();
+        // A pasta não muda de data por aqui: os novos vão para a frente, e o relógio também.
+        for unit in units::list(&profile).iter().filter(|u| u.hash != old) {
+            for e in std::fs::read_dir(&unit.fingerprint).unwrap().flatten() {
+                std::fs::File::options().write(true).open(e.path()).unwrap().set_modified(real + 2 * day).unwrap();
+            }
+        }
+        assert_eq!(profiles(&target), vec![profile.clone()]);
+        // O do cargo anterior, substituído pelo do mesmo alvo no formato novo, sai; o resto está no prazo.
+        let r = plain(&profile, real - 2 * day, real + 5 * day);
+        assert_eq!(r.units, 1, "o do formato antigo");
+        assert!(!exists(&profile, old) && exists(&profile, a) && exists(&profile, b));
+
+        // Sem uso há mais que o prazo: sai a unidade inteira, com a pasta do pacote.
+        assert_eq!(plain(&profile, real + 10 * day, real + 20 * day).units, 2);
+        assert!(!profile.join("build").join("core").exists() && !profile.join("build").join("outro").exists());
+
+        // Faltando espaço: a usada há mais tempo.
+        unit_in_folder(&profile, "core", a, "lib-core");
+        let now = real + 2 * Duration::from_secs(3600);
+        let r = free_up(&target, 1, &Policy::default(), now, Busy::Idle);
+        assert_eq!((r.units, r.bytes), (1, 200));
+
+        // A pasta irmã, inteira, e só depois de uma hora sem uso.
+        let sibling = base.join("target-rel");
+        unit_in_folder(&sibling.join("release"), "core", c, "lib-core");
+        let found = siblings(&target);
+        assert_eq!(found.len(), 1);
+        assert_eq!(clean_siblings(&target, now, u64::MAX, SystemTime::now()).units, 0, "em uso");
+        assert_eq!(clean_siblings(&target, now + day, u64::MAX, now + day).units, 1);
+        assert!(!sibling.exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// No formato novo, também: com um arquivo preso, a unidade fica inteira.
+    #[cfg(windows)]
+    #[test]
+    fn a_unit_folder_with_a_file_in_use_stays_whole() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let target = std::env::temp_dir().join(format!("aylis_cleanup_open_new_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&target);
+        let (profile, hash) = (target.join("debug"), "00000000000000f8");
+        unit_in_folder(&profile, "macros", hash, "lib-macros");
+        let out = profile.join("build").join("macros").join(hash).join("out");
+        let dll = out.join("macros.dll");
+        std::fs::write(&dll, b"x").unwrap();
+        std::fs::remove_file(out.join("macros.pdb")).unwrap();
+        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&dll).unwrap();
+        let stale = HashSet::from([hash.to_string()]);
+        assert_eq!(delete_units(&profile, &stale).units, 0);
+        assert!(out.join(format!("libmacros-{hash}.rlib")).exists() && units::list(&profile).len() == 1);
+        drop(held);
+        assert_eq!(delete_units(&profile, &stale).units, 1);
+        assert!(!profile.join("build").join("macros").exists());
         let _ = std::fs::remove_dir_all(&target);
     }
 
@@ -1362,7 +1409,7 @@ mod tests {
         }
         std::fs::write(profile.join("deps").join(format!("libcore-{check}.rmeta")), vec![0u8; 100]).unwrap();
         std::fs::write(profile.join("deps").join(format!("core-{check}.d")), b"").unwrap();
-        assert_eq!(check_units(&profile), HashSet::from([check.to_string()]));
+        assert_eq!(units::checks(&profile), HashSet::from([check.to_string()]));
         let real = SystemTime::now();
         let now = real + Duration::from_secs(60 * 3600);
         let hours_ago = |h: u64| now - Duration::from_secs(h * 3600);

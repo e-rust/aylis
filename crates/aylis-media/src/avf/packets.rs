@@ -99,6 +99,7 @@ impl Session {
             let status = match options.codec {
                 PacketVideoCodec::H264 => CMVideoFormatDescriptionCreateFromH264ParameterSets(null, sets.len(), pointers.as_ptr(), sizes.as_ptr(), 4, &mut me.format),
                 PacketVideoCodec::H265 => CMVideoFormatDescriptionCreateFromHEVCParameterSets(null, sets.len(), pointers.as_ptr(), sizes.as_ptr(), 4, null, &mut me.format),
+                PacketVideoCodec::Av1 | PacketVideoCodec::Other => unreachable!("o `SystemPacketDecoder` recusa"),
             };
             check("os parâmetros do vídeo", status)?;
             let attributes = texture::attributes();

@@ -6,6 +6,7 @@ accessory	Seta à direita	Accessory arrow	Flecha a la derecha	Flèche à droite	
 action	Ação	Action	Acción	Action	Aktion	Действие	操作	アクション	الإجراء	ক্রিয়া	क्रिया	Aksi
 actions	Ações	Actions	Acciones	Actions	Aktionen	Действия	操作	アクション一覧	الإجراءات	ক্রিয়াসমূহ	क्रियाएँ	Aksi-aksi
 active	Ativo	Active	Activo	Actif	Aktiv	Активно	激活	有効	نشط	সক্রিয়	सक्रिय	Aktif
+all_keys	Capturar todas as teclas	Capture all keys	Capturar todas las teclas	Capturer toutes les touches	Alle Tasten abfangen	Перехватывать все клавиши	捕获所有按键	すべてのキーをキャプチャ	التقاط كل المفاتيح	সব কী ক্যাপচার করুন	सभी कुंजियाँ कैप्चर करें	Tangkap semua tombol
 alt_f4	Capturar o Alt+F4	Capture Alt+F4	Capturar Alt+F4	Capturer Alt+F4	Alt+F4 abfangen	Перехватывать Alt+F4	捕获 Alt+F4	Alt+F4 をキャプチャ	التقاط Alt+F4	Alt+F4 ধরুন	Alt+F4 पकड़ें	Tangkap Alt+F4
 active_control	Controle ativo	Active control	Control activo	Contrôle actif	Aktives Steuerelement	Активный элемент	活动控件	アクティブなコントロール	عنصر التحكم النشط	সক্রিয় কন্ট্রোল	सक्रिय नियंत्रण	Kontrol aktif
 aggregate	Agregação	Aggregate	Agregación	Agrégation	Aggregation	Агрегирование	聚合	集計	التجميع	সমষ্টি	समुच्चय	Agregasi
@@ -1151,3 +1152,39 @@ fit_to_screen	Caber na tela	Fit to screen	Ajustar a la pantalla	Ajuster à l'éc
 audio_focus	Pedir a vez do som	Audio focus	Foco de audio	Priorité audio	Audiofokus	Аудиофокус	音频焦点	オーディオフォーカス	التركيز الصوتي	অডিও ফোকাস	ऑडियो फ़ोकस	Fokus audio
 audio_content	O que toca	Audio content	Contenido de audio	Contenu audio	Audioinhalt	Тип звука	音频内容	音声の種類	محتوى الصوت	অডিওর ধরন	ऑडियो सामग्री	Konten audio
 keyboard_image_types	Imagens aceitas do teclado	Keyboard image types	Imágenes aceptadas del teclado	Images acceptées du clavier	Bildtypen der Tastatur	Изображения с клавиатуры	键盘图片类型	キーボード画像の種類	أنواع صور لوحة المفاتيح	কীবোর্ডের ছবির ধরন	कीबोर्ड चित्र प्रकार	Jenis gambar papan ketik
+formats	Formatos	Formats	Formatos	Formats	Formate	Форматы	格式	形式	التنسيقات	ফরম্যাট	फ़ॉर्मेट	Format
+live_interval	Intervalo ao vivo	Live interval	Intervalo en vivo	Intervalle en direct	Live-Intervall	Интервал в реальном времени	实时间隔	ライブの間隔	الفاصل المباشر	লাইভ ব্যবধান	लाइव अंतराल	Interval langsung
+auto_zoom	Zoom automático	Auto zoom	Zoom automático	Zoom automatique	Automatischer Zoom	Автоматический зум	自动缩放	自動ズーム	تكبير تلقائي	স্বয়ংক্রিয় জুম	स्वचालित ज़ूम	Zoom otomatis
+manual_input	Digitação manual	Manual input	Entrada manual	Saisie manuelle	Manuelle Eingabe	Ручной ввод	手动输入	手動入力	إدخال يدوي	হাতে লেখা	मैन्युअल इनपुट	Input manual
+wheel_zoom	Zoom pela roda	Wheel zoom	Zoom con la rueda	Zoom à la molette	Zoom mit dem Mausrad	Зум колесом	滚轮缩放	ホイールでズーム	التكبير بالعجلة	হুইলে জুম	व्हील से ज़ूम	Zoom dengan roda
+drag_pan	Arrastar para mover	Drag to pan	Arrastrar para mover	Glisser pour déplacer	Ziehen zum Verschieben	Перетаскивание для сдвига	拖动平移	ドラッグで移動	السحب للتحريك	টেনে সরানো	खींचकर खिसकाएँ	Seret untuk menggeser
+max_zoom	Zoom máximo	Maximum zoom	Zoom máximo	Zoom maximal	Maximaler Zoom	Максимальный зум	最大缩放	最大ズーム	أقصى تكبير	সর্বোচ্চ জুম	अधिकतम ज़ूम	Zoom maksimum
+zoom_bounds	Limite do zoom	Zoom bounds	Límites del zoom	Limites du zoom	Zoomgrenzen	Границы зума	缩放边界	ズームの範囲	حدود التكبير	জুমের সীমা	ज़ूम की सीमा	Batas zoom
+questions	Perguntas	Questions	Preguntas	Questions	Fragen	Вопросы	问题	質問	الأسئلة	প্রশ্ন	प्रश्न	Pertanyaan
+mode	Modo	Mode	Modo	Mode	Modus	Режим	模式	モード	الوضع	মোড	मोड	Mode
+gallery	Galeria	Gallery	Galería	Galerie	Galerie	Галерея	图库	ギャラリー	المعرض	গ্যালারি	गैलरी	Galeri
+max_pages	Máximo de páginas	Maximum pages	Máximo de páginas	Nombre maximal de pages	Maximale Seitenzahl	Максимум страниц	最大页数	最大ページ数	أقصى عدد للصفحات	সর্বোচ্চ পৃষ্ঠা	अधिकतम पृष्ठ	Halaman maksimum
+pdf	Gerar PDF	Generate PDF	Generar PDF	Générer un PDF	PDF erzeugen	Создавать PDF	生成 PDF	PDF を作成	إنشاء PDF	PDF তৈরি	PDF बनाएँ	Buat PDF
+landmarks	Pontos do rosto	Face landmarks	Puntos del rostro	Points du visage	Gesichtspunkte	Точки лица	面部特征点	顔の特徴点	نقاط الوجه	মুখের বিন্দু	चेहरे के बिंदु	Titik wajah
+contours	Contornos do rosto	Face contours	Contornos del rostro	Contours du visage	Gesichtskonturen	Контуры лица	面部轮廓	顔の輪郭	ملامح الوجه	মুখের রূপরেখা	चेहरे की रूपरेखा	Kontur wajah
+classify	Classificar	Classify	Clasificar	Classer	Klassifizieren	Классифицировать	分类	分類する	تصنيف	শ্রেণীবিভাগ	वर्गीकृत करें	Klasifikasikan
+tracking	Acompanhar	Track	Seguimiento	Suivi	Verfolgen	Отслеживать	跟踪	追跡する	تتبع	অনুসরণ	ट्रैक करें	Lacak
+model	Modelo	Model	Modelo	Modèle	Modell	Модель	模型	モデル	النموذج	মডেল	मॉडल	Model
+min_confidence	Confiança mínima	Minimum confidence	Confianza mínima	Confiance minimale	Mindestsicherheit	Минимальная уверенность	最低置信度	最低信頼度	الحد الأدنى للثقة	ন্যূনতম আস্থা	न्यूनतम विश्वास	Keyakinan minimum
+functions	Funções	Functions	Funciones	Fonctions	Funktionen	Функции	函数	関数	الدوال	ফাংশন	फ़ंक्शन	Fungsi
+session	Conversa	Session	Sesión	Session	Sitzung	Сеанс	会话	セッション	الجلسة	সেশন	सत्र	Sesi
+max_turns	Máximo de rodadas	Maximum turns	Máximo de turnos	Nombre maximal de tours	Maximale Runden	Максимум шагов	最大轮数	最大ターン数	أقصى عدد للجولات	সর্বোচ্চ পালা	अधिकतम चरण	Giliran maksimum
+temperature	Temperatura	Temperature	Temperatura	Température	Temperatur	Температура	温度	温度	درجة الحرارة	তাপমাত্রা	तापमान	Suhu
+top_k	Top K	Top K	Top K	Top K	Top K	Top K	Top K	Top K	Top K	Top K	Top K	Top K
+max_tokens	Máximo de tokens	Maximum tokens	Máximo de tokens	Nombre maximal de jetons	Maximale Tokens	Максимум токенов	最大令牌数	最大トークン数	أقصى عدد للرموز	সর্বোচ্চ টোকেন	अधिकतम टोकन	Token maksimum
+candidates	Candidatas	Candidates	Candidatas	Candidates	Kandidaten	Варианты	候选数	候補の数	المرشحات	প্রার্থী	विकल्प	Kandidat
+preference	Preferência	Preference	Preferencia	Préférence	Bevorzugung	Предпочтение	偏好	優先	التفضيل	পছন্দ	प्राथमिकता	Preferensi
+script	Escrita	Script	Escritura	Écriture	Schrift	Письменность	文字	文字体系	نظام الكتابة	লিপি	लिपि	Aksara
+models	Modelos	Models	Modelos	Modèles	Modelle	Модели	模型	モデル	النماذج	মডেল	मॉडल	Model
+word_times	Tempo das palavras	Word times	Tiempo de las palabras	Temps des mots	Wortzeiten	Время слов	单词时间	単語の時刻	توقيت الكلمات	শব্দের সময়	शब्दों का समय	Waktu kata
+voice	Voz	Voice	Voz	Voix	Stimme	Голос	语音	音声	الصوت	কণ্ঠ	आवाज़	Suara
+source_language	Língua de origem	Source language	Idioma de origen	Langue source	Ausgangssprache	Исходный язык	源语言	翻訳元の言語	لغة المصدر	উৎস ভাষা	स्रोत भाषा	Bahasa asal
+target_language	Língua de destino	Target language	Idioma de destino	Langue cible	Zielsprache	Язык перевода	目标语言	翻訳先の言語	لغة الهدف	লক্ষ্য ভাষা	लक्ष्य भाषा	Bahasa tujuan
+speak	Falar a tradução	Speak the translation	Decir la traducción	Dire la traduction	Übersetzung sprechen	Озвучивать перевод	朗读译文	翻訳を読み上げる	نطق الترجمة	অনুবাদ বলা	अनुवाद बोलें	Ucapkan terjemahan
+task	Tarefa	Task	Tarea	Tâche	Aufgabe	Задача	任务	タスク	المهمة	কাজ	कार्य	Tugas
+dimensions	Dimensões	Dimensions	Dimensiones	Dimensions	Dimensionen	Размерность	维度	次元数	الأبعاد	মাত্রা	आयाम	Dimensi

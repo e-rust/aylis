@@ -27,10 +27,15 @@ const LEAD: f64 = 10.0;
 
 impl Pipeline {
     fn open(options: &PacketDecoderOptions) -> Result<Self, String> {
-        let (media, parser) = if options.codec == PacketVideoCodec::H264 { ("video/x-h264", "h264parse") } else { ("video/x-h265", "h265parse") };
+        let (caps, parser) = match options.codec {
+            PacketVideoCodec::H264 => ("video/x-h264,stream-format=byte-stream,alignment=au", "h264parse"),
+            PacketVideoCodec::H265 => ("video/x-h265,stream-format=byte-stream,alignment=au", "h265parse"),
+            // O `other` não chega aqui (o `SystemPacketDecoder` recusa).
+            PacketVideoCodec::Av1 | PacketVideoCodec::Other => ("video/x-av1,stream-format=obu-stream,alignment=tu", "av1parse"),
+        };
         let software = if options.decode == VideoDecode::Cpu { " force-sw-decoders=true" } else { "" };
         let screen = GstScreen::open(&format!(
-            "appsrc name=src format=time is-live=true caps=\"{media},stream-format=byte-stream,alignment=au\" ! {parser} name=parse ! decodebin{software} ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink sync=false"
+            "appsrc name=src format=time is-live=true caps=\"{caps}\" ! {parser} name=parse ! decodebin{software} ! videoconvert ! video/x-raw,format=BGRA ! appsink name=sink sync=false"
         ))
         .map_err(missing)?;
         // SAFETY: o pipeline está vivo; a referência ao elemento é solta no `Drop`.

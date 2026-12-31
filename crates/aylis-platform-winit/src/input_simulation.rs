@@ -5,7 +5,7 @@
 
 use std::sync::mpsc;
 
-use aylis_core::input_simulation::{InputSimulation, InputSimulationService, InputSimulationState, SimulatedInput};
+use aylis_core::input_simulation::{HeldInput, InputSimulation, InputSimulationService, InputSimulationState, SimulatedInput};
 use aylis_core::{KeyCode, Ui};
 use winit::keyboard::PhysicalKey;
 use winit::platform::scancode::PhysicalKeyExtScancode;
@@ -35,6 +35,48 @@ trait Backend: Sized {
     /// O sistema encerrou a simulação (o usuário parou o compartilhamento, a tela bloqueou).
     fn closed(&self) -> bool {
         false
+    }
+}
+
+/// O teclado e o mouse simulados sem `Ui`: para o processo sem tela ou a thread própria (o serviço
+/// que comanda a máquina de longe). Com tela, o componente `InputSimulator` faz o mesmo sem esperar.
+///
+/// Tudo acontece **na thread que chama**. No Windows, a entrada vai para a área de trabalho dela
+/// (`SetThreadDesktop`): a tela de bloqueio e a do UAC só aceitam de uma thread ligada à área delas.
+/// Soltar o valor solta as teclas e os botões que ficaram apertados.
+pub struct InputInjector {
+    system: imp::System,
+    held: HeldInput,
+}
+
+impl InputInjector {
+    /// Abre a simulação. No Wayland, espera o usuário permitir na tela.
+    pub fn open() -> Result<Self, String> {
+        Ok(Self { system: Backend::open()?, held: HeldInput::default() })
+    }
+
+    /// Manda os eventos, na ordem, e volta com eles entregues. O erro é o motivo da recusa, para o
+    /// usuário; depois dele, a simulação continua aberta.
+    pub fn send(&mut self, events: &[SimulatedInput]) -> Result<(), String> {
+        let events: Vec<SimulatedInput> = events.iter().filter(|e| self.held.track(e)).cloned().collect();
+        if events.is_empty() { Ok(()) } else { self.system.send(&events) }
+    }
+
+    /// Solta o que ficou apertado.
+    pub fn release_all(&mut self) -> Result<(), String> {
+        let events = self.held.release_all();
+        if events.is_empty() { Ok(()) } else { self.system.send(&events) }
+    }
+
+    /// O sistema encerrou a simulação (o usuário parou o compartilhamento no Wayland): abra outra.
+    pub fn is_closed(&self) -> bool {
+        self.system.closed()
+    }
+}
+
+impl Drop for InputInjector {
+    fn drop(&mut self) {
+        let _ = self.release_all();
     }
 }
 

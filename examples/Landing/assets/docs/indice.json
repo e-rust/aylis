@@ -33,6 +33,10 @@
           "arquivo": "guias/apps-fora-do-alcance.md"
         },
         {
+          "titulo": "Aprendizado de máquina no aparelho",
+          "arquivo": "guias/aprendizado-de-maquina.md"
+        },
+        {
           "titulo": "Carregamento e app enxuto",
           "arquivo": "guias/carregamento.md"
         },
@@ -115,6 +119,10 @@
         {
           "titulo": "Segundo plano: o `BackgroundService`",
           "arquivo": "guias/segundo-plano.md"
+        },
+        {
+          "titulo": "Teclado, tela e área de transferência sem uma janela",
+          "arquivo": "guias/sem-tela.md"
         },
         {
           "titulo": "Temas de plataforma e aparência do projeto",
@@ -809,6 +817,115 @@
       ]
     },
     {
+      "secao": "Componentes: Machine Learning",
+      "paginas": [
+        {
+          "titulo": "BarcodeScanner",
+          "arquivo": "componentes/BarcodeScanner.md"
+        },
+        {
+          "titulo": "CodeScanner",
+          "arquivo": "componentes/CodeScanner.md"
+        },
+        {
+          "titulo": "DecisionModel",
+          "arquivo": "componentes/DecisionModel.md"
+        },
+        {
+          "titulo": "DocumentScanner",
+          "arquivo": "componentes/DocumentScanner.md"
+        },
+        {
+          "titulo": "EntityExtractor",
+          "arquivo": "componentes/EntityExtractor.md"
+        },
+        {
+          "titulo": "FaceDetector",
+          "arquivo": "componentes/FaceDetector.md"
+        },
+        {
+          "titulo": "FaceMeshDetector",
+          "arquivo": "componentes/FaceMeshDetector.md"
+        },
+        {
+          "titulo": "ImageDescriber",
+          "arquivo": "componentes/ImageDescriber.md"
+        },
+        {
+          "titulo": "ImageLabeler",
+          "arquivo": "componentes/ImageLabeler.md"
+        },
+        {
+          "titulo": "InkRecognizer",
+          "arquivo": "componentes/InkRecognizer.md"
+        },
+        {
+          "titulo": "LanguageAgent",
+          "arquivo": "componentes/LanguageAgent.md"
+        },
+        {
+          "titulo": "LanguageIdentifier",
+          "arquivo": "componentes/LanguageIdentifier.md"
+        },
+        {
+          "titulo": "LanguageModel",
+          "arquivo": "componentes/LanguageModel.md"
+        },
+        {
+          "titulo": "ObjectDetector",
+          "arquivo": "componentes/ObjectDetector.md"
+        },
+        {
+          "titulo": "PoseDetector",
+          "arquivo": "componentes/PoseDetector.md"
+        },
+        {
+          "titulo": "SelfieSegmenter",
+          "arquivo": "componentes/SelfieSegmenter.md"
+        },
+        {
+          "titulo": "SmartReply",
+          "arquivo": "componentes/SmartReply.md"
+        },
+        {
+          "titulo": "SpeechRecognizer",
+          "arquivo": "componentes/SpeechRecognizer.md"
+        },
+        {
+          "titulo": "SpeechSynthesizer",
+          "arquivo": "componentes/SpeechSynthesizer.md"
+        },
+        {
+          "titulo": "SpeechTranslator",
+          "arquivo": "componentes/SpeechTranslator.md"
+        },
+        {
+          "titulo": "SubjectSegmenter",
+          "arquivo": "componentes/SubjectSegmenter.md"
+        },
+        {
+          "titulo": "TextEmbedder",
+          "arquivo": "componentes/TextEmbedder.md"
+        },
+        {
+          "titulo": "TextProofreader",
+          "arquivo": "componentes/TextProofreader.md"
+        },
+        {
+          "titulo": "TextRewriter",
+          "arquivo": "componentes/TextRewriter.md"
+        },
+        {
+          "titulo": "TextSummarizer",
+          "arquivo": "componentes/TextSummarizer.md"
+        },
+        {
+          "titulo": "Translator",
+          "arquivo": "componentes/Translator.md"
+        }
+      ]
+    },
+    {
       "secao": "Componentes: Shapes",
       "paginas": [
         {
@@ -1249,6 +1366,14 @@
         {
           "titulo": "LoftyTagsProvider",
           "arquivo": "componentes/LoftyTagsProvider.md"
+        },
+        {
+          "titulo": "MlKitOcr",
+          "arquivo": "componentes/MlKitOcr.md"
+        },
+        {
+          "titulo": "MlKitProvider",
+          "arquivo": "componentes/MlKitProvider.md"
         },
         {
           "titulo": "MySqlDriver",

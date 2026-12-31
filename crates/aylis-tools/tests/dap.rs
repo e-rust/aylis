@@ -269,7 +269,9 @@ fn rust_step_reports_cpu_time_and_memory_at_the_end_of_the_line() {
     eprintln!("passo: {timing:?} → {}", timing.note());
     let cpu = timing.cpu.expect("tempo de processador");
     assert!((Duration::from_millis(120)..Duration::from_millis(400)).contains(&cpu), "processador {cpu:?}");
-    assert!(timing.wall >= cpu && timing.wall < Duration::from_millis(400) + Duration::from_secs(2), "relógio {:?}", timing.wall);
+    // O tempo de processador vem dos ciclos, convertidos por uma frequência medida: com o processador
+    // acelerado, passa um pouco do relógio (190,9 contra 187,3 ms).
+    assert!(timing.wall + cpu / 10 >= cpu && timing.wall < Duration::from_millis(400) + Duration::from_secs(2), "relógio {:?}", timing.wall);
     assert_eq!(timing.memory, Some(1 << 20), "memória");
     assert!(!timing.whole_process, "a thread do sistema");
     w.send(Job::Stop);

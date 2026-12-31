@@ -19,6 +19,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
+pub mod android_libs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod dev_server;
 pub mod profile_data;
@@ -43,6 +44,7 @@ pub mod glibc;
 pub mod icons;
 pub mod app_store;
 pub mod ios_device;
+pub mod ios_libs;
 pub mod ide_script;
 pub mod ide_package;
 pub mod setup;
@@ -93,7 +95,9 @@ pub mod trust;
 pub mod updates;
 pub mod vcruntime;
 pub mod versions;
+mod units;
 pub mod wsl;
+pub mod wsl_disk;
 
 use std::path::{Path, PathBuf};
 

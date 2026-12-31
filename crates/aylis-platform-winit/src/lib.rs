@@ -141,6 +141,9 @@ mod notify_linux;
 #[cfg(all(target_os = "linux", not(mobile)))]
 mod launcher_linux;
 mod shape_region;
+/// A área de transferência do Windows inteira, sem `Ui`.
+#[cfg(not(any(target_arch = "wasm32", mobile)))]
+pub mod raw_clipboard;
 #[cfg(all(feature = "virtual-files", windows))]
 mod win_virtual_files;
 #[cfg(all(feature = "virtual-files", target_os = "linux", not(mobile)))]
@@ -150,6 +153,8 @@ mod mac_drag;
 mod input;
 #[cfg(all(feature = "input-simulation", any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
 mod input_simulation;
+#[cfg(all(feature = "input-simulation", any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))))]
+pub use input_simulation::InputInjector;
 #[cfg(all(feature = "input-simulation", target_os = "linux"))]
 mod keyboard_layout_linux;
 mod cursor_images;
@@ -157,6 +162,8 @@ mod system_events;
 #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
 mod sound_devices;
 mod keyboard_capture;
+#[cfg(windows)]
+mod window_keys;
 /// Os atalhos globais (o `GlobalHotkey`).
 mod global_hotkey;
 mod storage;
@@ -328,6 +335,28 @@ pub fn firewall_status() -> aylis_core::firewall::FirewallStatus {
     return firewall::status().unwrap_or(aylis_core::firewall::FirewallStatus::UNKNOWN);
     #[allow(unreachable_code)]
     aylis_core::firewall::FirewallStatus::UNKNOWN
+}
+
+/// Libera o programa `exe` no firewall do Windows para receber conexões (TCP e UDP, em todas as
+/// redes), com a regra `name`, e tira o que o bloqueava. Para o instalador e o serviço: o processo **já
+/// tem de estar elevado**, porque nada é perguntado na tela (o app comum usa o `Ui::firewall_allow`).
+/// O programa que já está liberado, seja qual for o nome da regra, fica como está.
+pub fn firewall_allow_program(exe: &std::path::Path, name: &str) -> Result<(), String> {
+    firewall_program(exe, name, true)
+}
+
+/// Tira do firewall as regras `name` do programa `exe` (o desinstalador). Também pede o processo já
+/// elevado; sem regra nenhuma, dá certo.
+pub fn firewall_remove_program(exe: &std::path::Path, name: &str) -> Result<(), String> {
+    firewall_program(exe, name, false)
+}
+
+#[allow(unused_variables)]
+fn firewall_program(exe: &std::path::Path, name: &str, allowed: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    return firewall::set_program(&exe.to_string_lossy(), name, allowed);
+    #[allow(unreachable_code)]
+    Err(aylis_core::messages::t("Liberar o app no firewall só existe no Windows."))
 }
 /// O fim da sessão do Windows (o `on_session_ending` e o `on_session_end`).
 #[cfg(windows)]

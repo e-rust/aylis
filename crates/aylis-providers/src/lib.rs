@@ -27,7 +27,9 @@
 //!   `fetch` e o `WebSocket` do navegador).
 //! - `ocr`: o reconhecimento de texto em imagem, o `TextRecognizer`, com o
 //!   provedor `WindowsOcr` (o `Windows.Media.Ocr`; fora do Windows, recusa) e o `TesseractOcr` (a
-//!   `libtesseract` do Linux).
+//!   `libtesseract` do Linux);
+//! - [`ml`]: o aprendizado de máquina no aparelho (`BarcodeScanner`, `FaceDetector`, `Translator`,
+//!   `LanguageModel`...), com o ML Kit do Google no Android e no iPhone (feature `ml`).
 //!
 //! Os provedores ficam na aba "Providers" da paleta.
 
@@ -37,6 +39,7 @@ pub mod docs;
 mod export;
 #[cfg(any(feature = "http", feature = "websocket"))]
 pub mod net;
+pub mod ml;
 pub mod ocr;
 pub mod ole;
 pub mod office;
@@ -162,4 +165,6 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<TextRecognizer>("System");
     ui.register_class::<WindowsOcr>("Providers");
     ui.register_class::<TesseractOcr>("Providers");
+    // Também sempre: sem a feature `ml` (ou fora do Android e do iPhone), o pedido volta com o motivo.
+    ml::register(ui);
 }

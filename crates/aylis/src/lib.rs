@@ -111,6 +111,14 @@ pub use aylis_data as data;
 pub use aylis_dbcontrols as dbcontrols;
 #[cfg(feature = "providers")]
 pub use aylis_providers as providers;
+/// O aprendizado de máquina no aparelho: os componentes, os resultados e o [`MlProvider`](ml::MlProvider),
+/// para o app pôr outro provedor. O prelude traz quase tudo; os registros que o acesso tipado também gera
+/// (`InkStroke`, `ReplyMessage`, `DecisionQuestion`...) ficam só aqui.
+#[cfg(feature = "providers")]
+pub mod ml {
+    pub use aylis_core::providers::ml::*;
+    pub use aylis_providers::ml::*;
+}
 /// A atualização do app publicado no Windows: [`update::check`] lê o manifesto que a publicação
 /// grava, [`update::download`] baixa e confere (o SHA-256 e a assinatura do mesmo publicador) e
 /// [`update::apply`] troca o `.exe` e reabre; o componente [`update::Updater`] faz o mesmo pelo
@@ -143,6 +151,9 @@ pub use aylis_db as db;
 pub use aylis_api as api;
 #[cfg(feature = "ui")]
 pub use aylis_platform_winit as platform;
+/// O programa sem janela: o serviço do Windows, o pedido de parar e o Log de Eventos.
+#[cfg(not(target_arch = "wasm32"))]
+pub use aylis_platform_console as platform_console;
 pub use aylis_project as project;
 /// Os ícones de pacote como constantes (`aylis::icons::material::ADD`,
 /// `aylis::icons::fluent::PAUSE_FILL`): o compilador recusa o nome que não existe, e citar a
@@ -180,7 +191,7 @@ pub mod prelude {
         Fan, field, FileDropZone, FileInput, find_matches, FlowLayout, FlowMeter, fold, Form, format_time,
         FormPosition, FpsMeter, Frame, FrameTimer, FrameView, FullScreenMode, Gamepad, GATT_CHARACTERISTIC,
         Gauge, GraphSelection, GridLayout, GroupBox, HEADER_COLUMN, HOVER_WORD, HoverWord, hotkey_text,
-        HotkeyEdit, IconPosition, IconView, image_list, IMAGE_LIST_ITEM, IMAGE_SIZE, ImageList, ImageView,
+        HotkeyEdit, IconPosition, IconView, image_list, IMAGE_LIST_ITEM, IMAGE_SIZE, ImageList, ImageView, ZoomBounds,
         industrial, InnerLoading, InterceptScope, InputSimulator, Joystick, KeepAwake, KeyboardCapture, Kinder, Knob, Label, Layout,
         LegendPosition, LevelMeter, LightSensor, LINE_COLOR, LineDirection, list_header, LIST_VIEW_ITEM, ListBox, LocalStorage,
         ListHeader, ListItem, ListAnchor, HighlightMode, ListOrientation, LoadMoreAt, ListView, LoadingIndicator, Location, LockScreen, looks,
@@ -254,6 +265,22 @@ pub mod prelude {
     pub use aylis_providers::net::{HttpClient, HttpError, HttpErrorKind, HttpProgress, HttpProxy, HttpRequestQuery, HttpResult};
     #[cfg(feature = "providers")]
     pub use aylis_providers::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TesseractOcr, TextRecognizer, WindowsOcr};
+    #[cfg(feature = "providers")]
+    pub use aylis_core::providers::ml::{
+        AgentCall, BarcodeContent, BarcodeFormat, BarcodeFormats, BarcodeResult, BodyPart, BodyPoint, DecisionAnswer, DecisionResult, DetectedFace, DetectedObject,
+        DetectionMode, DocumentScanMode, DocumentScanResult, EmbeddingResult, EmbeddingTask, EntityKind, EntityKinds, EntityResult, EnumSet, FaceContour, FaceLandmark,
+        FaceMeshResult, FaceOutline, FacePart, FaceResult, FinishReason, FrameProvider, GeneratedResult, ImageLabel, ImageSubject, InkCandidate, InkResult, LabelResult,
+        LanguageCandidate, LanguageResult, MeshFace, MeshPoint, MlAnswer, MlAudio, MlFailure, MlJob, MlMask, MlModelFile, MlPartial, MlPoint, MlProgress, MlProvider,
+        MlRequest, MlRunner, MlTask, ModelAction, ModelPreference, ModelResult, ModelState, ModelsResult, ObjectResult, PartialText, PoseResult, ProofreadInput,
+        QuestionKind, ReplyResult, RewriteStyle, ScannedBarcode, SegmentResult, SpeechMode, SpeechResult, SpeechVoice, SpokenWord, SummaryInput, SummaryLength,
+        TextEntity, TextResult, TranslationResult, VoicesResult,
+    };
+    #[cfg(feature = "providers")]
+    pub use aylis_providers::ml::{
+        BarcodeScanner, CodeScanner, DecisionModel, DocumentScanner, EntityExtractor, FaceDetector, FaceMeshDetector, ImageDescriber, ImageLabeler, InkRecognizer,
+        LanguageAgent, LanguageIdentifier, LanguageModel, MlKitModels, MlKitOcr, MlKitProvider, ObjectDetector, OcrScript, PoseDetector, SelfieSegmenter, SmartReply,
+        SpeechRecognizer, SpeechSynthesizer, SpeechTranslator, SubjectSegmenter, TextEmbedder, TextProofreader, TextRewriter, TextSummarizer, Translator,
+    };
     #[cfg(feature = "http")]
     pub use aylis_providers::net::events::{EventStreamClient, EventStreamClose, ServerEvent};
     #[cfg(feature = "http")]
@@ -523,6 +550,34 @@ pub mod classes {
         #[cfg(feature = "providers")] TextRecognizer: aylis_providers::TextRecognizer => "System",
         #[cfg(feature = "providers")] WindowsOcr: aylis_providers::WindowsOcr => "Providers",
         #[cfg(feature = "providers")] TesseractOcr: aylis_providers::TesseractOcr => "Providers",
+        #[cfg(feature = "providers")] MlKitOcr: aylis_providers::ml::MlKitOcr => "Providers",
+        #[cfg(feature = "providers")] MlKitProvider: aylis_providers::ml::MlKitProvider => "Providers",
+        #[cfg(feature = "providers")] BarcodeScanner: aylis_providers::ml::BarcodeScanner => "Machine Learning",
+        #[cfg(feature = "providers")] FaceDetector: aylis_providers::ml::FaceDetector => "Machine Learning",
+        #[cfg(feature = "providers")] FaceMeshDetector: aylis_providers::ml::FaceMeshDetector => "Machine Learning",
+        #[cfg(feature = "providers")] ImageLabeler: aylis_providers::ml::ImageLabeler => "Machine Learning",
+        #[cfg(feature = "providers")] ObjectDetector: aylis_providers::ml::ObjectDetector => "Machine Learning",
+        #[cfg(feature = "providers")] PoseDetector: aylis_providers::ml::PoseDetector => "Machine Learning",
+        #[cfg(feature = "providers")] SelfieSegmenter: aylis_providers::ml::SelfieSegmenter => "Machine Learning",
+        #[cfg(feature = "providers")] SubjectSegmenter: aylis_providers::ml::SubjectSegmenter => "Machine Learning",
+        #[cfg(feature = "providers")] InkRecognizer: aylis_providers::ml::InkRecognizer => "Machine Learning",
+        #[cfg(feature = "providers")] LanguageIdentifier: aylis_providers::ml::LanguageIdentifier => "Machine Learning",
+        #[cfg(feature = "providers")] Translator: aylis_providers::ml::Translator => "Machine Learning",
+        #[cfg(feature = "providers")] SmartReply: aylis_providers::ml::SmartReply => "Machine Learning",
+        #[cfg(feature = "providers")] EntityExtractor: aylis_providers::ml::EntityExtractor => "Machine Learning",
+        #[cfg(feature = "providers")] DocumentScanner: aylis_providers::ml::DocumentScanner => "Machine Learning",
+        #[cfg(feature = "providers")] CodeScanner: aylis_providers::ml::CodeScanner => "Machine Learning",
+        #[cfg(feature = "providers")] LanguageModel: aylis_providers::ml::LanguageModel => "Machine Learning",
+        #[cfg(feature = "providers")] LanguageAgent: aylis_providers::ml::LanguageAgent => "Machine Learning",
+        #[cfg(feature = "providers")] DecisionModel: aylis_providers::ml::DecisionModel => "Machine Learning",
+        #[cfg(feature = "providers")] ImageDescriber: aylis_providers::ml::ImageDescriber => "Machine Learning",
+        #[cfg(feature = "providers")] TextSummarizer: aylis_providers::ml::TextSummarizer => "Machine Learning",
+        #[cfg(feature = "providers")] TextProofreader: aylis_providers::ml::TextProofreader => "Machine Learning",
+        #[cfg(feature = "providers")] TextRewriter: aylis_providers::ml::TextRewriter => "Machine Learning",
+        #[cfg(feature = "providers")] SpeechRecognizer: aylis_providers::ml::SpeechRecognizer => "Machine Learning",
+        #[cfg(feature = "providers")] SpeechTranslator: aylis_providers::ml::SpeechTranslator => "Machine Learning",
+        #[cfg(feature = "providers")] SpeechSynthesizer: aylis_providers::ml::SpeechSynthesizer => "Machine Learning",
+        #[cfg(feature = "providers")] TextEmbedder: aylis_providers::ml::TextEmbedder => "Machine Learning",
         #[cfg(feature = "providers")] OfficeConverter: aylis_providers::OfficeConverter => "Providers",
         #[cfg(feature = "providers")] SystemSpellChecker: aylis_providers::SystemSpellChecker => "Providers",
         #[cfg(feature = "providers")] WordListSpellChecker: aylis_providers::WordListSpellChecker => "Providers",

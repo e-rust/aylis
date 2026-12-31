@@ -14,6 +14,8 @@ iOS e no navegador.
 | [Gravar as alterações no banco](gravar-alteracoes.md) | converter o delta do `apply_updates` em SQL, com mestre-detalhe e a chave gerada passando aos itens |
 | [Interceptar eventos](interceptador.md) | tratar num lugar só os eventos de todos os componentes (permissão, auditoria, cancelar), com o `EventInterceptor` |
 | [Notificações push](push.md) | o `PushNotifications`: registrar o aparelho (FCM, APNs, Web Push, WNS, UnifiedPush), receber as mensagens e o que o servidor manda |
+| [Aprendizado de máquina no aparelho](aprendizado-de-maquina.md) | ler códigos, achar rostos e objetos, traduzir, transcrever e gerar texto no celular (o ML Kit do Google), ou com outro provedor |
+| [Teclado, tela e área de transferência sem uma janela](sem-tela.md) | o serviço e o acesso remoto: digitar, capturar a tela e copiar sem um form |
 | [O app como servidor MCP](mcp.md) | deixar um agente de IA usar o app pelos componentes, sem depender da tela (`McpServer`, `McpTool`) |
 | [Carregamento e app enxuto](carregamento.md) | entender como o projeto vira executável e por que o app final só leva os componentes que usa |
 | [Publicar no Windows](publicar-windows.md) | pôr empresa e versão no `.exe`, assinar o executável e o instalador (certificado OV/EV ou Trusted Signing) e reduzir os alertas do SmartScreen e dos antivírus |

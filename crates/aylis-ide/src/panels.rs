@@ -8,7 +8,7 @@ use crate::app::{Ids, refresh};
 use crate::state::Shared;
 use crate::widgets::{caption, clear, label, muted, row, set_row_selected};
 
-pub const CATEGORY_ORDER: [&str; 17] = ["Standard", "Additional", "Menus", "Layouts", "System", "Shapes", "Data", "Data Controls", "Reports", "BI", "Trader", "Industrial", "Electrical", "Media", "Quasar", "Animations", "Providers"];
+pub const CATEGORY_ORDER: [&str; 18] = ["Standard", "Additional", "Menus", "Layouts", "System", "Machine Learning", "Shapes", "Data", "Data Controls", "Reports", "BI", "Trader", "Industrial", "Electrical", "Media", "Quasar", "Animations", "Providers"];
 
 /// Paleta de componentes. Uma classe com subtipos (`Button` → padrão, ícone, flutuante...)
 /// tem uma seta que abre a lista deles; escolher um subtipo cria `Classe.variante`.

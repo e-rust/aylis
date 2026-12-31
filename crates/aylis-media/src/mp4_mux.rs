@@ -376,7 +376,8 @@ fn track(id: u32, size: Option<(u32, u32)>, scale: u32, duration: u64, entry: &[
 fn video_entry(v: &VideoSetup) -> Vec<u8> {
     let (kind, config) = match v.codec {
         PacketVideoCodec::H264 => (b"avc1", b"avcC"),
-        PacketVideoCodec::H265 => (b"hvc1", b"hvcC"),
+        // O `av1` e o `other` são recusados ao abrir a gravação.
+        _ => (b"hvc1", b"hvcC"),
     };
     let mut body = vec![0, 0, 0, 0, 0, 0, 0, 1];
     body.extend_from_slice(&[0; 16]);

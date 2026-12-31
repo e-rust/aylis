@@ -33,12 +33,14 @@ pub struct KeyboardCapture {
     pub active: bool,
     /// O Alt+F4 também vai para o app (sem isso, fecha a janela).
     pub alt_f4: bool,
+    /// Todas as teclas vêm pela captura, na ordem em que foram apertadas (menos o Caps Lock, o Num Lock e o Scroll Lock). Sem isso, no Windows, as teclas comuns seguem outro caminho e podem trocar de ordem com as do sistema (o Win+R de uma tela remota). No Linux a ordem já é uma só.
+    pub all_keys: bool,
 }
 
 impl KeyboardCapture {
     /// O pedido deste componente (`None`: desligado).
     pub fn request(&self) -> Option<KeyboardCaptureRequest> {
-        self.active.then_some(KeyboardCaptureRequest { alt_f4: self.alt_f4 })
+        self.active.then_some(KeyboardCaptureRequest { alt_f4: self.alt_f4, all_keys: self.all_keys })
     }
 
     /// A plataforma prende o teclado aqui (Windows, Linux).
@@ -56,7 +58,8 @@ impl Component for KeyboardCapture {
 
     properties! {
         active: bool => "Behavior",
-        alt_f4: bool => "Behavior";
+        alt_f4: bool => "Behavior",
+        all_keys: bool => "Behavior";
         events: on_capture_change: bool;
         computed: available: bool => available / set_b
     }

@@ -6,7 +6,7 @@ use aylis_core::input_simulation::SimulatedInput;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE, KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS,
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput, VIRTUAL_KEY,
+    MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_VIRTUALDESK, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_NUMLOCK,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
 
@@ -14,6 +14,8 @@ pub(super) struct System;
 
 /// Um dente da roda (`WHEEL_DELTA`).
 const WHEEL_DELTA: f32 = 120.0;
+/// O Num Lock como o winit o dá.
+const NUM_LOCK: u32 = 0xE045;
 
 impl super::Backend for System {
     fn open() -> Result<Self, String> {
@@ -79,6 +81,7 @@ fn translate(event: &SimulatedInput, out: &mut Vec<INPUT>) -> Result<(), String>
             let native = super::native_code(*code).ok_or_else(|| super::unknown_key(*code))?;
             out.push(key(native, *down));
         }
+        SimulatedInput::NativeKey { code, down } => out.push(key(*code, *down)),
         SimulatedInput::Text(text) => {
             for c in text.chars() {
                 // A quebra de linha e o Tab como tecla: em Unicode, muitos programas os ignoram.
@@ -146,7 +149,13 @@ fn key(native: u32, down: bool) -> INPUT {
     if !down {
         flags |= KEYEVENTF_KEYUP;
     }
-    keyboard((native & 0xFF) as u16, flags)
+    let mut input = keyboard((native & 0xFF) as u16, flags);
+    // O Num Lock e o Pause têm o mesmo scancode (0x45): o Num Lock vai pelo código da tecla.
+    if native == NUM_LOCK {
+        input.Anonymous.ki.wVk = VK_NUMLOCK;
+        input.Anonymous.ki.dwFlags = flags & !KEYEVENTF_SCANCODE;
+    }
+    input
 }
 
 fn keyboard(scan: u16, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -184,6 +193,8 @@ mod tests {
     fn keys_and_text_have_the_right_flags() {
         let right_ctrl = SimulatedInput::Key { code: aylis_core::KeyCode::ControlRight, down: false };
         assert_eq!(keys(&right_ctrl), [(0x1D, (KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP).0)]);
+        assert_eq!(keys(&SimulatedInput::NativeKey { code: 0xE05B, down: true }), [(0x5B, (KEYEVENTF_SCANCODE | KEYEVENTF_EXTENDEDKEY).0)]);
+        assert_eq!(keys(&SimulatedInput::Key { code: aylis_core::KeyCode::NumLock, down: true }), [(0x45, KEYEVENTF_EXTENDEDKEY.0)]);
         // O emoji: as duas metades descem antes de subir. O `\r\n` é um Enter só.
         let (down, up) = (KEYEVENTF_UNICODE.0, (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP).0);
         assert_eq!(keys(&SimulatedInput::Text("😀".into())), [(0xD83D, down), (0xDE00, down), (0xD83D, up), (0xDE00, up)]);

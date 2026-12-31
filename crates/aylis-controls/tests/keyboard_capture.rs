@@ -26,10 +26,12 @@ fn the_keyboard_capture_is_asked_only_while_active() {
     assert_eq!(ui.keyboard_capture(form), None);
 
     ui.set_prop(capture, "active", PropValue::Bool(true)).unwrap();
-    assert_eq!(ui.keyboard_capture(form), Some(KeyboardCaptureRequest { alt_f4: false }));
+    assert_eq!(ui.keyboard_capture(form), Some(KeyboardCaptureRequest::default()));
     assert_eq!(ui.keyboard_capture(other), None, "só o form do componente");
     ui.set_prop(capture, "alt_f4", PropValue::Bool(true)).unwrap();
-    assert_eq!(ui.keyboard_capture(form), Some(KeyboardCaptureRequest { alt_f4: true }));
+    assert_eq!(ui.keyboard_capture(form), Some(KeyboardCaptureRequest { alt_f4: true, all_keys: false }));
+    ui.set_prop(capture, "all_keys", PropValue::Bool(true)).unwrap();
+    assert_eq!(ui.keyboard_capture(form), Some(KeyboardCaptureRequest { alt_f4: true, all_keys: true }));
 
     ui.set_prop(capture, "active", PropValue::Bool(false)).unwrap();
     assert_eq!(ui.keyboard_capture(form), None);

@@ -287,6 +287,10 @@ web-sys = { version = "0.3", features = [
     "DomRect", "Element", "Event", "EventTarget", "History", "HtmlElement", "Location", "MediaQueryList", "MessageEvent", "Node", "Response", "Window",
 ] }
 
+# A área de transferência testada numa estação de janelas só do teste.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_StationsAndDesktops"] }
+
 [dev-dependencies]
 aylis-controls = { path = "../aylis-controls" }
 aylis-webview = { path = "../aylis-webview" }

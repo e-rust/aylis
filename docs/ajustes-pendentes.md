@@ -35,6 +35,9 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   projeto, e a aba diz de que projeto é. Menu do grupo: adicionar projeto, compilar e verificar todos,
   salvar, renomear e fechar. Menu do projeto: tornar ativo, executar, compilar, publicar, opções, subir,
   descer e tirar do grupo. Sem grupo, a tela fica como hoje.
+- **A cor da textura do vídeo por pacotes** (30/12). No Windows, o conversor da placa mistura a cor dos pixels
+  vizinhos, e o texto fino colorido de uma tela remota sai escuro. A saída em pixels já foi corrigida; falta a
+  textura entregue ao canvas da mesma placa. O caminho é um shader próprio no lugar do conversor.
 - **O Core num repositório separado** (29/12; histórico, 63), só se ele passar a mudar pouco. Hoje muita
   mudança mexe nele e na IDE. As três versões, no mesmo repositório, já estão feitas.
 - **A IDE que para de responder ao MCP** (29/12). Aberta por horas e minimizada, com uma compilação
@@ -42,6 +45,14 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
   thread da tela esperava mensagens e o pedido agendado não a acordou; fechar pela janela funcionou no
   segundo pedido. Era a compilação de 25/12: reproduzir na versão atual, começando pelo acorde pendente
   do `Poster` (`aylis-core/src/post.rs`) com a janela minimizada.
+- **O pedido para confiar no projeto quando a sessão usa o MCP sem a IDE** (30/12; pedido do autor, falta
+  combinar a solução). Em várias sessões, o MCP recusa compilar e executar ("modo restrito") e a sessão
+  pede ao autor para confiar no projeto numa IDE que ninguém abriu. Causa provável, a reproduzir antes: a
+  lista (`trusted.json`, `aylis_tools::trust`) fica no `%LOCALAPPDATA%\aylis`, que para o que o Claude
+  abre é uma cópia privada. O confiado na IDE aberta pelo autor não chega ao MCP da sessão, nem o
+  contrário. Caminhos: levar a lista para `%USERPROFILE%\.aylis`, como as Opções e os pacotes, copiando a
+  antiga uma vez; e um jeito de o próprio autor confiar sem abrir a IDE (um subcomando do `aylis-tool`
+  num terminal, ou a janela só da pergunta). O MCP continua sem confirmar sozinho.
 - **Tirar a conversão do `;` para o array em 30/12/2026** e aceitar só o array (decidido junto, em
   23/12/2026). A conversão é uma exceção de uma semana à regra de não converter formato na 0.x. Saem
   juntos: o `list_from_text` (`aylis-core/src/prop.rs`, com o teste `an_old_list_text_becomes_items`),

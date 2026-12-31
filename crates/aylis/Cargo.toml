@@ -54,6 +54,8 @@ folder-watcher = ["aylis-controls-system/folder-watcher"]
 # O reconhecimento de texto em imagem (`TextRecognizer`, `WindowsOcr`): o OCR do Windows. A IDE
 # liga quando um form usa a classe.
 ocr = ["providers", "aylis-providers/ocr"]
+# Os componentes de aprendizado de máquina com o ML Kit do Google (Android e iPhone).
+ml = ["providers", "aylis-providers/ml"]
 # Mandar arquivos para a Lixeira (o `move_to_trash` do `AppLink`) no Windows, no macOS e no Linux.
 trash = ["ui", "aylis-platform-winit/trash"]
 # NFC no desktop por leitor USB (PC/SC) e Bluetooth BLE no desktop (btleplug). No Android e

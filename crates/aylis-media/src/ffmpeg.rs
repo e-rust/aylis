@@ -1,8 +1,7 @@
 //! O FFmpeg como provedor do [`VideoPacketDecoder`](crate::VideoPacketDecoder) (a feature
 //! `ffmpeg`): o `libavcodec` carregado em execução, das versões 4.4 à 8. Compilar não pede nada, e o
 //! app que o leva cuida de instalar as bibliotecas (e da licença delas, LGPL ou GPL conforme a
-//! compilação). Decodifica no processador: o caminho da placa muda de lugar nas estruturas a cada
-//! versão, e a placa é o trabalho do decodificador do sistema.
+//! compilação). No Windows, decodifica também na placa (a mesma dos outros vídeos); nos outros sistemas, no processador.
 
 use std::sync::Arc;
 

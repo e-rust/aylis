@@ -56,6 +56,8 @@ impl Codec {
         let mime = match options.codec {
             PacketVideoCodec::H264 => c"video/avc",
             PacketVideoCodec::H265 => c"video/hevc",
+            // O `other` não chega aqui (o `SystemPacketDecoder` recusa).
+            PacketVideoCodec::Av1 | PacketVideoCodec::Other => c"video/av01",
         };
         let unsupported = || aylis_core::messages::tf("formato de vídeo não suportado pelo sistema ({0})", &[&mime.to_string_lossy()]);
         let surface = if direct { Some(Surface::new(options.width, options.height, PICTURES).ok_or_else(unsupported)?) } else { None };
@@ -180,7 +182,7 @@ impl PacketDecoder for Codec {
         let origin = *self.origin.get_or_insert(time);
         // O decodificador de software do Android segura quadros pelo nível do SPS quando ele não diz
         // que nada sai fora de ordem: passa a dizer.
-        let nals = h26x::nals(packet);
+        let nals = if self.video == PacketVideoCodec::H264 { h26x::nals(packet) } else { Vec::new() };
         let fixed: Vec<Option<Vec<u8>>> = nals.iter().map(|n| (self.video == PacketVideoCodec::H264 && self.video.is_sps(n)).then(|| h26x::sps_without_reorder(n)).flatten()).collect();
         let data = if fixed.iter().any(Option::is_some) { h26x::annex_b(nals.iter().zip(&fixed).map(|(n, f)| f.as_deref().unwrap_or(n))) } else { packet.to_vec() };
         let time = ((time - origin + LEAD).max(0.0) * 1e6).round() as u64;

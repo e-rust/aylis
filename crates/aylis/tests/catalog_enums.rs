@@ -31,6 +31,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::BalloonStyle> = None;
     let _: Option<aylis::prelude::BandKind> = None;
     let _: Option<aylis::prelude::BarIcons> = None;
+    let _: Option<aylis::prelude::BarcodeFormats> = None;
     let _: Option<aylis::prelude::Biometry> = None;
     let _: Option<aylis::prelude::BlendCompositor> = None;
     let _: Option<aylis::prelude::BlendMode> = None;
@@ -53,11 +54,15 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::CursorShape> = None;
     let _: Option<aylis::prelude::DbLog> = None;
     let _: Option<aylis::prelude::DbTls> = None;
+    let _: Option<aylis::prelude::DetectionMode> = None;
     let _: Option<aylis::prelude::DialogKind> = None;
     let _: Option<aylis::prelude::DlgKind> = None;
     let _: Option<aylis::prelude::DocErrorKind> = None;
+    let _: Option<aylis::prelude::DocumentScanMode> = None;
     let _: Option<aylis::prelude::DrawMode> = None;
+    let _: Option<aylis::prelude::EmbeddingTask> = None;
     let _: Option<aylis::prelude::EmojiGroups> = None;
+    let _: Option<aylis::prelude::EntityKinds> = None;
     let _: Option<aylis::prelude::ErrorCorrection> = None;
     let _: Option<aylis::prelude::FieldKind> = None;
     let _: Option<aylis::prelude::FieldType> = None;
@@ -83,11 +88,14 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::LoadMoreAt> = None;
     let _: Option<aylis::prelude::LowerPanel> = None;
     let _: Option<aylis::prelude::MessageStatus> = None;
+    let _: Option<aylis::prelude::MlKitModels> = None;
     let _: Option<aylis::prelude::ModalResult> = None;
+    let _: Option<aylis::prelude::ModelPreference> = None;
     let _: Option<aylis::prelude::MotionPreference> = None;
     let _: Option<aylis::prelude::NetworkKind> = None;
     let _: Option<aylis::prelude::NetworkState> = None;
     let _: Option<aylis::prelude::NotificationPriority> = None;
+    let _: Option<aylis::prelude::OcrScript> = None;
     let _: Option<aylis::prelude::OptionKind> = None;
     let _: Option<aylis::prelude::Overscroll> = None;
     let _: Option<aylis::prelude::PacketAudioCodec> = None;
@@ -100,8 +108,10 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::PopoverPlacement> = None;
     let _: Option<aylis::prelude::Port> = None;
     let _: Option<aylis::prelude::Presence> = None;
+    let _: Option<aylis::prelude::ProofreadInput> = None;
     let _: Option<aylis::prelude::RecordFormat> = None;
     let _: Option<aylis::prelude::RepeatMode> = None;
+    let _: Option<aylis::prelude::RewriteStyle> = None;
     let _: Option<aylis::prelude::Ringtone> = None;
     let _: Option<aylis::prelude::Rounding> = None;
     let _: Option<aylis::prelude::SchemeRegister> = None;
@@ -116,7 +126,10 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::SignalState> = None;
     let _: Option<aylis::prelude::SmoothScroll> = None;
     let _: Option<aylis::prelude::SpectrumStyle> = None;
+    let _: Option<aylis::prelude::SpeechMode> = None;
     let _: Option<aylis::prelude::SpinnerKind> = None;
+    let _: Option<aylis::prelude::SummaryInput> = None;
+    let _: Option<aylis::prelude::SummaryLength> = None;
     let _: Option<aylis::prelude::Symbol> = None;
     let _: Option<aylis::prelude::TabPosition> = None;
     let _: Option<aylis::prelude::TableSeparator> = None;
@@ -139,4 +152,5 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::WindowSettingsScope> = None;
     let _: Option<aylis::prelude::WindowShape> = None;
     let _: Option<aylis::prelude::WindowState> = None;
+    let _: Option<aylis::prelude::ZoomBounds> = None;
 }

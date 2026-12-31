@@ -272,7 +272,9 @@ fn linux_wsl(project: &Project, options: &Options, out: &Path, control: &Control
     let linux_only = options.installer && project.publish.linux.kind() != aylis_project::LinuxInstaller::Deb;
     if linux_only {
         let script = crate::wsl::publish_with_tool_script(project, out, options.installer);
-        match crate::wsl::run(&distro, &script, control, sink, false)? {
+        let code = crate::wsl::run(&distro, &script, control, sink, false)?;
+        crate::wsl_disk::after_build(&distro, sink);
+        match code {
             Some(0) | None => {}
             Some(3) => return Err("o Rust não está instalado no Linux do WSL (Ferramentas → Verificar ambiente instala)".into()),
             Some(c) => return Err(format!("a publicação no WSL terminou com código {c} (veja as mensagens)")),
@@ -282,7 +284,9 @@ fn linux_wsl(project: &Project, options: &Options, out: &Path, control: &Control
         return Ok(Published { main: deb.unwrap_or_else(|| app.join(&app_file)), dir: app });
     }
     let script = crate::wsl::publish_script(project, out, &app_file);
-    match crate::wsl::run(&distro, &script, control, sink, false)? {
+    let code = crate::wsl::run(&distro, &script, control, sink, false)?;
+    crate::wsl_disk::after_build(&distro, sink);
+    match code {
         Some(0) | None => {}
         Some(3) => return Err("o Rust não está instalado no Linux do WSL (Ferramentas → Verificar ambiente instala)".into()),
         Some(c) => return Err(format!("a compilação no WSL terminou com código {c} (veja as mensagens)")),
@@ -834,7 +838,13 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
     let manifest = work.join("AndroidManifest.xml");
     let has_icon = android_icon(project, &work)?;
     let has_res = android_window_theme(project, &work)? || has_icon;
-    std::fs::write(&manifest, android_manifest(project, &package, has_icon)?).map_err(|e| e.to_string())?;
+    let abi_names: Vec<&str> = abis.iter().map(|(a, _)| *a).collect();
+    let libraries = android_libraries(project, &tools, &work, &abi_names, control, sink)?;
+    let mut manifest_text = android_manifest(project, &package, has_icon)?;
+    if let Some(l) = &libraries {
+        manifest_text = merge_manifest(&manifest_text, &l.manifest(&manifest_text, &project.identifier())?, "as bibliotecas do Android")?;
+    }
+    std::fs::write(&manifest, manifest_text).map_err(|e| e.to_string())?;
     let bt = |name: &str| tools.build_tools.join(name);
     let mut link = Command::new(bt(&exe("aapt2")));
     let unsigned = work.join("unsigned.apk");
@@ -844,6 +854,10 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
     if options.debug || options.features.iter().any(|f| f == "dev") {
         link.arg("--debug-mode");
     }
+    if let Some(l) = &libraries {
+        l.link(&mut link);
+        link.arg("--output-text-symbols").arg(work.join("R.txt"));
+    }
     if has_res {
         let compiled = work.join("res.zip");
         run_tool(Command::new(bt(&exe("aapt2"))).arg("compile").arg("--dir").arg(work.join("res")).arg("-o").arg(&compiled), control, sink, LineKind::Tool)?;
@@ -851,15 +865,21 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
     }
     run_tool(&mut link, control, sink, LineKind::Tool)?;
     // A `AylisActivity` (teclado completo) e o código Java do app viram os classes*.dex.
-    let abi_names: Vec<&str> = abis.iter().map(|(a, _)| *a).collect();
     let code = android_app_code(project, &work, &abi_names, sink)?;
-    android_activity_dex(&tools, &work, &code, control, sink)?;
+    android_activity_dex(&tools, &work, &code, libraries.as_ref(), control, sink)?;
     // As bibliotecas e o código Java entram no APK com o `jar` do JDK (sem o manifesto do
     // Java).
     let mut update = Command::new(tools.java.join(exe("jar")));
-    update.arg("--update").arg("--file").arg(&unsigned).arg("--no-manifest").arg("-C").arg(&work).arg("lib").arg("-C").arg(work.join("dex"));
-    update.args(dex_files(&work.join("dex")));
+    update.arg("--update").arg("--file").arg(&unsigned).arg("--no-manifest").arg("-C").arg(&work).arg("lib");
+    // O `-C` do `jar` vale só para o arquivo seguinte.
+    for name in dex_files(&work.join("dex")) {
+        update.arg("-C").arg(work.join("dex")).arg(name);
+    }
+    if work.join("root").is_dir() {
+        update.arg("-C").arg(work.join("root")).arg(".");
+    }
     run_tool(&mut update, control, sink, LineKind::Tool)?;
+    add_assets(&unsigned, &work.join("assets"))?;
 
     // A chave: a do desenvolvedor, ou a de depuração.
     let (keystore, alias, store_pass, key_pass) = match &options.signing {
@@ -872,7 +892,7 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
         None => (debug_keystore(&tools, control, sink)?, "androiddebugkey".into(), "android".into(), "android".into()),
     };
     if options.android_bundle {
-        return android_bundle(project, &tools, &work, out, has_res, &manifest, (&keystore, &alias, &store_pass, &key_pass), options.signing.is_some(), control, sink);
+        return android_bundle(project, &tools, &work, out, has_res, libraries.as_ref(), &manifest, (&keystore, &alias, &store_pass, &key_pass), options.signing.is_some(), control, sink);
     }
 
     // 3. Alinhar e assinar.
@@ -906,6 +926,187 @@ fn android(project: &Project, options: &Options, out: &Path, control: &Control, 
     Ok(Published { main: apk, dir: out.to_path_buf() })
 }
 
+/// As bibliotecas do Maven que as classes dos forms pedem ([`crate::android_libs`]), abertas e
+/// prontas para o APK.
+struct AndroidLibraries {
+    needs: Vec<&'static crate::android_libs::Need>,
+    /// Os modelos vêm do Google Play Services (`MlKitProvider.models`).
+    play: bool,
+    unpacked: Vec<crate::android_libs::Unpacked>,
+    /// Os `classes*.dex` delas.
+    dex: PathBuf,
+}
+
+impl AndroidLibraries {
+    fn jars(&self) -> Vec<PathBuf> {
+        self.unpacked.iter().flat_map(|u| u.jars.iter().cloned()).collect()
+    }
+
+    /// O que os manifestos delas acrescentam ao do app (`base`).
+    fn manifest(&self, base: &str, app: &str) -> Result<String, String> {
+        let list: Vec<(String, String)> =
+            self.unpacked.iter().filter_map(|u| Some((u.package.clone(), std::fs::read_to_string(u.part("AndroidManifest.xml")?).ok()?))).collect();
+        crate::android_libs::merge_manifests(&list, base, app)
+    }
+
+    /// Os recursos no `aapt2 link`.
+    fn link(&self, link: &mut Command) {
+        for zip in self.unpacked.iter().filter_map(|u| u.part("res.zip")) {
+            link.arg("-R").arg(zip);
+        }
+        link.arg("--auto-add-overlay");
+    }
+}
+
+/// Os assets das bibliotecas (`work/assets`) no APK. Não pelo `-A` do `aapt2`, que no Windows grava
+/// as subpastas com barra invertida (o app não acha o modelo). O modelo (`.tflite`, `.tflite.jpg`) vai sem compactar: o
+/// ML Kit o lê direto do APK.
+fn add_assets(apk: &Path, assets: &Path) -> Result<(), String> {
+    let fail = |e: String| format!("{}: {e}", apk.display());
+    let mut files = Vec::new();
+    files_in(assets, &mut files);
+    if files.is_empty() {
+        return Ok(());
+    }
+    let file = std::fs::OpenOptions::new().read(true).write(true).open(apk).map_err(|e| fail(e.to_string()))?;
+    let mut zip = zip::ZipWriter::new_append(file).map_err(|e| fail(e.to_string()))?;
+    for path in files {
+        let name = path.strip_prefix(assets).expect("está dentro").to_string_lossy().replace('\\', "/");
+        let stored = [".tflite", ".tfl", ".lite", ".jpg", ".png", ".ogg", ".wav", ".mp3"].iter().any(|x| name.ends_with(x));
+        let method = if stored { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated };
+        zip.start_file(format!("assets/{name}"), zip::write::SimpleFileOptions::default().compression_method(method)).map_err(|e| fail(e.to_string()))?;
+        let mut from = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::io::copy(&mut from, &mut zip).map_err(|e| fail(e.to_string()))?;
+    }
+    zip.finish().map(|_| ()).map_err(|e| fail(e.to_string()))
+}
+
+/// Todos os arquivos de `dir` e das subpastas, em ordem.
+fn files_in(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut list: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    list.sort();
+    for p in list {
+        if p.is_dir() { files_in(&p, out) } else { out.push(p) }
+    }
+}
+
+/// Baixa e abre as bibliotecas que os forms pedem; `None` se nenhuma. O que se faz uma vez por
+/// biblioteca (abrir, compilar os recursos, converter as classes) fica na pasta de compilação.
+fn android_libraries(project: &Project, tools: &AndroidTools, work: &Path, abis: &[&str], control: &Control, sink: Sink) -> Result<Option<AndroidLibraries>, String> {
+    use crate::android_libs::{Lock, in_parallel, java_resources, needs, unpack};
+    let forms = project.dir().join("forms");
+    let needs = needs(&aylis_build::used_classes(&forms));
+    if needs.is_empty() {
+        return Ok(None);
+    }
+    let play = component_enums(&forms, "MlKitProvider", "models").iter().any(|m| m == "play_services");
+    let scripts = component_enums(&forms, "MlKitOcr", "script");
+    let roots: Vec<&str> = needs.iter().flat_map(|n| n.roots(play)).copied().filter(|r| crate::android_libs::script_used(r, &scripts)).collect();
+    let libraries = Lock::embedded().closure(&roots)?;
+    let files = Lock::obtain(&libraries, control, &mut |text| sink(Event::Step(text)))?;
+    sink(Event::Step("Preparando as bibliotecas do Android…".into()));
+    let root = crate::shared_target_dir().join("android-libs");
+    std::fs::create_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let pairs: Vec<_> = libraries.iter().zip(&files).collect();
+    let aapt2 = tools.build_tools.join(exe("aapt2"));
+    let unpacked = in_parallel(&pairs, 6, |(library, file)| {
+        control.check()?;
+        let u = unpack(library, file, &root)?;
+        if u.part("res").is_some_and(|r| std::fs::read_dir(r).is_ok_and(|mut d| d.next().is_some())) && u.part("res.zip").is_none() {
+            let part = u.dir.join(format!("res.part-{}.zip", std::process::id()));
+            let out = crate::process::quiet(&mut Command::new(&aapt2)).arg("compile").arg("--dir").arg(u.dir.join("res")).arg("-o").arg(&part).output().map_err(|e| format!("aapt2: {e}"))?;
+            if !out.status.success() {
+                return Err(format!("{}: {}", library.id, String::from_utf8_lossy(&out.stderr)));
+            }
+            std::fs::rename(&part, u.dir.join("res.zip")).map_err(|e| e.to_string())?;
+        }
+        Ok(u)
+    })?;
+    // As bibliotecas nativas (só das arquiteturas do APK), os assets (os modelos) e os serviços.
+    for u in &unpacked {
+        for abi in abis {
+            if let Some(dir) = u.part(&format!("jni/{abi}")) {
+                copy_dir(&dir, &work.join("lib").join(abi))?;
+            }
+        }
+        if let Some(assets) = u.part("assets") {
+            copy_dir(&assets, &work.join("assets"))?;
+        }
+    }
+    let jars: Vec<PathBuf> = unpacked.iter().flat_map(|u| u.jars.iter().cloned()).collect();
+    for (name, content) in java_resources(&jars)? {
+        let dest = work.join("root").join(name);
+        std::fs::create_dir_all(dest.parent().expect("tem pai")).map_err(|e| e.to_string())?;
+        std::fs::write(&dest, content).map_err(|e| format!("{}: {e}", dest.display()))?;
+    }
+    let dex = libraries_dex(tools, &libraries, &jars, &root, control, sink)?;
+    Ok(Some(AndroidLibraries { needs, play, unpacked, dex }))
+}
+
+/// Os `classes*.dex` das bibliotecas, uma vez por conjunto (são minutos de trabalho do `d8` que
+/// não mudam entre duas compilações do app).
+fn libraries_dex(tools: &AndroidTools, libraries: &[&crate::android_libs::Library], jars: &[PathBuf], root: &Path, control: &Control, sink: Sink) -> Result<PathBuf, String> {
+    use sha2::Digest;
+    let mut hasher = sha2::Sha256::new();
+    libraries.iter().for_each(|l| hasher.update(l.sha256.as_bytes()));
+    hasher.update(tools.build_tools.to_string_lossy().as_bytes());
+    let dir = root.join(format!("dex-{}", &crate::toolpacks::hex(&hasher.finalize())[..16]));
+    if dir.is_dir() {
+        return Ok(dir);
+    }
+    let part = root.join(format!("dex.part-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&part);
+    std::fs::create_dir_all(&part).map_err(|e| e.to_string())?;
+    // Pelo `java` direto: a lista de `.jar` passa do limite de linha do `d8.bat`.
+    // O que ele diz só aparece se falhar: são centenas de avisos sobre o Kotlin das bibliotecas.
+    let mut lines = Vec::new();
+    let done = run_tool(
+        Command::new(tools.java.join(exe("java")))
+            .arg("-cp")
+            .arg(tools.build_tools.join("lib").join("d8.jar"))
+            .args(["com.android.tools.r8.D8", "--release", "--min-api", "26", "--lib"])
+            .arg(&tools.platform_jar)
+            .arg("--output")
+            .arg(&part)
+            .args(jars),
+        control,
+        &mut |e| lines.push(e),
+        LineKind::Tool,
+    );
+    if done.is_err() {
+        lines.into_iter().for_each(&mut *sink);
+    }
+    done?;
+    if std::fs::rename(&part, &dir).is_err() && !dir.is_dir() {
+        return Err(format!("{}: não foi possível gravar", dir.display()));
+    }
+    Ok(dir)
+}
+
+/// Os valores de texto de `prop` nos componentes `class` dos forms.
+fn component_enums(forms: &Path, class: &str, prop: &str) -> Vec<String> {
+    fn walk(value: &serde_json::Value, class: &str, prop: &str, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("class").and_then(|c| c.as_str()) == Some(class) {
+                    out.extend(map.get(prop).and_then(|v| v.as_str()).map(str::to_string));
+                }
+                map.values().for_each(|v| walk(v, class, prop, out));
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|v| walk(v, class, prop, out)),
+            _ => {}
+        }
+    }
+    let (mut files, mut out) = (Vec::new(), Vec::new());
+    files_with_ext(forms, "json", &mut files);
+    for file in files {
+        if let Some(v) = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok()) {
+            walk(&v, class, prop, &mut out);
+        }
+    }
+    out
+}
+
 /// O código Java do aylis no Android: a `dev.aylis.AylisActivity`, a NativeActivity com o
 /// teclado virtual completo (sugestões, correção, emoji). Compilada com o `javac` do JDK e
 /// convertida com o `d8` das build tools em `work/dex/classes*.dex`, junto com o código Java
@@ -917,6 +1118,61 @@ pub const ANDROID_JAVA_DIR: &str = "android/java";
 /// A pasta do projeto com as bibliotecas Java do app: `.jar`, `.aar` (o `classes.jar`, os
 /// `.jar` de `libs/` e as bibliotecas nativas `jni/<abi>/*.so`) e `<abi>/*.so` soltas.
 pub const ANDROID_LIBS_DIR: &str = "android/libs";
+
+/// O código Java que fala com o ML Kit (`android/ml/`): o nome, a fonte e os outros de que ela
+/// precisa. O `Call` vai sempre.
+const ML_JAVA: &[(&str, &str, &[&str])] = &[
+    ("Call", include_str!("../android/ml/Call.java"), &[]),
+    ("Clients", include_str!("../android/ml/Clients.java"), &[]),
+    ("Modules", include_str!("../android/ml/Modules.java"), &[]),
+    ("Remote", include_str!("../android/ml/Remote.java"), &[]),
+    ("Codes", include_str!("../android/ml/Codes.java"), &[]),
+    ("Barcodes", include_str!("../android/ml/Barcodes.java"), &["Clients", "Modules", "Codes"]),
+    ("Faces", include_str!("../android/ml/Faces.java"), &["Clients", "Modules"]),
+    ("FaceMesh", include_str!("../android/ml/FaceMesh.java"), &["Clients"]),
+    ("Text", include_str!("../android/ml/Text.java"), &["Clients", "Modules"]),
+    ("Labels", include_str!("../android/ml/Labels.java"), &["Clients", "Modules"]),
+    ("Objects", include_str!("../android/ml/Objects.java"), &["Clients"]),
+    ("Poses", include_str!("../android/ml/Poses.java"), &["Clients"]),
+    ("Selfie", include_str!("../android/ml/Selfie.java"), &["Clients"]),
+    ("Subjects", include_str!("../android/ml/Subjects.java"), &["Clients", "Modules"]),
+    ("Ink", include_str!("../android/ml/Ink.java"), &["Remote"]),
+    ("Language", include_str!("../android/ml/Language.java"), &["Modules"]),
+    ("Translate", include_str!("../android/ml/Translate.java"), &["Remote", "Language", "Modules"]),
+    ("Replies", include_str!("../android/ml/Replies.java"), &["Modules"]),
+    ("Entities", include_str!("../android/ml/Entities.java"), &["Remote"]),
+    ("DocScanner", include_str!("../android/ml/DocScanner.java"), &["Modules"]),
+    ("CodeScan", include_str!("../android/ml/CodeScan.java"), &["Modules", "Codes"]),
+    ("GenAi", include_str!("../android/ml/GenAi.java"), &[]),
+    ("Flows", include_str!("../android/ml/Flows.java"), &[]),
+    ("Mic", include_str!("../android/ml/Mic.java"), &[]),
+    ("Voice", include_str!("../android/ml/Voice.java"), &[]),
+    ("Prompt", include_str!("../android/ml/Prompt.java"), &["GenAi"]),
+    ("Agent", include_str!("../android/ml/Agent.java"), &["GenAi", "Prompt"]),
+    ("Decide", include_str!("../android/ml/Decide.java"), &["GenAi"]),
+    ("Describe", include_str!("../android/ml/Describe.java"), &["GenAi"]),
+    ("Summarize", include_str!("../android/ml/Summarize.java"), &["GenAi"]),
+    ("Proofread", include_str!("../android/ml/Proofread.java"), &["GenAi"]),
+    ("Rewrite", include_str!("../android/ml/Rewrite.java"), &["GenAi"]),
+    ("SpeechToText", include_str!("../android/ml/SpeechToText.java"), &["GenAi", "Flows", "Mic"]),
+    ("SpeechTranslate", include_str!("../android/ml/SpeechTranslate.java"), &["GenAi", "Flows", "Mic", "Voice"]),
+    ("TextToSpeech", include_str!("../android/ml/TextToSpeech.java"), &["GenAi", "Flows"]),
+    ("Embed", include_str!("../android/ml/Embed.java"), &["GenAi", "Flows"]),
+];
+
+/// As fontes Java dos itens do ML Kit usados: (caminho, texto). `play`: os modelos vêm do Google
+/// Play Services, e o Java espera o módulo ser baixado.
+fn ml_sources(needs: &[&crate::android_libs::Need], play: bool) -> Result<Vec<(String, String)>, String> {
+    let config = format!("package dev.aylis.ml;\n\nfinal class Config {{\n    static final boolean PLAY = {play};\n}}\n");
+    let mut sources = std::collections::BTreeMap::from([("dev/aylis/ml/Config.java".to_string(), config)]);
+    for name in std::iter::once("Call").chain(needs.iter().map(|n| n.java)) {
+        let find = |name: &str| ML_JAVA.iter().find(|(n, _, _)| *n == name).ok_or_else(|| format!("o {name}.java do ML Kit não está no aylis-tool"));
+        for name in std::iter::once(&name).chain(find(name)?.2) {
+            sources.insert(format!("dev/aylis/ml/{name}.java"), find(name)?.1.to_string());
+        }
+    }
+    Ok(sources.into_iter().collect())
+}
 
 /// O código Java do app que vai no APK junto com a `AylisActivity`: as fontes e as bibliotecas
 /// (os `.jar`, já tirados dos `.aar`).
@@ -1022,7 +1278,7 @@ fn collect_app_code(java: &Path, libs: &Path, trusted: impl FnOnce() -> bool, wo
     Ok(code)
 }
 
-fn android_activity_dex(tools: &AndroidTools, work: &Path, code: &AndroidAppCode, control: &Control, sink: Sink) -> Result<(), String> {
+fn android_activity_dex(tools: &AndroidTools, work: &Path, code: &AndroidAppCode, libraries: Option<&AndroidLibraries>, control: &Control, sink: Sink) -> Result<(), String> {
     let src = work.join("java/dev/aylis/AylisActivity.java");
     let classes = work.join("classes");
     let dex = work.join("dex");
@@ -1035,14 +1291,27 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, code: &AndroidAppCode
     let quoted = |p: &Path| format!("\"{}\"", p.to_string_lossy().replace('\\', "/"));
     let mut list: Vec<String> = vec![quoted(&src)];
     list.extend(code.sources.iter().map(|s| quoted(s)));
+    // As classes `R` das bibliotecas, com os números do app, e o que fala com o ML Kit.
+    if let Some(l) = libraries {
+        let symbols = std::fs::read_to_string(work.join("R.txt")).map_err(|e| format!("R.txt: {e}"))?;
+        let mut sources = crate::android_libs::r_sources(&l.unpacked, &symbols);
+        sources.extend(ml_sources(&l.needs, l.play)?);
+        for (path, source) in sources {
+            let file = work.join("java").join(path);
+            std::fs::create_dir_all(file.parent().expect("tem pai")).map_err(|e| e.to_string())?;
+            std::fs::write(&file, source).map_err(|e| format!("{}: {e}", file.display()))?;
+            list.push(quoted(&file));
+        }
+    }
+    let library_jars = libraries.map(AndroidLibraries::jars).unwrap_or_default();
     let argfile = work.join("javac-sources.txt");
     std::fs::write(&argfile, list.join("\n") + "\n").map_err(|e| e.to_string())?;
     let mut javac = Command::new(tools.java.join(exe("javac")));
     // `-proc:none`: um `.jar` de fora não roda processador de anotações na compilação.
     javac.args(["-source", "8", "-target", "8", "-nowarn", "-proc:none", "-encoding", "UTF-8", "-bootclasspath"]).arg(&tools.platform_jar);
-    if !code.jars.is_empty() {
+    if !code.jars.is_empty() || !library_jars.is_empty() {
         let separator = if cfg!(windows) { ";" } else { ":" };
-        javac.arg("-classpath").arg(code.jars.iter().map(|j| j.to_string_lossy().to_string()).collect::<Vec<_>>().join(separator));
+        javac.arg("-classpath").arg(code.jars.iter().chain(&library_jars).map(|j| j.to_string_lossy().to_string()).collect::<Vec<_>>().join(separator));
     }
     run_tool(javac.arg("-d").arg(&classes).arg(format!("@{}", argfile.display())), control, sink, LineKind::Tool)?;
     // As classes vão num .jar: uma por argumento passava do limite de linha do `cmd` que roda o
@@ -1081,7 +1350,16 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, code: &AndroidAppCode
         control,
         sink,
         LineKind::Tool,
-    )
+    )?;
+    // Os das bibliotecas, na sequência dos números.
+    if let Some(l) = libraries {
+        let own = dex_files(&dex).len();
+        for (i, name) in dex_files(&l.dex).iter().enumerate() {
+            let dest = dex.join(format!("classes{}.dex", own + i + 1));
+            std::fs::copy(l.dex.join(name), &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        }
+    }
+    Ok(())
 }
 
 /// Os `classes*.dex` que o `d8` gravou em `dex` (o `classes.dex` primeiro), pelo nome.
@@ -1558,6 +1836,8 @@ pub fn android_required_permissions(project: &Project) -> Vec<(String, String)> 
     for (class, name) in [
         ("CameraView", "android.permission.CAMERA"),
         ("Microphone", "android.permission.RECORD_AUDIO"),
+        ("SpeechRecognizer", "android.permission.RECORD_AUDIO"),
+        ("SpeechTranslator", "android.permission.RECORD_AUDIO"),
         ("Notification", "android.permission.POST_NOTIFICATIONS"),
         ("Location", "android.permission.ACCESS_FINE_LOCATION"),
         ("Location", "android.permission.ACCESS_COARSE_LOCATION"),
@@ -1907,10 +2187,15 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
 /// Mescla o XML a mais (`android/manifest-extra.xml`): um `<manifest>` cujos filhos entram no
 /// gerado; os de dentro de um `<application>` entram na aplicação. Confere se é XML válido.
 pub fn merge_manifest_extra(base: &str, extra: &str) -> Result<String, String> {
-    let doc = roxmltree::Document::parse(extra).map_err(|e| format!("{ANDROID_MANIFEST_EXTRA}: {e}"))?;
+    merge_manifest(base, extra, ANDROID_MANIFEST_EXTRA)
+}
+
+/// O [`merge_manifest_extra`] com a origem do XML (`from`), para os erros e o comentário.
+fn merge_manifest(base: &str, extra: &str, from: &str) -> Result<String, String> {
+    let doc = roxmltree::Document::parse(extra).map_err(|e| format!("{from}: {e}"))?;
     let root = doc.root_element();
     if root.tag_name().name() != "manifest" {
-        return Err(format!("{ANDROID_MANIFEST_EXTRA}: a raiz deve ser <manifest>"));
+        return Err(format!("{from}: a raiz deve ser <manifest>"));
     }
     let text = |node: roxmltree::Node| extra[node.range()].to_string();
     let (mut top, mut app) = (String::new(), String::new());
@@ -1926,11 +2211,11 @@ pub fn merge_manifest_extra(base: &str, extra: &str) -> Result<String, String> {
     let mut out = base.to_string();
     if !app.is_empty() {
         let at = out.rfind("    </application>").ok_or("manifesto sem </application>")?;
-        out.insert_str(at, &format!("        <!-- de {ANDROID_MANIFEST_EXTRA} -->\n{app}"));
+        out.insert_str(at, &format!("        <!-- de {from} -->\n{app}"));
     }
     if !top.is_empty() {
         let at = out.find("    <application").ok_or("manifesto sem <application>")?;
-        out.insert_str(at, &format!("    <!-- de {ANDROID_MANIFEST_EXTRA} -->\n{top}"));
+        out.insert_str(at, &format!("    <!-- de {from} -->\n{top}"));
     }
     roxmltree::Document::parse(&out).map_err(|e| format!("o manifesto mesclado não é XML válido: {e}"))?;
     Ok(out)
@@ -1988,6 +2273,7 @@ fn android_bundle(
     work: &Path,
     out: &Path,
     has_res: bool,
+    libraries: Option<&AndroidLibraries>,
     manifest: &Path,
     (keystore, alias, store_pass, key_pass): (&Path, &str, &str, &str),
     developer_key: bool,
@@ -2000,11 +2286,14 @@ fn android_bundle(
     let proto = work.join("proto.apk");
     let mut link = Command::new(&aapt2);
     link.arg("link").arg("--proto-format").arg("-o").arg(&proto).arg("--manifest").arg(manifest).arg("-I").arg(&tools.platform_jar);
+    if let Some(l) = libraries {
+        l.link(&mut link);
+    }
     if has_res {
         link.arg("-R").arg(work.join("res.zip")).arg("--auto-add-overlay");
     }
     run_tool(&mut link, control, sink, LineKind::Tool)?;
-    // O módulo: manifest/, dex/, lib/, res/ e resources.pb.
+    // O módulo: manifest/, dex/, lib/, res/, assets/, root/ e resources.pb.
     let module = work.join("base");
     std::fs::create_dir_all(&module).map_err(|e| e.to_string())?;
     let jar = tools.java.join(exe("jar"));
@@ -2016,6 +2305,14 @@ fn android_bundle(
         std::fs::copy(work.join("dex").join(&name), module.join("dex").join(&name)).map_err(|e| format!("{name}: {e}"))?;
     }
     copy_dir(&work.join("lib"), &module.join("lib"))?;
+    for name in ["root", "assets"] {
+        if work.join(name).is_dir() {
+            copy_dir(&work.join(name), &module.join(name))?;
+        }
+    }
+    // O modelo do ML Kit é lido direto do APK: não pode ir compactado.
+    let config = work.join("BundleConfig.json");
+    std::fs::write(&config, r#"{"compression":{"uncompressedGlob":["assets/**.tflite","assets/**.tfl","assets/**.lite"]}}"#).map_err(|e| e.to_string())?;
     let base_zip = work.join("base.zip");
     run_tool(Command::new(&jar).arg("--create").arg("--no-manifest").arg("--file").arg(&base_zip).arg("-C").arg(&module).arg("."), control, sink, LineKind::Tool)?;
     let aab = out.join(format!("{}-{}.aab", file_name(project.app_name()), project.version()));
@@ -2026,6 +2323,7 @@ fn android_bundle(
             .arg(&bundletool)
             .arg("build-bundle")
             .arg(format!("--modules={}", base_zip.display()))
+            .arg(format!("--config={}", config.display()))
             .arg(format!("--output={}", aab.display())),
         control,
         sink,
@@ -2080,7 +2378,7 @@ fn xml_escape(text: &str) -> String {
 // Web
 
 /// O `Cargo.lock` que vale para o crate em `dir`: o dele ou o do workspace acima.
-fn cargo_lock_of(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn cargo_lock_of(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().map(|d| d.join("Cargo.lock")).find(|p| p.is_file())
 }
 
@@ -2651,20 +2949,28 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     };
     sink(Event::Step(format!("Compilando para iOS ({triple})…")));
     let package = project.bin_name();
-    let mut args = vec!["build", "--bin", package.as_str(), "--target", triple];
+    let libraries = ios_libraries(project, triple, control, sink)?;
+    let minimum = if libraries.is_some() { crate::ios_libs::MINIMUM_IOS } else { crate::ios_device::MINIMUM_IOS };
+    let mut args = vec![if libraries.is_some() { "rustc" } else { "build" }, "--bin", package.as_str(), "--target", triple];
     if !options.debug {
         args.push("--release");
     }
-    let minimum = Path::new(crate::ios_device::MINIMUM_IOS);
-    let built = cargo("cargo", &args, &project.code_dir(), &[("IPHONEOS_DEPLOYMENT_TARGET", minimum)], control, sink)?;
+    if let Some(l) = &libraries {
+        args.push("--");
+        args.extend(l.link.iter().map(String::as_str));
+    }
+    let built = cargo("cargo", &args, &project.code_dir(), &[("IPHONEOS_DEPLOYMENT_TARGET", Path::new(minimum))], control, sink)?;
     let bin = built.artifacts.iter().find_map(|a| a.executable.clone()).ok_or("o cargo não informou o executável")?;
     let app = out.join(format!("{}.app", file_name(project.app_name())));
     // Sem restos de uma publicação anterior (a assinatura cobre tudo o que está no `.app`).
     let _ = std::fs::remove_dir_all(&app);
     std::fs::create_dir_all(&app).map_err(|e| e.to_string())?;
     std::fs::copy(&bin, app.join(&package)).map_err(|e| e.to_string())?;
+    if let Some(l) = &libraries {
+        crate::ios_libs::add_bundles(&app, l)?;
+    }
     let icon = !project.publish.icon.is_empty();
-    let mut plist = ios_info_plist(project, &package, device, icon, push);
+    let mut plist = ios_info_plist(project, &package, device, icon, push, minimum);
     if let Some(toolchain) = &toolchain {
         plist = store_plist(&plist, aylis_build::version_core(project.version()), options.ios_build.as_deref(), toolchain)?;
         std::fs::write(app.join(crate::app_store::PRIVACY_FILE), crate::app_store::privacy_manifest(&project.dir())?).map_err(|e| e.to_string())?;
@@ -2683,7 +2989,7 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
             .arg("--compile")
             .arg(&app)
             .args(["--platform", if device { "iphoneos" } else { "iphonesimulator" }])
-            .args(["--minimum-deployment-target", crate::ios_device::MINIMUM_IOS, "--app-icon", "AppIcon", "--target-device", "iphone", "--target-device", "ipad"])
+            .args(["--minimum-deployment-target", minimum, "--app-icon", "AppIcon", "--target-device", "iphone", "--target-device", "ipad"])
             .arg("--output-partial-info-plist")
             .arg(out.join("actool-info.plist"));
         if let Err(e) = run_tool(&mut actool, control, sink, LineKind::Tool) {
@@ -2735,6 +3041,24 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     Ok(Published { main: if store { ipa } else { app }, dir: out.to_path_buf() })
 }
 
+/// As bibliotecas do ML Kit que os forms pedem ([`crate::ios_libs`]), com os argumentos do ligador já
+/// no formato do rustc; `None`: nenhuma, ou o simulador sem ML Kit.
+fn ios_libraries(project: &Project, triple: &str, control: &Control, sink: Sink) -> Result<Option<crate::ios_libs::Prepared>, String> {
+    let forms = project.dir().join("forms");
+    let roots = crate::ios_libs::roots(&aylis_build::used_classes(&forms), &component_enums(&forms, "MlKitOcr", "script"));
+    if roots.is_empty() {
+        return Ok(None);
+    }
+    let Some(sdk) = crate::ios_libs::Sdk::of(triple)? else {
+        sink(Event::Line("⚠ o ML Kit do Google não tem versão para o simulador neste Mac (processador da Apple): o app sai sem ele, e esses componentes respondem com erro; num iPhone (--device), funcionam".into(), LineKind::Tool));
+        return Ok(None);
+    };
+    let root = crate::shared_target_dir().join("ios-libs");
+    let mut prepared = crate::ios_libs::prepare(&roots, &sdk, &root, control, &mut |text| sink(Event::Step(text)))?;
+    prepared.link = prepared.link.iter().flat_map(|a| ["-C".to_string(), format!("link-arg={a}")]).collect();
+    Ok(Some(prepared))
+}
+
 /// O `Info.plist` de loja: o do iPhone, com o número da compilação e os dados do Xcode.
 fn store_plist(plist: &str, version: &str, build: Option<&str>, toolchain: &crate::app_store::Toolchain) -> Result<String, String> {
     let (version, build) = crate::app_store::versions(version, build)?;
@@ -2746,7 +3070,7 @@ fn store_plist(plist: &str, version: &str, build: Option<&str>, toolchain: &crat
 /// O `Info.plist` do app de iOS: o simulador ou o iPhone (`device`), com o ícone do catálogo,
 /// as orientações, as permissões e o push. O `CADisableMinimumFrameDurationOnPhone` libera os
 /// 120 Hz: sem ele, o iPhone segura todo app em 60, mesmo na tela que vai além.
-fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, push: bool) -> String {
+fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, push: bool, minimum: &str) -> String {
     let forms = project.dir().join("forms");
     let mut extra = ios_orientation_plist(project.orientation(), &form_orientations(project));
     extra += &ios_usage_plist(&device_needs(&forms), aylis_build::used_classes(&forms).iter().any(|c| c == "SaveDialog"));
@@ -2788,7 +3112,6 @@ fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, pu
         // O iOS aceita só números na versão (a beta vai como a parte de antes do `-`).
         version = aylis_build::version_core(project.version()),
         platform = if device { "iPhoneOS" } else { "iPhoneSimulator" },
-        minimum = crate::ios_device::MINIMUM_IOS,
     )
 }
 
@@ -2995,6 +3318,40 @@ fn ray_tracing_dlls(project: &Project, dir: &Path, sink: Sink) -> Result<Vec<Pat
 mod tests {
     use super::*;
 
+    /// O valor de uma propriedade em todos os forms, também no componente dentro de outro.
+    #[test]
+    fn a_property_is_read_from_all_the_forms() {
+        let dir = std::env::temp_dir().join(format!("aylis-forms-enums-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.json"), r#"{"root":{"class":"Form","children":[{"class":"Panel","children":[{"class":"MlKitProvider","models":"play_services"}]}]}}"#).unwrap();
+        std::fs::write(dir.join("sub/b.json"), r#"{"root":{"class":"Form","children":[{"class":"MlKitProvider"},{"class":"Edit","models":"x"}]}}"#).unwrap();
+        assert_eq!(component_enums(&dir, "MlKitProvider", "models"), ["play_services"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Os modelos das bibliotecas entram no APK já montado, sem compressão (o Android os abre direto).
+    #[test]
+    fn the_models_go_into_the_apk_uncompressed() {
+        let dir = std::env::temp_dir().join(format!("aylis-apk-assets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("app.apk");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&apk).unwrap());
+        zip.start_file("classes.dex", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+        let assets = dir.join("assets/pose");
+        std::fs::create_dir_all(&assets).unwrap();
+        std::fs::write(assets.join("m.tflite"), [7u8; 4096]).unwrap();
+        std::fs::write(assets.join("m.json"), [b' '; 4096]).unwrap();
+        add_assets(&apk, &dir.join("assets")).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&apk).unwrap()).unwrap();
+        assert!(zip.by_name("classes.dex").is_ok());
+        assert_eq!(zip.by_name("assets/pose/m.tflite").unwrap().compression(), zip::CompressionMethod::Stored);
+        assert_eq!(zip.by_name("assets/pose/m.json").unwrap().compression(), zip::CompressionMethod::Deflated);
+        drop(zip);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn android_abis_come_from_the_publish_then_the_project() {
         let base = std::env::temp_dir().join(format!("aylis_abis_{}", std::process::id()));
@@ -3115,7 +3472,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aylis-ios-plist-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let project = aylis_project::create_at(&dir, "Meu App").unwrap();
-        let device = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", true, true, false)).unwrap();
+        let device = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", true, true, false, crate::ios_device::MINIMUM_IOS)).unwrap();
         assert_eq!(device["CFBundleExecutable"], "meu_app");
         assert_eq!(device["CFBundleIdentifier"], project.identifier().as_str());
         assert_eq!(device["CFBundleSupportedPlatforms"][0], "iPhoneOS");
@@ -3123,7 +3480,7 @@ mod tests {
         assert_eq!(device["UIDeviceFamily"], serde_json::json!([1, 2]));
         assert_eq!(device["CADisableMinimumFrameDurationOnPhone"], true, "sem ela, o iPhone de 120 Hz fica em 60");
         assert_eq!(device["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"], "AppIcon");
-        let sim = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", false, false, true)).unwrap();
+        let sim = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", false, false, true, crate::ios_libs::MINIMUM_IOS)).unwrap();
         assert_eq!(sim["CFBundleSupportedPlatforms"][0], "iPhoneSimulator");
         assert!(sim.get("CFBundleIconName").is_none());
         assert_eq!(sim["UIBackgroundModes"][0], "remote-notification");
@@ -3138,7 +3495,7 @@ mod tests {
         let mut project = aylis_project::create_at(&dir, "Meu App").unwrap();
         project.publish.version = "1.2.0".into();
         let toolchain = crate::app_store::Toolchain { sdk: "26.2".into(), sdk_build: "23C52".into(), xcode: "26.3".into(), xcode_build: "17C529".into(), macos_build: "24G90".into() };
-        let text = store_plist(&ios_info_plist(&project, "meu_app", true, true, false), aylis_build::version_core(project.version()), Some("7"), &toolchain).unwrap();
+        let text = store_plist(&ios_info_plist(&project, "meu_app", true, true, false, crate::ios_device::MINIMUM_IOS), aylis_build::version_core(project.version()), Some("7"), &toolchain).unwrap();
         let plist = crate::ios_device::parse_plist(&text).unwrap();
         assert_eq!(plist["CFBundleShortVersionString"], "1.2.0");
         assert_eq!(plist["CFBundleVersion"], "7");
@@ -3496,7 +3853,7 @@ mod tests {
         )
         .unwrap();
         let code = AndroidAppCode { sources: vec![java.join("com/exemplo/Ponte.java")], ..code };
-        android_activity_dex(&tools, &work, &code, &control, &mut |_| {}).unwrap();
+        android_activity_dex(&tools, &work, &code, None, &control, &mut |_| {}).unwrap();
         let dex: Vec<u8> = dex_files(&work.join("dex")).iter().flat_map(|n| std::fs::read(work.join("dex").join(n)).unwrap()).collect();
         let text = String::from_utf8_lossy(&dex);
         for class in ["Ldev/aylis/AylisActivity;", "Lcom/exemplo/Ponte;", "Lorg/webrtc/PeerConnectionFactory;", "Landroidx/telecom/CallsManager;"] {

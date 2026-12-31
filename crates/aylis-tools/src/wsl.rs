@@ -91,7 +91,7 @@ pub fn distro() -> Option<String> {
 }
 
 /// A escolha entre as instaladas: a do Ubuntu 22.04, senão a primeira.
-fn pick(installed: &[String]) -> Option<String> {
+pub(crate) fn pick(installed: &[String]) -> Option<String> {
     installed.iter().find(|d| d.eq_ignore_ascii_case(crate::glibc::WSL_DISTRO)).or_else(|| installed.first()).cloned()
 }
 
@@ -104,6 +104,30 @@ pub fn glibc(distro: &str) -> Option<(u32, u32)> {
 pub fn shell_output(distro: &str, script: &str) -> Option<String> {
     let out = ask(wsl().args(["-d", distro, "--exec", "bash", "-lc", script])).ok()?;
     out.status.success().then(|| decode(&out.stdout))
+}
+
+/// Um script do bash na distribuição, com os argumentos dele (`$1`...), sem prazo.
+pub(crate) fn bash(distro: &str, script: &str, args: &[&str]) -> Command {
+    let mut command = wsl();
+    command.args(["-d", distro, "--exec", "bash", "-lc", script, "aylis"]).args(args);
+    command
+}
+
+/// As distribuições ligadas agora.
+pub(crate) fn running() -> Vec<String> {
+    let Ok(out) = ask(wsl().args(["-l", "--running", "-q"])) else { return Vec::new() };
+    decode(&out.stdout).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+/// Um comando do próprio `wsl.exe` (`--manage`, `--shutdown`), até ele acabar: mudar um disco de
+/// lugar leva minutos. O erro é o que ele escreveu.
+pub(crate) fn manage(args: &[&str]) -> Result<(), String> {
+    let out = wsl().args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("wsl.exe: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = [decode(&out.stdout), decode(&out.stderr)].concat();
+    Err(text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" "))
 }
 
 /// `C:\Users\x` → `/mnt/c/Users/x`.
@@ -126,8 +150,12 @@ fn quote(text: &str) -> String {
 /// `Cargo.toml`, os caminhos do Windows (`C:/...`) viram os do Linux (`/mnt/c/...`), e os
 /// relativos (o `sdk` numa pasta, os exemplos do repositório: `../../crates/aylis`) passam a
 /// partir da pasta do código de verdade, não da espelho (antes não achavam o Aylis, 22/11).
+///
+/// O `Cargo.lock` do projeto é copiado toda vez, para o Linux usar as mesmas versões. Cópia, e não
+/// link: o cargo daqui o reescreve sem os pacotes que o outro sistema tem.
 fn prepare(project: &Project) -> String {
     let package = project.package_name();
+    let lock = crate::publish::cargo_lock_of(&project.code_dir()).map_or_else(String::new, |f| format!("cp {} \"$S/$C/Cargo.lock\"\n", quote(&to_linux(&f))));
     format!(
         r#"set -e
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
@@ -150,7 +178,7 @@ for f in "$P/$C"/*; do
 done
 sed -E 's#"([A-Za-z]):/#"/mnt/\L\1/#g' "$P/$C/Cargo.toml" > "$S/$C/Cargo.toml"
 sed -E -i 's#(path *= *")([^/"][^:"]*")#\1'"$P/$C"'/\2#g' "$S/$C/Cargo.toml"
-export CARGO_TARGET_DIR="$HOME/.aylis-wsl/target"
+{lock}export CARGO_TARGET_DIR="$HOME/.aylis-wsl/target"
 cd "$S/$C"
 "#,
         project = quote(&to_linux(&project.dir())),
@@ -317,6 +345,35 @@ mod tests {
         let run = run_script(&rust);
         assert!(run.contains("cargo build --bin") && run.contains("GALLIUM_DRIVER=d3d12"), "{run}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O Linux compila com as versões do projeto, também depois de o `Cargo.lock` dele mudar (a pasta-espelho
+    /// guardava um próprio: a publicação do NoOBS falhou em 29/12), e não escreve no do projeto.
+    #[test]
+    fn the_linux_build_uses_the_versions_of_the_project() {
+        let Some(distro) = distro().filter(|d| shell_output(d, "[ -f ~/.cargo/env ] && . ~/.cargo/env; command -v cargo").is_some()) else {
+            eprintln!("sem o WSL com o Rust: pulado");
+            return;
+        };
+        let base = std::env::temp_dir().join(format!("aylis_wsl_lock_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let project = aylis_project::create(&base, &format!("Lock{}", std::process::id())).unwrap();
+        let lock = project.code_dir().join("Cargo.lock");
+        let seen: Vec<_> = ["# primeira\n", "# segunda\n"]
+            .iter()
+            .map(|text| {
+                std::fs::write(&lock, text).unwrap();
+                let script = format!("{}cat Cargo.lock\necho '# do Linux' >> Cargo.lock\n", prepare(&project));
+                let out = ask(wsl().args(["-d", &distro, "--exec", "bash", "-lc", &script])).unwrap();
+                if out.status.success() { decode(&out.stdout) } else { decode(&out.stderr) }
+            })
+            .collect();
+        let kept = std::fs::read_to_string(&lock).unwrap();
+        let _ = shell_output(&distro, &format!("rm -rf \"$HOME/.aylis-wsl/{}\"", project.package_name()));
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(seen, ["# primeira\n", "# segunda\n"]);
+        assert_eq!(kept, "# segunda\n", "o do projeto não muda");
     }
 
     /// A biblioteca no Linux: o `cdylib` (`lib<crate>.so`), carregado pelo `aylis-tool

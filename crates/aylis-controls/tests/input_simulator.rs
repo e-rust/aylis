@@ -67,6 +67,10 @@ fn it_opens_when_the_service_comes_and_sends_after_ready() {
     fake.sent.borrow_mut().clear();
     assert!(ui.invoke(id, "press_shortcut", &["Ctrl+Nada".into()]).is_err());
     assert!(fake.sent.borrow().is_empty(), "nada pela metade");
+    ui.invoke(id, "native_key", &[PropValue::Int(0xE05B), PropValue::Bool(true)]).unwrap();
+    ui.invoke(id, "native_key", &[PropValue::Int(0xE05B), PropValue::Bool(false)]).unwrap();
+    let native = |down| SimulatedInput::NativeKey { code: 0xE05B, down };
+    assert_eq!(fake.sent.take(), [native(true), native(false)]);
     ui.invoke(id, "click", &["secondary".into()]).unwrap();
     ui.invoke(id, "type_text", &["olá".into()]).unwrap();
     let button = |down| SimulatedInput::Button { button: PointerButton::Secondary, down };

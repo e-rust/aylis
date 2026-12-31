@@ -1351,9 +1351,20 @@ impl VideoPlayer {
     }
 }
 
+/// O quadro que o relógio mostra, para quem lê ao vivo (o `ObjectDetector` com `source`).
+impl aylis_core::providers::FrameProvider for VideoPlayer {
+    fn current_image(&self, _ui: &Ui) -> Option<aylis_core::Image> {
+        self.clock.borrow().current.as_ref().and_then(Frame::to_image)
+    }
+}
+
 impl Component for VideoPlayer {
     fn class_name(&self) -> &'static str {
         "VideoPlayer"
+    }
+
+    fn provided(&self) -> Option<aylis_core::providers::Provided<'_>> {
+        Some(aylis_core::providers::Provided::Frames(self))
     }
 
     fn control(&self) -> Option<&ControlBase> {

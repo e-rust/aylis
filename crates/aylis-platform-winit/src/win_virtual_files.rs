@@ -99,6 +99,8 @@ struct DataObject {
     files: Mutex<Option<Vec<(Option<usize>, VirtualFile)>>>,
     descriptor: u16,
     contents: u16,
+    /// Os outros formatos da mesma cópia (o texto, o HTML).
+    items: Vec<(u16, Vec<u8>)>,
     /// O que o destino grava de volta (o `Performed DropEffect`...).
     extra: Mutex<Vec<(u16, Vec<u8>)>>,
     asynchronous: AtomicBool,
@@ -111,12 +113,13 @@ fn format(name: PCWSTR) -> u16 {
 }
 
 /// O objeto pronto. `asynchronous` falso: o destino copia na thread que chamou (os testes).
-fn object(source: Arc<dyn VirtualFileSource>, asynchronous: bool) -> IDataObject {
+fn object(source: Arc<dyn VirtualFileSource>, items: Vec<(u16, Vec<u8>)>, asynchronous: bool) -> IDataObject {
     DataObject {
         source,
         files: Mutex::new(None),
         descriptor: format(CFSTR_FILEDESCRIPTORW),
         contents: format(CFSTR_FILECONTENTS),
+        items,
         extra: Mutex::default(),
         asynchronous: asynchronous.into(),
         running: false.into(),
@@ -125,17 +128,26 @@ fn object(source: Arc<dyn VirtualFileSource>, asynchronous: bool) -> IDataObject
 }
 
 pub(crate) fn data_object(source: Arc<dyn VirtualFileSource>) -> IDataObject {
-    object(source, true)
+    object(source, Vec::new(), true)
+}
+
+/// Os arquivos com outros formatos ao lado, na mesma cópia.
+pub(crate) fn data_object_with(source: Arc<dyn VirtualFileSource>, items: Vec<(u16, Vec<u8>)>) -> IDataObject {
+    object(source, items, true)
 }
 
 /// Põe os arquivos na área de transferência (na thread da tela, com o OLE iniciado).
 pub(crate) fn copy(source: Arc<dyn VirtualFileSource>) -> Result<(), String> {
-    let object = data_object(source);
+    set_clipboard(&data_object(source))
+}
+
+/// Põe o objeto na área de transferência, com o OLE iniciado nesta thread.
+pub(crate) fn set_clipboard(object: &IDataObject) -> Result<(), String> {
     let mut last = String::new();
     // Outro programa pode estar com ela aberta por um instante.
     for _ in 0..10 {
         // SAFETY: o objeto é contado, e a área de transferência guarda a referência dela.
-        match unsafe { OleSetClipboard(&object) } {
+        match unsafe { OleSetClipboard(object) } {
             Ok(()) => return Ok(()),
             Err(e) => last = e.message(),
         }
@@ -153,13 +165,15 @@ impl DataObject {
         Ok(files.clone().unwrap_or_default())
     }
 
-    fn formats(&self) -> [FORMATETC; 2] {
+    fn formats(&self) -> Vec<FORMATETC> {
         let one = |format, tymed: i32| FORMATETC { cfFormat: format, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: tymed as u32 };
-        [one(self.descriptor, TYMED_HGLOBAL.0), one(self.contents, TYMED_ISTREAM.0)]
+        let files = [one(self.descriptor, TYMED_HGLOBAL.0), one(self.contents, TYMED_ISTREAM.0)];
+        files.into_iter().chain(self.items.iter().map(|(format, _)| one(*format, TYMED_HGLOBAL.0))).collect()
     }
 
     fn extra(&self, format: u16) -> Option<Vec<u8>> {
-        self.extra.lock().ok()?.iter().find(|(f, _)| *f == format).map(|(_, bytes)| bytes.clone())
+        let find = |list: &[(u16, Vec<u8>)]| list.iter().find(|(f, _)| *f == format).map(|(_, bytes)| bytes.clone());
+        find(&self.extra.lock().ok()?).or_else(|| find(&self.items))
     }
 }
 
@@ -452,7 +466,7 @@ mod tests {
         // SAFETY: as chamadas do Shell, na thread do teste com o OLE iniciado; os destinos são nossos.
         unsafe {
             let _ = OleInitialize(None);
-            let object = object(source.clone(), false);
+            let object = object(source.clone(), Vec::new(), false);
             let folder: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(dest.as_os_str()), None).unwrap();
             let target: IDropTarget = folder.BindToHandler(None, &BHID_SFUIObject).unwrap();
             let mut effect = DROPEFFECT_COPY;

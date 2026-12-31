@@ -21,6 +21,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::units::hash_of;
 use serde_json::{json, Map, Value};
 
 /// O arquivo do índice, dentro da pasta de compilação.
@@ -218,33 +219,21 @@ fn profile_of(target: &Path, file: &Path) -> String {
     rel.to_string_lossy().replace('\\', "/")
 }
 
-/// A pasta do perfil (a que tem `.fingerprint`) de um arquivo da pasta de compilação.
+/// A pasta do perfil de um arquivo da pasta de compilação.
 fn profile_dir(file: &Path) -> Option<PathBuf> {
-    file.ancestors().skip(1).find(|d| d.join(".fingerprint").is_dir()).map(Path::to_path_buf)
-}
-
-/// O hash do arquivo, quando está no nome (`deps/libaylis_core-<hash>.rlib`,
-/// `deps/teste-<hash>.exe`).
-pub fn hash_of(file: &Path) -> Option<String> {
-    let name = file.file_name()?.to_string_lossy().to_string();
-    crate::cleanup::name_and_hash(&name).map(|(_, h)| h.to_string())
+    file.ancestors().skip(1).find(|d| crate::units::is_profile(d)).map(Path::to_path_buf)
 }
 
 /// O hash de um executável ou biblioteca sem hash no nome (`debug/app.exe`: no Windows nem a
-/// cópia de `deps` tem): o da pasta `.fingerprint/<pacote>-<hash>` do perfil com o arquivo
+/// cópia de `deps` tem): o da unidade do pacote cuja impressão digital tem o arquivo
 /// `<tipo>-<nome>`; com mais de uma (outras features), a usada por último.
 pub fn fingerprint_hash(profile: &Path, package: &str, kind: &str, name: &str) -> Option<String> {
     let file = format!("{kind}-{name}");
     let mut best: Option<(SystemTime, String)> = None;
-    for e in std::fs::read_dir(profile.join(".fingerprint")).into_iter().flatten().flatten() {
-        let n = e.file_name().to_string_lossy().to_string();
-        let Some((pkg, h)) = crate::cleanup::name_and_hash(&n) else { continue };
-        if pkg != package {
-            continue;
-        }
-        let Ok(modified) = std::fs::metadata(e.path().join(&file)).and_then(|m| m.modified()) else { continue };
+    for unit in crate::units::list(profile).into_iter().filter(|u| u.package == package) {
+        let Ok(modified) = std::fs::metadata(unit.fingerprint.join(&file)).and_then(|m| m.modified()) else { continue };
         if best.as_ref().is_none_or(|(t, _)| modified > *t) {
-            best = Some((modified, h.to_string()));
+            best = Some((modified, unit.hash));
         }
     }
     best.map(|(_, h)| h)
@@ -276,8 +265,7 @@ impl Collector {
                 if package_name == "aylis" {
                     self.aylis = package.rsplit(['#', '@']).next().map(str::to_string);
                 }
-                // No nome; ou na pasta (o build script: `build/<pacote>-<hash>/build-script-build.exe`).
-                let hash = hash_of(first).or_else(|| first.parent().and_then(hash_of)).or_else(|| {
+                let hash = hash_of(first).or_else(|| {
                     // Copiado para fora sem hash (o executável, um exemplo, uma cdylib).
                     let kind = if kinds.contains(&"bin") { "bin" } else if kinds.contains(&"example") { "example" } else { "lib" };
                     fingerprint_hash(&profile_dir(first)?, &package_name, kind, name)
@@ -288,10 +276,10 @@ impl Collector {
                 self.units.push((hash, own, unit_target));
             }
             Some("build-script-executed") => {
-                // A pasta `build/<pacote>-<hash>/out`: o hash da execução.
+                // A pasta `build/<pacote>-<hash>/out` (ou `build/<pacote>/<hash>/out`): o hash da execução.
                 let Some(out) = json["out_dir"].as_str().map(PathBuf::from) else { return };
                 let Some(folder) = out.parent() else { return };
-                let Some(hash) = folder.file_name().map(|n| n.to_string_lossy().to_string()).and_then(|n| crate::cleanup::name_and_hash(&n).map(|(_, h)| h.to_string())) else { return };
+                let Some(hash) = hash_of(&out) else { return };
                 let own = self.own_packages.get(&package).copied().unwrap_or(false);
                 self.units.push((hash, own, format!("{}/{}/run-build-script", profile_of(target, folder), package_name(&package))));
             }

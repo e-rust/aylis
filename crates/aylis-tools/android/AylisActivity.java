@@ -3176,9 +3176,41 @@ public class AylisActivity extends NativeActivity {
         });
     }
 
+    /** Quem espera a volta de uma tela aberta por startForResult. */
+    public interface ResultListener {
+        void onResult(int result, android.content.Intent data);
+    }
+
+    private static final int LISTENER_REQUEST = 7400;
+    private final android.util.SparseArray<ResultListener> resultListeners = new android.util.SparseArray<ResultListener>();
+    private int nextListener;
+
+    /** Abre a tela de `sender` e avisa o `listener` na volta (com RESULT_CANCELED se ela não abrir). */
+    public void startForResult(final android.content.IntentSender sender, final ResultListener listener) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                int code = LISTENER_REQUEST + nextListener++ % 100;
+                resultListeners.put(code, listener);
+                try {
+                    startIntentSenderForResult(sender, code, null, 0, 0, 0);
+                } catch (android.content.IntentSender.SendIntentException e) {
+                    resultListeners.remove(code);
+                    listener.onResult(RESULT_CANCELED, null);
+                }
+            }
+        });
+    }
+
     @Override
     protected void onActivityResult(int code, int result, android.content.Intent data) {
         super.onActivityResult(code, result, data);
+        ResultListener listener = resultListeners.get(code);
+        if (listener != null) {
+            resultListeners.remove(code);
+            listener.onResult(result, data);
+            return;
+        }
         if (code == LOOPBACK_REQUEST) {
             if (result != RESULT_OK || data == null) {
                 loopbackState = 3;

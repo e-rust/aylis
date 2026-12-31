@@ -600,7 +600,7 @@ struct Response {
     html: bool,
 }
 
-pub(super) fn get(url: &str) -> Result<Box<dyn Read>, String> {
+pub(crate) fn get(url: &str) -> Result<Box<dyn Read>, String> {
     get_response(url).map(|r| r.body)
 }
 

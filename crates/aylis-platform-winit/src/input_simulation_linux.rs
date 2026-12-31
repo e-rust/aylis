@@ -128,6 +128,9 @@ mod x {
                         let native = super::super::native_code(*code).ok_or_else(|| super::super::unknown_key(*code))?;
                         (self.test.XTestFakeKeyEvent)(self.display, native + 8, c_int::from(*down), 0);
                     }
+                    SimulatedInput::NativeKey { code, down } => {
+                        (self.test.XTestFakeKeyEvent)(self.display, code + 8, c_int::from(*down), 0);
+                    }
                     SimulatedInput::Text(text) => text.chars().for_each(|c| self.char(c)),
                 }
             }
@@ -363,6 +366,7 @@ mod portal {
                     let native = super::super::native_code(*code).ok_or_else(|| super::super::unknown_key(*code))?;
                     self.notify("NotifyKeyboardKeycode", &(session, none(), native as i32, u32::from(*down)))
                 }
+                SimulatedInput::NativeKey { code, down } => self.notify("NotifyKeyboardKeycode", &(session, none(), *code as i32, u32::from(*down))),
                 SimulatedInput::Text(text) => {
                     // O layout pode ter mudado desde o último texto.
                     self.layout = Layout::current(self.layout.take());

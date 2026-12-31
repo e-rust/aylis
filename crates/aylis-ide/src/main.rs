@@ -44,6 +44,31 @@ fn low_disk(ui: &mut aylis_core::Ui, freed_mb: u64, free_gb: &str, min_gb: u64) 
     app::refresh(ui, &state, &ids);
 }
 
+/// O disco virtual do WSL pede atenção (`aylis_tools::wsl_disk`): o aviso nas Mensagens, uma vez
+/// por abertura da IDE.
+fn wsl_disk_advice(ui: &mut aylis_core::Ui, advice: aylis_tools::wsl_disk::Advice) {
+    use aylis_tools::wsl_disk::Advice;
+    let Some((state, ids)) = IDE.with(|t| t.borrow().clone()) else { return };
+    let gb = |bytes: u64| bytes.div_ceil(1024 * 1024 * 1024);
+    let text = match advice {
+        Advice::Move { disk, to } => ui.tr(&format!(
+            "O disco virtual do {} ocupa {} GB em {}, fora do disco das compilações: em Ferramentas → Opções da IDE → Rust dá para levá-lo para {}",
+            disk.distro,
+            gb(disk.bytes),
+            disk.file.display(),
+            to.display()
+        )),
+        Advice::Compact { disk } => ui.tr(&format!(
+            "Pouco espaço no disco em que está o disco virtual do {} ({} GB em {}): em Ferramentas → Opções da IDE → Rust dá para limpar e compactar",
+            disk.distro,
+            gb(disk.bytes),
+            disk.file.display()
+        )),
+    };
+    state.borrow_mut().push(aylis_ide::jobs::OutputLine::new(text, aylis_ide::jobs::OutKind::Warning));
+    app::refresh(ui, &state, &ids);
+}
+
 fn main() -> ExitCode {
     attach_console();
     match run() {
@@ -99,6 +124,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let mut poster: Option<aylis_core::Poster> = None;
         let mut pending: Option<(u64, String, u64)> = None;
         let mut warned: Option<std::time::Instant> = None;
+        let mut wsl = aylis_tools::wsl_disk::current().and_then(aylis_tools::wsl_disk::advice);
         let wait = std::time::Duration::from_secs(10 * 60);
         loop {
             let target = aylis_tools::shared_target_dir();
@@ -113,6 +139,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 && let Some((freed, free, min)) = pending.take()
             {
                 p.post(move |ui| low_disk(ui, freed, &free, min));
+            }
+            if let Some(p) = &poster
+                && let Some(advice) = wsl.take()
+            {
+                p.post(move |ui| wsl_disk_advice(ui, advice));
             }
             match poster_rx.recv_timeout(wait) {
                 Ok(p) => poster = Some(p),

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::build_index::{self, Index};
-use crate::cleanup::name_and_hash;
+use crate::units::{self, name_and_hash};
 
 /// Quantas pastas ao lado: além delas, a compilação espera a vez, como antes.
 const LANES: usize = 3;
@@ -121,17 +121,13 @@ pub(crate) fn give_back(shared: &Path, lane: &Lane, args: &[&str], dir: &Path, u
         let to = shared.join(&profile);
         let Some(_lock) = crate::cleanup::cargo_lock(&to) else { continue };
         // Só o que falta: o que está na principal pode ser mais novo que o daqui.
-        let present = hashes_in(&to.join(".fingerprint"));
+        let present: HashSet<String> = units::list(&to).into_iter().map(|u| u.hash).collect();
         link_units(&lane.dir.join(&profile), &to, &hashes.difference(&present).cloned().collect());
     }
 }
 
 fn entries(dir: &Path) -> impl Iterator<Item = (String, PathBuf)> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| (e.file_name().to_string_lossy().to_string(), e.path()))
-}
-
-fn hashes_in(dir: &Path) -> HashSet<String> {
-    entries(dir).filter_map(|(n, _)| name_and_hash(&n).map(|(_, h)| h.to_string())).collect()
 }
 
 /// A data mais nova dos arquivos de uma impressão digital.
@@ -148,17 +144,17 @@ fn link_units(from: &Path, to: &Path, hashes: &HashSet<String>) -> usize {
     let wanted = |name: &str| name_and_hash(name).map(|(_, h)| h.to_string()).filter(|h| hashes.contains(h));
     let mut old = HashSet::new();
     let mut take = Vec::new();
-    for (name, path) in entries(&from.join(".fingerprint")) {
-        let Some(hash) = wanted(&name) else { continue };
-        let Some(stamp_from) = stamp(&path) else { continue };
-        let there = to.join(".fingerprint").join(&name);
+    for unit in units::list(from).into_iter().filter(|u| hashes.contains(&u.hash)) {
+        let Some(stamp_from) = stamp(&unit.fingerprint) else { continue };
+        let Ok(name) = unit.fingerprint.strip_prefix(from) else { continue };
+        let there = to.join(name);
         if there.is_dir() {
             if stamp(&there).is_some_and(|t| t >= stamp_from) {
                 continue;
             }
-            old.insert(hash.clone());
+            old.insert(unit.hash.clone());
         }
-        take.push((hash, name, path, stamp_from));
+        take.push((unit, there, stamp_from));
     }
     if take.is_empty() {
         return 0;
@@ -166,7 +162,7 @@ fn link_units(from: &Path, to: &Path, hashes: &HashSet<String>) -> usize {
     if !old.is_empty() {
         crate::cleanup::delete_units(to, &old);
     }
-    let taking: HashSet<&String> = take.iter().map(|(h, ..)| h).collect();
+    let taking: HashSet<&String> = take.iter().map(|(u, ..)| &u.hash).collect();
     let mut failed = HashSet::new();
     for folder in ["deps", "build"] {
         let _ = std::fs::create_dir_all(to.join(folder));
@@ -179,13 +175,23 @@ fn link_units(from: &Path, to: &Path, hashes: &HashSet<String>) -> usize {
             }
         }
     }
+    // No formato novo, a unidade está numa pasta só. A execução de um build script tem o `run`.
+    for (unit, there, _) in &take {
+        let (Some(folder), Some(there)) = (unit.folder(), there.parent()) else { continue };
+        let copy_below = if folder.join("run").is_dir() { COPY_BELOW } else { 0 };
+        for part in ["out", "run"].iter().filter(|p| folder.join(p).is_dir()) {
+            if place(&folder.join(part), &there.join(part), copy_below).is_err() {
+                failed.insert(unit.hash.clone());
+            }
+        }
+    }
     let mut linked = 0;
-    for (hash, name, path, stamp_from) in &take {
+    for (unit, there, stamp_from) in &take {
         // A impressão digital por último: sem ela, o cargo compila a unidade.
-        if failed.contains(hash) || stamp(path) != Some(*stamp_from) {
+        if failed.contains(&unit.hash) || stamp(&unit.fingerprint) != Some(*stamp_from) {
             continue;
         }
-        if place(path, &to.join(".fingerprint").join(name), u64::MAX).is_ok() {
+        if place(&unit.fingerprint, there, u64::MAX).is_ok() {
             linked += 1;
         }
     }
@@ -270,6 +276,54 @@ mod tests {
         assert_eq!(link_units(&from, &to, &only_a), 1);
         assert_eq!(std::fs::read_to_string(to.join(&lib)).unwrap(), "two");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Com um cargo de verdade, nos dois formatos da pasta: o que veio da principal não compila de novo.
+    #[test]
+    fn a_real_cargo_finds_the_linked_units_fresh() {
+        for new_layout in [false, true] {
+            let base = std::env::temp_dir().join(format!("aylis_lanes_real_{}_{new_layout}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&base);
+            for (file, text) in [
+                ("dep/Cargo.toml", "[package]\nname = \"dep-one\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+                ("dep/build.rs", "fn main() { std::fs::write(std::path::Path::new(&std::env::var(\"OUT_DIR\").unwrap()).join(\"n.rs\"), \"7\").unwrap(); println!(\"cargo:rerun-if-changed=build.rs\"); }\n"),
+                ("dep/src/lib.rs", "pub fn n() -> u8 { include!(concat!(env!(\"OUT_DIR\"), \"/n.rs\")) }\n"),
+                ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\ndep-one = { path = \"../dep\" }\n[workspace]\n"),
+                ("app/src/main.rs", "fn main() { assert_eq!(dep_one::n(), 7); }\n"),
+            ] {
+                let p = base.join(file);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, text).unwrap();
+            }
+            let build = |target: &Path| {
+                let mut cargo = std::process::Command::new("cargo");
+                crate::process::without_package_env(&mut cargo);
+                cargo.args(["run", "-v", "--offline"]).current_dir(base.join("app")).env("CARGO_TARGET_DIR", target);
+                if new_layout {
+                    // No cargo anterior ao 1.100, o formato novo é uma opção instável.
+                    cargo.env("RUSTC_BOOTSTRAP", "1").env("CARGO_UNSTABLE_BUILD_DIR_NEW_LAYOUT", "true");
+                }
+                let out = cargo.output().unwrap();
+                let text = String::from_utf8_lossy(&out.stderr).to_string();
+                assert!(out.status.success(), "{text}");
+                text
+            };
+            let (shared, lane) = (base.join("target"), base.join("target-lane1"));
+            assert!(build(&shared).contains("Compiling dep-one"));
+            let units = units::list(&shared.join("debug"));
+            assert_eq!(units.iter().any(|u| u.folder().is_some()), units.iter().all(|u| u.folder().is_some()));
+            if new_layout {
+                assert!(units[0].folder().is_some(), "o cargo usou o formato novo");
+            }
+            let wanted: HashSet<String> = units.iter().filter(|u| u.package == "dep-one").map(|u| u.hash.clone()).collect();
+            assert_eq!(wanted.len(), 3, "a biblioteca, o build script e a execução dele");
+            assert_eq!(link_units(&shared.join("debug"), &lane.join("debug"), &wanted), 3);
+            let text = build(&lane);
+            assert!(text.contains("Fresh dep-one") && text.contains("Compiling app"), "{text}");
+            // E a principal continua em dia.
+            assert!(build(&shared).contains("Fresh dep-one"));
+            let _ = std::fs::remove_dir_all(&base);
+        }
     }
 
     /// A pasta reservada não entra na limpeza, e outra compilação escolhe a seguinte.

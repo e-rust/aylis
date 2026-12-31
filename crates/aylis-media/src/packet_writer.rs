@@ -144,6 +144,9 @@ impl PacketWriter {
                 return Err(t("informe a taxa e os canais do som"));
             }
         }
+        if let Some(v) = video.as_ref().filter(|v| !v.codec.has_nals()) {
+            return Err(aylis_core::messages::tf("gravar o vídeo {0} por pacotes não existe: use o H.264 ou o H.265", &[&v.codec.label()]));
+        }
         #[cfg(not(feature = "mkv"))]
         if container == PacketContainer::Mkv {
             return Err(t("gravar MKV precisa da feature media-mkv do projeto"));

@@ -12,6 +12,7 @@ Com `active` ligado, as teclas que o sistema guarda para si vão para a janela d
 |---|---|---|---|
 | `active` | Ativo | lógico | Prende as teclas do sistema enquanto a janela do form está em foco. |
 | `alt_f4` | Capturar o Alt+F4 | lógico | O Alt+F4 também vai para o app (sem isso, fecha a janela). |
+| `all_keys` | Capturar todas as teclas | lógico | Todas as teclas vêm pela captura, na ordem em que foram apertadas (menos o Caps Lock, o Num Lock e o Scroll Lock). Sem isso, no Windows, as teclas comuns seguem outro caminho e podem trocar de ordem com as do sistema (o Win+R de uma tela remota). No Linux a ordem já é uma só. |
 
 ## Eventos
 

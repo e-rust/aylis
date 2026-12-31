@@ -19,6 +19,10 @@ pub enum SimulatedInput {
     Wheel { x: f32, y: f32 },
     /// Uma tecla pela posição física, seja qual for o layout.
     Key { code: KeyCode, down: bool },
+    /// Uma tecla pelo código do sistema em que o app roda, como o teclado a manda: o scancode do
+    /// Windows (com o `0xE000` da estendida), o do evdev no Linux e o `kVK_` do macOS. É a tecla que
+    /// veio de outra máquina, sem passar pelo [`KeyCode`].
+    NativeKey { code: u32, down: bool },
     /// Um texto, caractere por caractere, seja qual for o layout do teclado.
     Text(String),
 }
@@ -51,6 +55,7 @@ pub trait InputSimulationService {
 #[derive(Clone, Debug, Default)]
 pub struct HeldInput {
     keys: Vec<KeyCode>,
+    native: Vec<u32>,
     buttons: Vec<PointerButton>,
 }
 
@@ -72,6 +77,7 @@ impl HeldInput {
         }
         match event {
             SimulatedInput::Key { code, down } => change(&mut self.keys, *code, *down),
+            SimulatedInput::NativeKey { code, down } => change(&mut self.native, *code, *down),
             SimulatedInput::Button { button, down } => change(&mut self.buttons, *button, *down),
             _ => true,
         }
@@ -81,11 +87,12 @@ impl HeldInput {
     pub fn release_all(&mut self) -> Vec<SimulatedInput> {
         let keys = std::mem::take(&mut self.keys).into_iter().rev().map(|code| SimulatedInput::Key { code, down: false });
         let buttons = std::mem::take(&mut self.buttons).into_iter().rev().map(|button| SimulatedInput::Button { button, down: false });
-        keys.chain(buttons).collect()
+        let native = std::mem::take(&mut self.native).into_iter().rev().map(|code| SimulatedInput::NativeKey { code, down: false });
+        keys.chain(native).chain(buttons).collect()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty() && self.buttons.is_empty()
+        self.keys.is_empty() && self.native.is_empty() && self.buttons.is_empty()
     }
 }
 
@@ -133,7 +140,8 @@ mod tests {
         assert!(held.track(&key(KeyCode::Letter('A'), false)));
         assert!(!held.track(&key(KeyCode::Letter('A'), false)), "soltar o que não está apertado, não");
         assert!(held.track(&button(true)));
-        assert_eq!(held.release_all(), vec![key(KeyCode::ControlLeft, false), button(false)]);
+        assert!(held.track(&SimulatedInput::NativeKey { code: 0xE05B, down: true }));
+        assert_eq!(held.release_all(), vec![key(KeyCode::ControlLeft, false), SimulatedInput::NativeKey { code: 0xE05B, down: false }, button(false)]);
         assert!(held.is_empty());
     }
 }

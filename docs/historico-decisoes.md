@@ -1143,3 +1143,39 @@ Escolhas técnicas feitas ao separar as versões ([versoes.md](versoes.md)):
 | "Opção de configurar o percentual mínimo de disco" | Ao lado do mínimo em GB, e vale o maior. Nasce em 0: num disco quase cheio por outros arquivos, um percentual ligado sem o usuário pedir apagaria as compilações a cada limpeza. Teto de 90%. |
 | Uma compilação esperava a outra | O cargo tranca a pasta de compilação. Com a trava ocupada por 3 segundos, a compilação vai para uma pasta ao lado (`<pasta>-lane1` a `-lane3`), que começa com o que a principal já tem por hard links: não copia nem compila o Aylis de novo. Medido com um app novo: 232 s do zero, 16 s na pasta ao lado, com 89 MB a mais no disco. O que ela compila volta para a principal. |
 | "A cada versão nova do Aylis a pasta de compilação mantém a versão antiga" | O que um projeto compilou com a versão anterior sai na primeira limpeza depois da troca, sem os prazos. Ficam as bibliotecas externas, que a versão nova reaproveita, e o do projeto preso a uma versão antiga: sem isso, ele compilaria tudo de novo a cada vez. |
+
+## 65. O ML Kit do Google (30/12)
+
+Pedido: "desenvolver todos os componentes do ML Kit para Android e iOS quando compatível, lembrando de sempre adicionar possibilidade de outro provedor". O guia está em [aprendizado-de-maquina.md](aprendizado-de-maquina.md).
+
+- **Um trait só para os 26 componentes.** O `MlProvider` recebe um `MlRequest` (um caso por item) e devolve um `MlAnswer`. Um trait por item seriam 26 para manter, e um provedor quase sempre faz vários.
+- **O que o ML Kit não tem no iPhone responde com erro.** O componente existe em todas as plataformas, e outro provedor pode atendê-lo.
+- **O texto em imagem continua no `TextRecognizer`.** Ganhou o `MlKitOcr` como provedor, que é o padrão no Android e no iPhone.
+- **Só entra no app o que os forms usam.** As bibliotecas são baixadas com versão e SHA-256 fixos (`android-libs.lock.json` e `ios-libs.lock.json`), sem Gradle nem CocoaPods: o Aylis já monta o app sem eles.
+- **Modelos dentro do app, por padrão.** Funciona na hora e sem internet. O `MlKitProvider` troca pelos do Google Play Services, com o app menor.
+- **O iOS mínimo sobe para 15.5 só no app que usa.** É a exigência do ML Kit; os outros continuam no 14.
+- **Os centavos vêm do texto.** O ML Kit devolve "25,90" com 9 centavos, nos dois sistemas; o componente corrige pelo que está escrito.
+
+## 66. Os recursos para o serviço e o acesso remoto (30/12)
+
+Pedido: o que um app de acesso remoto escreveu por fora porque o Aylis não dava. Entrou o que todo app desse tipo refaria igual.
+
+- **Função, e não componente.** Um serviço não tem form nem `Ui`. O que já existia como componente continua, e os dois usam o mesmo código por dentro.
+- **`all_keys` nasce desligado.** Com ele, o Aylis engole e devolve toda tecla do computador enquanto captura; só vale a pena para quem repassa o teclado a outra máquina.
+- **A captura direta é por pedido** (`acquire`), e não por aviso: quem transmite pede o próximo quadro quando a rede aguenta. A do `ScreenCapture` segue por aviso, para quem grava.
+- **A captura perdida se solta sozinha.** No Windows, a velha ainda viva derrubava a que o app reabria, e ele ficava num laço de perder e abrir. Visto na VM, na troca da tela de login.
+- **A textura sai como ponteiro.** Expor o tipo do crate `windows` prenderia o app à versão dele que o Aylis usa.
+- **O PipeWire é lido direto, sem o GStreamer.** O `pipewiresrc` não entrega o cursor nem as áreas alteradas. A biblioteca é carregada na hora: compilar não pede nada.
+- **O AV1 pelo FFmpeg usa o `libdav1d` no processador.** O decodificador `av1` do próprio FFmpeg só trabalha com a placa de vídeo, e é o usado nela.
+- **O FFmpeg na placa usa o dispositivo do Aylis** (Windows): o quadro segue pelo conversor dos outros vídeos e chega ao canvas como textura. O FFmpeg não tem função para dizer a placa, só um campo que muda de lugar a cada versão; o lugar sai da própria biblioteca (o campo vem logo antes da opção `hwaccel_flags`), e não de uma tabela. Se algo não conferir, fica no processador.
+- **Gravar AV1 por pacotes ficou de fora:** ninguém pediu, e o `PacketRecorder` recusa com o motivo.
+
+## 67. O espaço do Linux no WSL (30/12)
+
+Pedido: o C: encheu com a pasta de compilação já noutro disco. O Linux do WSL guarda tudo num disco virtual no C:, que a limpeza não alcançava.
+
+- **A decisão do que sai é do Windows, e o Linux só apaga.** Assim, as regras são as mesmas e têm teste, e a limpeza não depende de compilar o `aylis-tool` no Linux.
+- **Fica o que um programa guardado ainda usa, por mais antigo que seja.** As compilações do WSL não passam pelo índice, mas cada unidade do cargo diz de quais depende. Pela idade sozinha, sairiam dependências ainda em uso.
+- **Compactar e mudar de lugar só com o sim do usuário.** Os dois pedem o WSL inteiro desligado: encerrar só a distribuição não solta o arquivo (medido por 60 s).
+- **Compactar pela API do Windows, e não pelo `diskpart` nem pelo `Optimize-VHD`,** que pedem administrador. O disco esparso do WSL ficou de fora: a Microsoft o bloqueou na 2.5 por risco de corromper dados, e nas versões novas ele ainda é experimental.
+- **A pasta do cargo 1.100 no Windows também.** O cargo novo guarda cada unidade em `build/<pacote>/<hash>`, e a limpeza, o índice e as pastas ao lado só conheciam a organização antiga: depois de atualizar o Rust, nada mais sairia. Os caminhos passaram para um módulo só (`aylis_tools::units`), que lê os dois. O que o cargo anterior deixou sai como substituído.

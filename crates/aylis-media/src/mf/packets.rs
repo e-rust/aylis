@@ -1,10 +1,11 @@
-//! O decodificador de pacotes do Windows: o `IMFTransform` do sistema (o H.264 sempre; o H.265 com a
-//! extensão HEVC), na placa de vídeo quando dá.
+//! O decodificador de pacotes do Windows: o `IMFTransform` do sistema (o H.264 sempre; o H.265 e o
+//! AV1 com as extensões deles), na placa de vídeo quando dá.
 
 use std::time::Duration;
 
 use windows::Win32::System::Com::CoTaskMemFree;
 
+use super::textures::{CardColor, Readback, wants_texture};
 use super::*;
 use crate::h26x::PacketVideoCodec;
 use crate::packet_decoder::{PacketDecoder, PacketDecoderOptions, PacketDecoderTarget};
@@ -46,12 +47,31 @@ struct Output {
     transfer: Option<u32>,
 }
 
+impl Output {
+    fn color(&self, height: u32) -> CardColor {
+        let hdr = match Transfer::from_mf(self.transfer) {
+            Transfer::None => None,
+            Transfer::Pq => Some(crate::HdrTransfer::Pq),
+            Transfer::Hlg => Some(crate::HdrTransfer::Hlg),
+        };
+        let matrix = match self.matrix {
+            Some(m) if m == MFVideoTransferMatrix_BT709.0 as u32 => Matrix::Bt709,
+            Some(m) if m == MFVideoTransferMatrix_BT601.0 as u32 => Matrix::Bt601,
+            Some(m) if m == MFVideoTransferMatrix_BT2020_10.0 as u32 => Matrix::Bt2020,
+            _ if hdr.is_some() => Matrix::Bt2020,
+            _ => Matrix::guess(height as usize),
+        };
+        CardColor { matrix, full: self.range == Some(MFNominalRange_0_255.0 as u32), hdr }
+    }
+}
+
 struct Transform {
     decoder: IMFTransform,
     output: Option<Output>,
     /// Decodificando na placa: o gerente e a conversão para textura.
     gpu: Option<(Arc<VideoGpu>, IMFDXGIDeviceManager)>,
     texture: Option<TexturePath>,
+    readback: Readback,
     target: PacketDecoderTarget,
     /// O decodificador não aceitava mais: vai antes dos próximos.
     held: std::collections::VecDeque<IMFSample>,
@@ -64,13 +84,21 @@ struct Transform {
 /// Quantos tempos guardar: mais que isso, o decodificador pulou os mais antigos.
 const TIMES: usize = 64;
 
+fn subtype(codec: PacketVideoCodec) -> windows::core::GUID {
+    match codec {
+        PacketVideoCodec::H264 => MFVideoFormat_H264,
+        PacketVideoCodec::H265 => MFVideoFormat_HEVC,
+        // O `other` não chega aqui (o `SystemPacketDecoder` recusa).
+        PacketVideoCodec::Av1 | PacketVideoCodec::Other => MFVideoFormat_AV1,
+    }
+}
+
 /// O decodificador do sistema para o formato.
 fn find(codec: PacketVideoCodec) -> Result<IMFTransform, String> {
-    let subtype = if codec == PacketVideoCodec::H264 { MFVideoFormat_H264 } else { MFVideoFormat_HEVC };
+    let subtype = subtype(codec);
     let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: subtype };
     let missing = || {
-        let name = if codec == PacketVideoCodec::H264 { "H.264" } else { "H.265" };
-        aylis_core::messages::tf("o Windows não tem decodificador de {0} instalado", &[&name])
+        aylis_core::messages::tf("o Windows não tem decodificador de {0} instalado", &[&codec.label()])
     };
     // SAFETY: a lista vem do sistema, com `count` posições; cada objeto é tirado dela (e solto) uma
     // vez, e a memória dela é liberada depois.
@@ -105,14 +133,14 @@ impl Transform {
             }
             let kind = MFCreateMediaType().map_err(err)?;
             kind.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(err)?;
-            kind.SetGUID(&MF_MT_SUBTYPE, if options.codec == PacketVideoCodec::H264 { &MFVideoFormat_H264 } else { &MFVideoFormat_HEVC }).map_err(err)?;
+            kind.SetGUID(&MF_MT_SUBTYPE, &subtype(options.codec)).map_err(err)?;
             kind.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_MixedInterlaceOrProgressive.0 as u32).map_err(err)?;
             if options.width > 0 && options.height > 0 {
                 kind.SetUINT64(&MF_MT_FRAME_SIZE, u64::from(options.width) << 32 | u64::from(options.height)).map_err(err)?;
             }
             decoder.SetInputType(0, &kind, 0).map_err(err)?;
             let mut me =
-                Self { decoder, output: None, gpu: device, texture: None, target: PacketDecoderTarget::default(), held: Default::default(), finished: false, times: Default::default(), pool: aylis_core::PixelPool::default() };
+                Self { decoder, output: None, gpu: device, texture: None, readback: Readback::default(), target: PacketDecoderTarget::default(), held: Default::default(), finished: false, times: Default::default(), pool: aylis_core::PixelPool::default() };
             me.choose_output()?;
             me.decoder.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(err)?;
             me.decoder.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(err)?;
@@ -223,7 +251,11 @@ impl Transform {
         let time = if self.times.remove(&said) { said } else { self.times.pop_first().unwrap_or(said) };
         let time = time as f64 / 1e7;
         let visible = ((o.source.right - o.source.left) as u32, (o.source.bottom - o.source.top) as u32);
-        if self.gpu.is_some() {
+        if let Some((gpu, _)) = &self.gpu {
+            if !wants_texture(&self.target, gpu) {
+                let (texture, index) = sample_texture(sample)?;
+                return self.readback.frame(gpu, &texture, index, o.source, o.color(visible.1), time);
+            }
             if self.texture.is_none() {
                 let gpu = self.gpu.as_ref().map(|g| g.0.clone());
                 self.texture = Some(gpu.and_then(TexturePath::new).ok_or("Media Foundation: a placa não converte o quadro")?);
@@ -231,14 +263,7 @@ impl Transform {
             let Some(path) = &mut self.texture else { unreachable!("criado acima") };
             let color = color_bits(o.matrix, o.range, visible.1);
             let key = (o.coded, o.source, scaled(visible, self.target.size), color, Transfer::from_mf(o.transfer), false);
-            let frame = path.convert(sample, key, 30.0, time)?;
-            // Um canvas que compõe texturas da mesma placa recebe a textura; os outros, os pixels.
-            let same = self.target.gpu.is_some_and(|g| matches!(g, GpuDevice::Direct3D11 { adapter_luid } if self.gpu.as_ref().is_some_and(|d| d.0.luid == adapter_luid)));
-            if same {
-                return Ok(frame);
-            }
-            let image = frame.to_image().ok_or("Media Foundation: a cópia do quadro da placa falhou")?;
-            return Ok(Frame { time, image, gpu: None });
+            return path.convert(sample, key, 30.0, time);
         }
         // SAFETY: o buffer fica travado enquanto os pixels são lidos, e `size` é o tamanho dele.
         unsafe {
@@ -259,18 +284,7 @@ impl Transform {
         let short = || "Media Foundation: o quadro veio cortado".to_string();
         let plane = |data| Plane { data, stride: o.stride };
         let (width, height) = (width as usize, height as usize);
-        let hdr = match Transfer::from_mf(o.transfer) {
-            Transfer::None => None,
-            Transfer::Pq => Some(crate::HdrTransfer::Pq),
-            Transfer::Hlg => Some(crate::HdrTransfer::Hlg),
-        };
-        let matrix = match o.matrix {
-            Some(m) if m == MFVideoTransferMatrix_BT709.0 as u32 => Matrix::Bt709,
-            Some(m) if m == MFVideoTransferMatrix_BT601.0 as u32 => Matrix::Bt601,
-            Some(m) if m == MFVideoTransferMatrix_BT2020_10.0 as u32 => Matrix::Bt2020,
-            _ if hdr.is_some() => Matrix::Bt2020,
-            _ => Matrix::guess(height),
-        };
+        let CardColor { matrix, full, hdr } = o.color(height as u32);
         let mut out = self.pool.take(width * height * 4);
         Yuv {
             width,
@@ -282,7 +296,7 @@ impl Transform {
             shift: (1, 1),
             wide: o.deep.then_some(8),
             matrix,
-            full: o.range == Some(MFNominalRange_0_255.0 as u32),
+            full,
         }
         .to_bgra(&mut out)
         .ok_or_else(short)?;

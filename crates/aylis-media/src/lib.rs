@@ -71,6 +71,7 @@ mod record;
 pub mod mp4_writer;
 mod audio_levels;
 mod g711;
+mod av1;
 mod h26x;
 mod mp4_mux;
 #[cfg(feature = "mkv")]
@@ -95,6 +96,7 @@ mod mic_users;
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod app_audio;
 mod screen_capture;
+mod direct_capture;
 mod screen_changes;
 #[cfg(target_os = "linux")]
 mod screen_portal;
@@ -143,6 +145,7 @@ pub use camera::{CameraFacing, CameraInfo, CameraQuality, cameras, resolve_camer
 pub use camera_view::CameraView;
 pub use microphone::Microphone;
 pub use clock::monotonic_ns;
+pub use direct_capture::{CaptureOutput, DirectCapture, DirectCaptureError, DirectFrame, DirectSource, MovedRegion, capture_outputs};
 pub use screen_capture::{CaptureCursor, CapturedCursor, CaptureHandlers, CaptureOptions, CaptureSession, CaptureTarget, CapturedFrame, ScreenCapture, ScreenSource, capture_screen};
 pub use screen_changes::{ChangeTracker, ChangedRegion};
 pub use capture::{EXCLUDE_SELF, INPUT_DEVICE_RECORD, InputDevice, PROCESS_PREFIX, RecordFormat, RecordOptions, input_devices};

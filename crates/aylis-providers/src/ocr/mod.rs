@@ -3,7 +3,8 @@
 //! [`OcrProvider`] do núcleo). Sem provedor ligado, vale o OCR do sistema: no Windows, o
 //! [`WindowsOcr`] (`Windows.Media.Ocr`); no macOS, o Vision (`VNRecognizeTextRequest`, macOS
 //! 10.15+, sem pedir permissão); no Linux, o [`TesseractOcr`] (a `libtesseract`, carregada na
-//! hora). Nas outras plataformas o padrão recusa ("sem OCR nesta plataforma"), e um provedor de
+//! hora); no Android e no iPhone, o ML Kit ([`MlKitOcr`](crate::ml::MlKitOcr), feature `ml`). Na
+//! web o padrão recusa ("sem OCR nesta plataforma"), e um provedor de
 //! outra biblioteca entra pelo mesmo trait.
 //!
 //! O `recognize(image)` não trava a tela: devolve o número do pedido na hora, o reconhecimento
@@ -365,8 +366,8 @@ impl OcrProvider for TesseractOcr {
 /// pedido e o texto chega no `on_recognized` (ou a falha no `on_error`).
 #[derive(Default)]
 pub struct TextRecognizer {
-    /// O provedor do OCR (vazio: o do sistema, o `WindowsOcr` no Windows, o Vision no macOS e o
-    /// `TesseractOcr` no Linux).
+    /// O provedor do OCR (vazio: o do sistema, o `WindowsOcr` no Windows, o Vision no macOS, o
+    /// `TesseractOcr` no Linux e o `MlKitOcr` no Android e no iPhone).
     pub provider: Option<ComponentId>,
     /// A língua do texto, em BCP-47 (`pt-BR`, `en-US`); vazio: a do sistema.
     pub language: String,
@@ -375,7 +376,7 @@ pub struct TextRecognizer {
 }
 
 /// O reconhecedor do sistema: o Vision no macOS, o Tesseract no Linux e, nas outras
-/// plataformas, o `WindowsOcr` (que fora do Windows recusa).
+/// plataformas, o `WindowsOcr` (que fora do Windows recusa); no Android e no iPhone, o ML Kit.
 fn system_recognizer() -> OcrRecognizer {
     #[cfg(target_os = "linux")]
     return TesseractOcr.recognizer();
@@ -383,7 +384,9 @@ fn system_recognizer() -> OcrRecognizer {
     return std::sync::Arc::new(vision::recognize);
     #[cfg(all(target_os = "macos", not(feature = "ocr")))]
     return std::sync::Arc::new(|_: &Image, _: &str| Err(aylis_core::messages::t("o OCR ficou fora deste app: ligue a feature `ocr` do aylis")));
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return crate::ml::MlKitOcr::default().recognizer();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios")))]
     WindowsOcr.recognizer()
 }
 
@@ -395,7 +398,9 @@ fn system_languages() -> Vec<String> {
     return vision::languages();
     #[cfg(all(target_os = "macos", not(feature = "ocr")))]
     return Vec::new();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    return crate::ml::MlKitOcr::default().languages();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android", target_os = "ios")))]
     WindowsOcr.languages()
 }
 

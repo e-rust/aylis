@@ -8,12 +8,16 @@ pub enum PacketVideoCodec {
     #[default]
     H264,
     H265,
+    /// Os quadros em OBUs, com o tamanho em cada um (como no MP4 e no MKV). Só decodifica.
+    Av1,
+    /// Outro formato, que só o provedor do app conhece: os pacotes vão como vieram. Só decodifica.
+    Other,
 }
 
 impl aylis_core::PropEnum for PacketVideoCodec {
-    const NAMES: &'static [&'static str] = &["h264", "h265"];
+    const NAMES: &'static [&'static str] = &["h264", "h265", "av1", "other"];
     fn from_index(index: usize) -> Option<Self> {
-        [Self::H264, Self::H265].get(index).copied()
+        [Self::H264, Self::H265, Self::Av1, Self::Other].get(index).copied()
     }
     fn index(self) -> usize {
         self as usize
@@ -21,11 +25,27 @@ impl aylis_core::PropEnum for PacketVideoCodec {
 }
 
 impl PacketVideoCodec {
+    /// O nome para as mensagens.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::H265 => "H.265",
+            Self::Av1 => "AV1",
+            Self::Other => "other",
+        }
+    }
+
+    /// É feito de NALs, o que este módulo lê.
+    pub(crate) fn has_nals(self) -> bool {
+        matches!(self, Self::H264 | Self::H265)
+    }
+
     /// O NAL traz parâmetros (VPS, SPS, PPS).
     pub(crate) fn is_parameter(self, nal: &[u8]) -> bool {
         match self {
             Self::H264 => matches!(self.kind(nal), 7 | 8),
             Self::H265 => matches!(self.kind(nal), 32..=34),
+            Self::Av1 | Self::Other => false,
         }
     }
 
@@ -44,6 +64,7 @@ impl PacketVideoCodec {
         match self {
             Self::H264 => self.kind(nal) == 5,
             Self::H265 => (16..=21).contains(&self.kind(nal)),
+            Self::Av1 | Self::Other => false,
         }
     }
 
@@ -52,6 +73,7 @@ impl PacketVideoCodec {
         match self {
             Self::H264 => (1..=5).contains(&self.kind(nal)),
             Self::H265 => self.kind(nal) < 32,
+            Self::Av1 | Self::Other => false,
         }
     }
 }
@@ -140,20 +162,24 @@ fn unescaped(nal: &[u8]) -> Vec<u8> {
     out
 }
 
-struct Bits<'a> {
+pub(crate) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
 }
 
-impl Bits<'_> {
-    fn bit(&mut self) -> Option<u32> {
+impl<'a> Bits<'a> {
+    pub(crate) fn new(data: &'a [u8]) -> Self {
+        Bits { data, at: 0 }
+    }
+
+    pub(crate) fn bit(&mut self) -> Option<u32> {
         let byte = *self.data.get(self.at / 8)?;
         let v = byte >> (7 - self.at % 8) & 1;
         self.at += 1;
         Some(u32::from(v))
     }
 
-    fn bits(&mut self, n: u32) -> Option<u32> {
+    pub(crate) fn bits(&mut self, n: u32) -> Option<u32> {
         let mut v = 0;
         for _ in 0..n {
             v = v << 1 | self.bit()?;
@@ -161,13 +187,13 @@ impl Bits<'_> {
         Some(v)
     }
 
-    fn skip(&mut self, n: usize) -> Option<()> {
+    pub(crate) fn skip(&mut self, n: usize) -> Option<()> {
         self.at += n;
         (self.at <= self.data.len() * 8).then_some(())
     }
 
     /// Exp-Golomb sem sinal.
-    fn ue(&mut self) -> Option<u32> {
+    pub(crate) fn ue(&mut self) -> Option<u32> {
         let mut zeros = 0;
         while self.bit()? == 0 {
             zeros += 1;
@@ -205,6 +231,7 @@ pub(crate) fn read_sps(codec: PacketVideoCodec, nal: &[u8]) -> Option<Sps> {
     let sps = match codec {
         PacketVideoCodec::H264 => h264_sps(&unescaped(nal.get(1..)?)),
         PacketVideoCodec::H265 => h265_sps(&unescaped(nal.get(2..)?)),
+        PacketVideoCodec::Av1 | PacketVideoCodec::Other => None,
     }?;
     // Vem de fora: um tamanho absurdo não vira memória.
     ((1..=16_384).contains(&sps.width) && (1..=16_384).contains(&sps.height)).then_some(sps)

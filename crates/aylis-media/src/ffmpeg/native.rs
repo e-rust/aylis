@@ -1,5 +1,6 @@
 //! As bibliotecas do FFmpeg carregadas em execução, e o decodificador sobre elas.
 
+use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -8,9 +9,50 @@ use std::time::Duration;
 use aylis_core::messages::t;
 
 use crate::h26x::PacketVideoCodec;
-use crate::packet_decoder::{PacketDecoder, PacketDecoderOptions};
-use crate::video::Frame;
+use crate::packet_decoder::{PacketDecoder, PacketDecoderOptions, PacketDecoderTarget};
+use crate::video::{AUTO_CPU_MAX_PIXELS, Frame, VideoDecode};
 use crate::yuv::{Matrix, Plane, Yuv};
+
+#[cfg(windows)]
+#[path = "card.rs"]
+mod card;
+#[cfg(windows)]
+use card::{Card, CardApi};
+
+/// Fora do Windows, só o processador: a placa é o trabalho do decodificador do sistema.
+#[cfg(not(windows))]
+mod card {
+    use super::*;
+
+    pub(super) enum CardApi {}
+    pub(super) enum Card {}
+
+    impl CardApi {
+        pub(super) fn load(_: &libloading::Library, _: &libloading::Library) -> Option<Self> {
+            None
+        }
+    }
+
+    impl Card {
+        /// # Safety
+        /// Não usa os ponteiros.
+        pub(super) unsafe fn attach(api: &CardApi, _: Codec, _: Context) -> Option<Self> {
+            match *api {}
+        }
+
+        pub(super) fn has(&self, _: &AvFrame) -> bool {
+            match *self {}
+        }
+
+        pub(super) fn set_target(&mut self, _: &PacketDecoderTarget) {}
+
+        pub(super) fn frame(&mut self, _: &AvFrame, _: impl Fn(&CStr) -> i64) -> Result<Frame, String> {
+            match *self {}
+        }
+    }
+}
+#[cfg(not(windows))]
+use card::{Card, CardApi};
 
 /// O começo do `AVPacket`, igual da versão 4 à 8.
 #[repr(C)]
@@ -66,6 +108,7 @@ struct Api {
     opt_get_int: unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut i64) -> c_int,
     format_name: unsafe extern "C" fn(c_int) -> *const c_char,
     strerror: unsafe extern "C" fn(c_int, *mut c_char, usize) -> c_int,
+    card: Option<CardApi>,
     version: u32,
     dir: PathBuf,
     /// As funções valem enquanto as bibliotecas estiverem carregadas.
@@ -126,6 +169,7 @@ impl Api {
             opt_get_int: function!(util, "av_opt_get_int"),
             format_name: function!(util, "av_get_pix_fmt_name"),
             strerror: function!(util, "av_strerror"),
+            card: CardApi::load(&av, &util),
             version: codec,
             dir: dir.to_path_buf(),
             _libraries: [av, util],
@@ -194,31 +238,66 @@ pub(super) fn open(library_path: &str, options: &PacketDecoderOptions) -> Result
     Decoder::open(api(library_path)?, options).map(|d| Box::new(d) as Box<dyn PacketDecoder>)
 }
 
-struct Decoder {
+/// A curva do HDR, com os números do FFmpeg: 16 é o PQ, 18 o HLG.
+fn hdr(curve: i64) -> Option<crate::HdrTransfer> {
+    match curve {
+        16 => Some(crate::HdrTransfer::Pq),
+        18 => Some(crate::HdrTransfer::Hlg),
+        _ => None,
+    }
+}
+
+/// A matriz da cor, com os números do FFmpeg.
+fn matrix(space: i64, height: usize) -> Matrix {
+    match space {
+        1 => Matrix::Bt709,
+        5 | 6 => Matrix::Bt601,
+        9 | 10 => Matrix::Bt2020,
+        _ => Matrix::guess(height),
+    }
+}
+
+/// Um contexto aberto, na placa ou no processador.
+struct Engine {
     api: Arc<Api>,
     context: Context,
     packet: *mut AvPacket,
     frame: *mut AvFrame,
+    card: Option<Card>,
     pool: aylis_core::PixelPool,
 }
 
-impl Decoder {
-    fn open(api: Arc<Api>, options: &PacketDecoderOptions) -> Result<Self, String> {
-        let name = if options.codec == PacketVideoCodec::H264 { c"h264" } else { c"hevc" };
+impl Engine {
+    fn open(api: Arc<Api>, options: &PacketDecoderOptions, on_card: bool) -> Result<Self, String> {
+        let names: &[&CStr] = match options.codec {
+            PacketVideoCodec::H264 => &[c"h264"],
+            PacketVideoCodec::H265 => &[c"hevc"],
+            // O `av1` do próprio FFmpeg só decodifica na placa.
+            PacketVideoCodec::Av1 if on_card => &[c"av1"],
+            PacketVideoCodec::Av1 => &[c"libdav1d", c"libaom-av1"],
+            PacketVideoCodec::Other => &[],
+        };
         // SAFETY: a API pública do FFmpeg, com objetos criados aqui e soltos no `Drop`.
         unsafe {
-            let codec = (api.find_decoder)(name.as_ptr());
-            if codec.is_null() {
-                return Err(aylis_core::messages::tf("este FFmpeg não decodifica {0}", &[&name.to_string_lossy()]));
-            }
+            let codec = names.iter().map(|n| (api.find_decoder)(n.as_ptr())).find(|c| !c.is_null());
+            let Some(codec) = codec else {
+                return Err(aylis_core::messages::tf("este FFmpeg não decodifica {0}", &[&options.codec.label()]));
+            };
             let context = (api.alloc_context)(codec);
             let (packet, frame) = ((api.packet_alloc)(), (api.frame_alloc)());
-            let me = Self { api, context, packet, frame, pool: aylis_core::PixelPool::default() };
+            let mut me = Self { api, context, packet, frame, card: None, pool: aylis_core::PixelPool::default() };
             if context.is_null() || packet.is_null() || frame.is_null() {
                 return Err("FFmpeg: sem memória".into());
             }
+            if on_card {
+                me.card = me.api.card.as_ref().and_then(|a| Card::attach(a, codec, context));
+                if me.card.is_none() {
+                    return Err("FFmpeg: a placa de vídeo não decodifica este formato".into());
+                }
+            }
             let set = |key: &CStr, value: &CStr| (me.api.opt_set)(context, key.as_ptr(), value.as_ptr(), 0);
-            set(c"threads", c"0");
+            // Na placa, mais threads só seguram quadros.
+            set(c"threads", if on_card { c"1" } else { c"0" });
             if options.low_latency {
                 // Em paralelo por quadro, o decodificador seguraria um quadro por thread.
                 set(c"flags", c"+low_delay");
@@ -278,41 +357,33 @@ impl Decoder {
             Plane { data: unsafe { std::slice::from_raw_parts(f.data[i], stride * rows) }, stride }
         };
         let rows = height.div_ceil(1 << shift.1);
-        let matrix = match self.option(c"colorspace") {
-            1 => Matrix::Bt709,
-            5 | 6 => Matrix::Bt601,
-            9 | 10 => Matrix::Bt2020,
-            _ => Matrix::guess(height),
-        };
+        let matrix = matrix(self.option(c"colorspace"), height);
         let mut out = self.pool.take(width * height * 4);
         Yuv { width, height, y: plane(0, height), u: plane(1, rows), v: plane(2, rows), step: 1, shift, wide, matrix, full: jpeg || self.option(c"color_range") == 2 }
             .to_bgra(&mut out)
             .ok_or_else(bad)?;
-        // A curva do HDR: 16 é o PQ, 18 o HLG.
-        let hdr = match self.option(c"color_trc") {
-            16 => Some(crate::HdrTransfer::Pq),
-            18 => Some(crate::HdrTransfer::Hlg),
-            _ => None,
-        };
-        if let Some(h) = hdr {
+        if let Some(h) = hdr(self.option(c"color_trc")) {
             crate::hdr_to_sdr(&mut out, h, false);
         }
         Ok(Frame::bgra_in(width as u32, height as u32, out, f.pts as f64 / 1e6, &self.pool))
     }
-}
 
-impl PacketDecoder for Decoder {
-    fn push(&mut self, packet: &[u8], time: f64) -> Result<(), String> {
-        let size = c_int::try_from(packet.len()).map_err(|e| e.to_string())?;
+    /// Um pacote (`None`: o fim do vídeo). O FFmpeg o copia.
+    fn send(&mut self, packet: Option<(&[u8], i64)>) -> Result<(), String> {
         // SAFETY: o pacote é nosso; o `av_new_packet` aloca `size` bytes (e a folga que o
-        // decodificador pede), que são todos escritos.
+        // decodificador pede), que são todos escritos. O pacote nulo é o fim do vídeo.
         let code = unsafe {
+            let Some((data, pts)) = packet else {
+                let code = (self.api.send_packet)(self.context, std::ptr::null());
+                return if code < 0 && code != EOF { Err(self.api.error("avcodec_send_packet", code)) } else { Ok(()) };
+            };
+            let size = c_int::try_from(data.len()).map_err(|e| e.to_string())?;
             let code = (self.api.new_packet)(self.packet, size);
             if code < 0 {
                 return Err(self.api.error("av_new_packet", code));
             }
-            std::ptr::copy_nonoverlapping(packet.as_ptr(), (*self.packet).data, packet.len());
-            (*self.packet).pts = (time * 1e6).round() as i64;
+            std::ptr::copy_nonoverlapping(data.as_ptr(), (*self.packet).data, data.len());
+            (*self.packet).pts = pts;
             let code = (self.api.send_packet)(self.context, self.packet);
             (self.api.packet_unref)(self.packet);
             code
@@ -320,24 +391,35 @@ impl PacketDecoder for Decoder {
         if code < 0 { Err(self.api.error("avcodec_send_packet", code)) } else { Ok(()) }
     }
 
-    /// O FFmpeg decodifica na própria chamada: não há o que esperar.
-    fn next_frame(&mut self, _: Duration) -> Result<Option<Frame>, String> {
+    fn receive(&mut self) -> Result<Received, String> {
         // SAFETY: o contexto e o quadro estão vivos; o `receive_frame` solta o anterior.
-        match unsafe { (self.api.receive_frame)(self.context, self.frame) } {
-            AGAIN | EOF => Ok(None),
+        let (code, frame) = unsafe { ((self.api.receive_frame)(self.context, self.frame), &*self.frame) };
+        match code {
+            AGAIN => Ok(Received::Nothing),
+            EOF => Ok(Received::End),
             code if code < 0 => Err(self.api.error("avcodec_receive_frame", code)),
-            _ => self.picture().map(Some),
+            _ => {
+                if let Some(mut card) = self.card.take() {
+                    let made = card.has(frame).then(|| card.frame(frame, |name| self.option(name)));
+                    self.card = Some(card);
+                    if let Some(made) = made {
+                        return made.map(|f| Received::Frame(f, true));
+                    }
+                }
+                self.picture().map(|f| Received::Frame(f, false))
+            }
         }
-    }
-
-    fn finish(&mut self) -> Result<(), String> {
-        // SAFETY: o pacote nulo é o fim do vídeo.
-        let code = unsafe { (self.api.send_packet)(self.context, std::ptr::null()) };
-        if code < 0 && code != EOF { Err(self.api.error("avcodec_send_packet", code)) } else { Ok(()) }
     }
 }
 
-impl Drop for Decoder {
+enum Received {
+    Nothing,
+    End,
+    /// O quadro, e se ele saiu da placa.
+    Frame(Frame, bool),
+}
+
+impl Drop for Engine {
     fn drop(&mut self) {
         // SAFETY: soltos uma vez; as funções aceitam nulo.
         unsafe {
@@ -345,5 +427,114 @@ impl Drop for Decoder {
             (self.api.packet_free)(&mut self.packet);
             (self.api.free_context)(&mut self.context);
         }
+    }
+}
+
+/// Quantos pacotes a placa pode levar até o primeiro quadro (os B seguram até 16).
+const TRIAL: usize = 40;
+
+struct Decoder {
+    engine: Engine,
+    options: PacketDecoderOptions,
+    /// A placa ainda não entregou nada: os pacotes até aqui. Se ela não servir, o processador
+    /// recomeça deles, e nenhum quadro se perde.
+    trial: Option<Vec<(Vec<u8>, i64)>>,
+    ready: VecDeque<Frame>,
+    finished: bool,
+    hardware: bool,
+}
+
+impl Decoder {
+    fn open(api: Arc<Api>, options: &PacketDecoderOptions) -> Result<Self, String> {
+        let small = u64::from(options.width) * u64::from(options.height) <= AUTO_CPU_MAX_PIXELS;
+        // O 4:4:4 as placas não decodificam.
+        let order: &[bool] = match options.decode {
+            VideoDecode::Cpu => &[false],
+            _ if options.yuv444 => &[false],
+            VideoDecode::Auto if small => &[false, true],
+            _ => &[true, false],
+        };
+        let mut error = String::new();
+        for &on_card in order {
+            match Engine::open(api.clone(), options, on_card) {
+                Ok(engine) => {
+                    return Ok(Self { engine, options: options.clone(), trial: on_card.then(Vec::new), ready: VecDeque::new(), finished: false, hardware: on_card });
+                }
+                // O do processador diz melhor o que falta.
+                Err(e) if !on_card || error.is_empty() => error = e,
+                Err(_) => {}
+            }
+        }
+        Err(error)
+    }
+
+    /// A placa não serve para este vídeo: o processador, desde o primeiro pacote.
+    fn to_processor(&mut self) -> Result<(), String> {
+        let packets = self.trial.take().unwrap_or_default();
+        self.engine = Engine::open(self.engine.api.clone(), &self.options, false)?;
+        self.hardware = false;
+        for (data, pts) in &packets {
+            self.engine.send(Some((data, *pts)))?;
+            while let Received::Frame(f, _) = self.engine.receive()? {
+                self.ready.push_back(f);
+            }
+        }
+        if self.finished { self.engine.send(None) } else { Ok(()) }
+    }
+}
+
+impl PacketDecoder for Decoder {
+    fn push(&mut self, packet: &[u8], time: f64) -> Result<(), String> {
+        let pts = (time * 1e6).round() as i64;
+        if let Some(trial) = &mut self.trial {
+            trial.push((packet.to_vec(), pts));
+            if trial.len() > TRIAL {
+                return self.to_processor();
+            }
+        }
+        match self.engine.send(Some((packet, pts))) {
+            Err(_) if self.trial.is_some() => self.to_processor(),
+            other => other,
+        }
+    }
+
+    /// O FFmpeg decodifica na própria chamada: não há o que esperar.
+    fn next_frame(&mut self, _: Duration) -> Result<Option<Frame>, String> {
+        loop {
+            if let Some(f) = self.ready.pop_front() {
+                return Ok(Some(f));
+            }
+            let trying = self.trial.is_some();
+            match self.engine.receive() {
+                Ok(Received::Frame(f, hardware)) if hardware || !trying => {
+                    (self.trial, self.hardware) = (None, hardware);
+                    return Ok(Some(f));
+                }
+                Ok(Received::Nothing) => return Ok(None),
+                Ok(Received::End) if !trying => return Ok(None),
+                Err(e) if !trying => return Err(e),
+                // Um erro, o fim sem quadro nenhum ou o quadro que o próprio FFmpeg passou para o
+                // processador (com uma thread só).
+                _ => self.to_processor()?,
+            }
+        }
+    }
+
+    fn finish(&mut self) -> Result<(), String> {
+        self.finished = true;
+        match self.engine.send(None) {
+            Err(_) if self.trial.is_some() => self.to_processor(),
+            other => other,
+        }
+    }
+
+    fn set_target(&mut self, target: &PacketDecoderTarget) {
+        if let Some(card) = &mut self.engine.card {
+            card.set_target(target);
+        }
+    }
+
+    fn is_hardware(&self) -> bool {
+        self.hardware
     }
 }

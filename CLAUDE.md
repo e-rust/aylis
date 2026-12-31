@@ -350,6 +350,9 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
 - `docs` regrava as ~275 páginas da documentação da Landing (componentes e guias).
 - `api-pages` refaz as páginas prontas da API (`crates/aylis-api/pages` → `resources/pages`): rode ao
   mudar uma delas; com um projeto e `docs` ou `stats`, cria e publica a personalizada dele.
+- `android-libs` e `ios-libs` regravam as versões e os SHA-256 das bibliotecas do ML Kit
+  (`resources/*-libs.lock.json`): rode ao mudar uma versão nas listas do
+  `android_libs.rs` ou do `ios_libs.rs`.
 - `resources` baixa ícones, fontes e animações; `emoji` refaz o seletor de emoji; `bench`
   mede os exemplos; `test-docs` refaz os documentos de teste do `aylis-docview`.
 - `installer-ide` gera `dist/aylis-ide-<versão>-setup.exe` (NSIS). A pasta do Aylis é achada em
@@ -364,6 +367,10 @@ verificação de ambiente guardada (`environment.json`) ficam em `%USERPROFILE%\
   versão anterior do Aylis sai logo depois de ele passar para a nova. Com a pasta ocupada por outra
   compilação, o Aylis usa uma ao lado (`target-lane1` a `-lane3`), com hard links do que já está
   pronto (`aylis_tools::build_lanes`; `build_lanes = off` no `tools.json` desliga).
+- `wsl-disk`: quanto o disco virtual do Linux do WSL ocupa. `--clean` limpa a pasta de compilação de
+  lá (`~/.aylis-wsl/target`; sozinho depois de uma compilação no WSL, uma vez por hora), `--compact`
+  devolve o espaço vazio ao Windows e `--move [pasta]` leva o disco para junto da pasta de compilação.
+  Os dois últimos desligam o WSL inteiro, o Docker inclusive (`aylis_tools::wsl_disk`).
 - As imagens da IDE no README: `cargo run -p aylis-ide --example readme_images`.
 
 ## Várias sessões na mesma árvore

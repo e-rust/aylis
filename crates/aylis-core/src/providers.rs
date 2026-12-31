@@ -13,12 +13,15 @@
 //! [`TextDocumentProvider`] e [`DocumentConverterProvider`]; veja [`documents`]) e o do corretor
 //! ortográfico dos campos ([`SpellProvider`], ligado pelo `spell_provider`) e o dos bancos de dados
 //! do `Database` ([`DatabaseProvider`]; veja [`database`]) e o do reconhecimento de texto em imagem
-//! do `TextRecognizer` ([`OcrProvider`]). O componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
+//! do `TextRecognizer` ([`OcrProvider`]) e o do aprendizado de máquina no aparelho ([`MlProvider`];
+//! veja [`ml`]). O componente provedor devolve o seu em [`Component::provided`](crate::Component::provided).
 
 pub mod database;
 pub mod documents;
+pub mod ml;
 pub use database::*;
 pub use documents::*;
+pub use ml::*;
 
 use crate::pages::{Page, PageSet};
 use crate::ui::Ui;
@@ -41,6 +44,8 @@ pub enum Provided<'a> {
     Spell(&'a dyn SpellProvider),
     Database(&'a dyn DatabaseProvider),
     Ocr(&'a dyn OcrProvider),
+    Ml(&'a dyn MlProvider),
+    Frames(&'a dyn FrameProvider),
 }
 
 // ---------------------------------------------------------------------------

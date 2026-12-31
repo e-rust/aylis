@@ -5,7 +5,7 @@
 use aylis_core::firewall::{FirewallBlock, FirewallStatus};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::NetworkManagement::WindowsFirewall::{
-    INetFwPolicy2, INetFwRule, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK, NET_FW_PROFILE_TYPE2, NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE,
+    INetFwPolicy2, INetFwRule, INetFwRules, NET_FW_ACTION_ALLOW, NET_FW_ACTION_BLOCK, NET_FW_PROFILE_TYPE2, NET_FW_PROFILE2_DOMAIN, NET_FW_PROFILE2_PRIVATE,
     NET_FW_PROFILE2_PUBLIC, NET_FW_RULE_DIR_IN, NetFwPolicy2, NetFwRule,
 };
 use windows::Win32::System::Com::{
@@ -169,6 +169,39 @@ pub(crate) fn allow(public: bool, name: &str, owner: isize) -> Result<FirewallSt
     read(&policy, &exe).map_err(|e| e.message())
 }
 
+/// Libera ou tira o programa `exe`, com a regra `name`, em todas as redes, no processo já elevado.
+pub(crate) fn set_program(exe: &str, name: &str, allowed: bool) -> Result<(), String> {
+    let _com = Com::new();
+    // SAFETY: cria a interface do firewall nesta thread.
+    let policy: INetFwPolicy2 = unsafe { CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER) }.map_err(|e| e.message())?;
+    if allowed { change(&policy, exe, name, ALL) } else { remove(&policy, exe, name) }.map_err(|e| e.message())
+}
+
+/// Tira as regras `name` do programa `exe`; as outras dele, e as de outro programa com o mesmo nome,
+/// ficam.
+fn remove(policy: &INetFwPolicy2, exe: &str, name: &str) -> windows::core::Result<()> {
+    // SAFETY: as interfaces são do COM desta thread.
+    unsafe {
+        let list = policy.Rules()?;
+        for (index, rule) in rules_of(policy, exe)?.into_iter().enumerate() {
+            if rule.Name()? == name {
+                remove_rule(&list, &rule, index)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// O `Remove` tira pelo nome, que outro programa pode ter igual: a regra ganha antes um nome só dela.
+fn remove_rule(list: &INetFwRules, rule: &INetFwRule, index: usize) -> windows::core::Result<()> {
+    let unique = BSTR::from(format!("aylis-remove-{}-{index}", std::process::id()));
+    // SAFETY: as interfaces são do COM desta thread, e o texto vive durante as chamadas.
+    unsafe {
+        rule.SetName(&unique)?;
+        list.Remove(&unique)
+    }
+}
+
 fn change(policy: &INetFwPolicy2, exe: &str, name: &str, wanted: i32) -> windows::core::Result<()> {
     // SAFETY: as interfaces são do COM desta thread, e os textos vivem durante cada chamada.
     unsafe {
@@ -186,11 +219,7 @@ fn change(policy: &INetFwPolicy2, exe: &str, name: &str, wanted: i32) -> windows
                     rule.SetProfiles(left)?;
                     continue;
                 }
-                // O `Remove` tira pelo nome, que outro programa pode ter igual: a regra ganha
-                // antes um nome só dela.
-                let unique = BSTR::from(format!("aylis-remove-{}-{index}", std::process::id()));
-                rule.SetName(&unique)?;
-                list.Remove(&unique)?;
+                remove_rule(&list, &rule, index)?;
             } else if rule.Enabled()? != VARIANT_FALSE {
                 allowed |= profiles;
             }

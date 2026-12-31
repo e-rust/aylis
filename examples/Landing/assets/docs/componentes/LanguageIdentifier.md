@@ -1,0 +1,40 @@
+# LanguageIdentifier
+
+Diz em que língua está um texto (mais de 100).
+
+**Paleta:** Machine Learning · **componente não visual**
+
+## Propriedades
+
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `provider` | Provedor | componente | Quem faz (vazio: o ML Kit do Google, no Android e no iPhone). |
+| `min_confidence` | Confiança mínima | número | A menor confiança para dizer a língua (abaixo dela, `und`). |
+
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_identified` | — | — |  |
+| `on_error` | — | — |  |
+
+## Em código
+
+No form, o `LanguageIdentifier1` com o evento ligado (no Object Inspector, na aba Eventos):
+
+```json
+{ "class": "LanguageIdentifier", "name": "LanguageIdentifier1", "on_identified": "language_identifier1_identified" }
+```
+
+E o handler, um método do form (`self.LanguageIdentifier1` já é um `LanguageIdentifier`):
+
+```rust
+impl FrmPrincipal {
+    pub fn language_identifier1_identified(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        let atual = self.LanguageIdentifier1.min_confidence(ui);
+        self.LanguageIdentifier1.set_min_confidence(ui, atual + 10.0);
+    }
+}
+```

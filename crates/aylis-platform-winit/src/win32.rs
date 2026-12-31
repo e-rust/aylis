@@ -512,6 +512,9 @@ fn erase_background(hwnd: HWND, hdc: usize, colorref: u32) {
 unsafe extern "system" fn subclass(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM, _id: usize, form: usize) -> LRESULT {
     let form_id = ComponentId::from_u64(form as u64);
     keep_ex_styles(hwnd, message, wparam.0, lparam.0);
+    if let Some(result) = crate::window_keys::before(hwnd, message, wparam.0, lparam.0) {
+        return result;
+    }
     packet_text(form as u64, message, wparam.0);
     // Dormir e voltar; as configurações do sistema (o tema, as animações, o modo de foco).
     if message == msg::WM_POWERBROADCAST {

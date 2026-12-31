@@ -185,7 +185,84 @@ fn build_folder(ui: &mut Ui, state: &Shared, page: ComponentId) -> BuildFolder {
             Ok(format!("{}: {} unidades, {} MB", target.display(), r.units, r.bytes / (1024 * 1024)))
         });
     });
+    if let Some(disk) = aylis_tools::wsl_disk::current() {
+        wsl_disk(ui, state, page, disk);
+    }
     BuildFolder { dir, global, project_days, shared_days, min_free_gb, min_free_percent }
+}
+
+/// O Linux do WSL (`aylis_tools::wsl_disk`): quanto o disco virtual ocupa, a limpeza da pasta de
+/// compilação dele, o compactar e o levar para o disco das compilações. Só com uma distribuição instalada.
+fn wsl_disk(ui: &mut Ui, state: &Shared, page: ComponentId, disk: aylis_tools::wsl_disk::Disk) {
+    use aylis_tools::wsl_disk;
+    let gb = |bytes: u64| format!("{:.1}", bytes as f64 / (1024.0 * 1024.0 * 1024.0));
+    let title = caption(ui, page, "Linux do WSL");
+    ui.control_mut(title).unwrap().set_margins([0.0, 14.0, 0.0, 2.0]);
+    let text = ui.tr(&format!("O disco virtual do {} ocupa {} GB em {}", disk.distro, gb(disk.bytes), disk.file.display()));
+    label(ui, page, &text, Align::Top, 26.0);
+    let about = label(
+        ui,
+        page,
+        "As publicações para Linux compilam dentro dele, e ele só cresce: limpar tira o compilado que nenhum programa usa mais, e compactar devolve ao Windows o que ficou vazio. Compactar e mudar de lugar desligam o WSL inteiro.",
+        Align::Top,
+        // Três linhas nas traduções mais longas.
+        62.0,
+    );
+    let _ = ui.set_prop(about, "wrap", true);
+    muted(ui, about);
+    let buttons = ui.add(Layout::default(), page);
+    ui.control_mut(buttons).unwrap().set_align(Align::Top).set_height(32.0).set_margins([0.0, 8.0, 0.0, 0.0]);
+    let button = |ui: &mut Ui, text: &str, width: f32| {
+        let b = ui.add(Button::new(text), buttons);
+        ui.control_mut(b).unwrap().set_align(Align::Left).set_width(width).set_margins([0.0, 0.0, 8.0, 0.0]).set_style("flat");
+        b
+    };
+    let clean = button(ui, "Limpar o Linux", 150.0);
+    let (state2, distro) = (state.clone(), disk.distro.clone());
+    ui.on_click(clean, move |_, _| {
+        let distro = distro.clone();
+        crate::jobs::start(&state2, crate::jobs::Slot::Main, "Limpando a pasta de compilação do WSL", move |_, _| {
+            let r = wsl_disk::clean(&distro)?;
+            Ok(format!("{distro}: {} unidades, {} MB", r.units, r.bytes / (1024 * 1024)))
+        });
+    });
+    let compact = button(ui, "Compactar o disco", 170.0);
+    let (state2, distro) = (state.clone(), disk.distro.clone());
+    ui.on_click(compact, move |ui, _| {
+        let (state, distro) = (state2.clone(), distro.clone());
+        let question = ui.tr("Compactar desliga o WSL inteiro: os programas abertos nele e o Docker param. Continuar?");
+        ask(ui, &question, move || {
+            crate::jobs::start(&state, crate::jobs::Slot::Main, "Compactando o disco virtual do WSL", move |_, _| {
+                let (before, after) = wsl_disk::compact(&distro)?;
+                Ok(format!("{distro}: {} GB → {} GB", gb(before), gb(after)))
+            });
+        });
+    });
+    let to = wsl_disk::default_place(&disk.distro);
+    if !wsl_disk::elsewhere(&disk, &to) {
+        return;
+    }
+    let go = button(ui, "Levar para o disco das compilações", 280.0);
+    let state = state.clone();
+    ui.on_click(go, move |ui, _| {
+        let (state, distro, to) = (state.clone(), disk.distro.clone(), to.clone());
+        let question = ui.tr(&format!("O disco virtual do Linux vai para {}. O WSL inteiro é desligado (os programas abertos nele e o Docker param), e a cópia leva alguns minutos. Continuar?", to.display()));
+        ask(ui, &question, move || {
+            crate::jobs::start(&state, crate::jobs::Slot::Main, "Levando o disco virtual do WSL para o disco das compilações", move |_, _| {
+                wsl_disk::move_to(&distro, &to).map(|d| format!("{}: {} GB em {}", d.distro, gb(d.bytes), d.file.display()))
+            });
+        });
+    });
+}
+
+/// Pergunta sim ou não; `yes` só roda com o sim.
+fn ask(ui: &mut Ui, question: &str, yes: impl FnOnce() + 'static) {
+    use aylis_core::ModalResult;
+    aylis_controls::message_dlg(ui, question, aylis_controls::DlgKind::Warning, &[ModalResult::Yes, ModalResult::No], move |_, r| {
+        if r == ModalResult::Yes {
+            yes();
+        }
+    });
 }
 
 /// Grava os campos da pasta de compilação.

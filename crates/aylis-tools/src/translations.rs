@@ -367,7 +367,21 @@ pub fn message_texts(root: &Path) -> std::collections::BTreeMap<String, PathBuf>
             found.entry(s).or_insert_with(|| path.strip_prefix(root).unwrap_or(&path).to_path_buf());
         }
     }
+    // O Java do ML Kit: a mensagem do erro vem em português, e o Rust a traduz (`ml::wire::message`).
+    for entry in std::fs::read_dir(root.join("crates/aylis-tools/android/ml")).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        for s in java_messages(&text) {
+            found.entry(s).or_insert_with(|| path.strip_prefix(root).unwrap_or(&path).to_path_buf());
+        }
+    }
     found
+}
+
+/// Os textos em português dos `throw new …Exception(…)` de um `.java`, sem o valor (depois do `\u0001`).
+fn java_messages(text: &str) -> Vec<String> {
+    let lines = text.lines().filter(|l| l.contains("Exception("));
+    lines.flat_map(|l| l.split('"').skip(1).step_by(2)).map(|s| s.split("\\u0001").next().unwrap_or(s)).filter(|s| s.contains(' ')).map(str::to_string).collect()
 }
 
 /// As mensagens do núcleo (`messages::t("…")` do workspace) que faltam no catálogo inglês
@@ -594,6 +608,13 @@ mod tests {
 
     /// Nenhum texto de tela da IDE sem tradução (decidido em 14/11): um texto novo entra no
     /// catálogo (`aylis-tool translations --apply`) ou, se não é de tela, na lista de não traduzir.
+    /// As mensagens do Java do Android entram na lista: o texto das exceções, sem o valor do fim.
+    #[test]
+    fn the_messages_of_the_java_code_are_found() {
+        let java = "throw new CallException(\"sem internet para baixar\\u0001\" + name);\nLog.i(\"não é mensagem\", x);\nthrow new CallException(\"code\");";
+        assert_eq!(java_messages(java), ["sem internet para baixar"]);
+    }
+
     #[test]
     fn no_screen_text_of_the_ide_lacks_a_translation() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -46,9 +46,18 @@ pub fn keep_awake(level: KeepAwake, reason: &str) -> Result<Option<AwakeGuard>, 
     imp::request(level == KeepAwake::Display, reason).map(|r| Some(AwakeGuard { _request: r }))
 }
 
+/// Acende a tela que já apagou por falta de uso, sem mexer no cursor nem apertar nada (o
+/// [`keep_awake`] só impede de apagar). No Windows, conta como um movimento do mouse, e vai para a área
+/// de trabalho da thread que chama; no macOS, pelo `caffeinate`; no Linux, pelo GNOME (Wayland e X11) ou,
+/// no X11, pelo `xset`. Nos outros, o erro.
+pub fn wake_display() -> Result<(), String> {
+    imp::wake_display()
+}
+
 #[cfg(windows)]
 mod imp {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput};
     use windows::Win32::System::Power::{POWER_REQUEST_TYPE, PowerCreateRequest, PowerRequestDisplayRequired, PowerRequestSystemRequired, PowerSetRequest};
     use windows::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
     use windows::core::PWSTR;
@@ -66,6 +75,13 @@ mod imp {
             // SAFETY: o identificador é só deste objeto; fechar desfaz os pedidos dele.
             let _ = unsafe { CloseHandle(self.0) };
         }
+    }
+
+    pub fn wake_display() -> Result<(), String> {
+        // Um movimento de zero pixel: conta como uso.
+        let nudge = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: MOUSEEVENTF_MOVE, ..Default::default() } } };
+        // SAFETY: um evento nosso, com o tamanho do `INPUT`.
+        if unsafe { SendInput(&[nudge], size_of::<INPUT>() as i32) } == 1 { Ok(()) } else { Err(windows::core::Error::from_thread().message()) }
     }
 
     pub fn request(display: bool, reason: &str) -> Result<Request, String> {
@@ -92,6 +108,29 @@ mod imp {
 mod imp {
     pub struct Request {
         _helper: crate::HelperChild,
+    }
+
+    /// Roda o programa e espera; o erro leva o que ele disse.
+    fn run(program: &str, args: &[&str]) -> Result<(), String> {
+        let out = std::process::Command::new(program).args(args).stdin(std::process::Stdio::null()).output().map_err(|e| format!("{program}: {e}"))?;
+        if out.status.success() { Ok(()) } else { Err(format!("{program}: {} ({})", String::from_utf8_lossy(&out.stderr).trim(), out.status)) }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn wake_display() -> Result<(), String> {
+        // O `-u` declara que o usuário está usando o computador, e isso acende a tela.
+        run("/usr/bin/caffeinate", &["-u", "-t", "1"])
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn wake_display() -> Result<(), String> {
+        // O Mutter guarda o estado das telas: 0 é ligada.
+        const MUTTER: &str = "org.gnome.Mutter.DisplayConfig";
+        let gnome = run("busctl", &["--user", "set-property", MUTTER, "/org/gnome/Mutter/DisplayConfig", MUTTER, "PowerSaveMode", "i", "0"]);
+        if gnome.is_ok() || std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_none() {
+            return gnome;
+        }
+        run("xset", &["dpms", "force", "on"])
     }
 
     pub fn request(display: bool, reason: &str) -> Result<Request, String> {
@@ -133,5 +172,9 @@ mod imp {
 
     pub fn request(_display: bool, _reason: &str) -> Result<Request, String> {
         Err(aylis_core::messages::t("Manter acordado sem uma janela não existe nesta plataforma."))
+    }
+
+    pub fn wake_display() -> Result<(), String> {
+        Err(aylis_core::messages::t("Acender a tela não existe nesta plataforma."))
     }
 }

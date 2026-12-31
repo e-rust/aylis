@@ -34,6 +34,8 @@ fn the_options_screen_has_a_tab_per_language_and_mcp() {
     assert!(buttons.iter().any(|b| b == "Gerar novo token"), "{buttons:?}");
     assert!(buttons.iter().any(|b| b == "Limpar agora"), "a pasta de compilação, na aba do Rust: {buttons:?}");
     assert!(buttons.iter().any(|b| b == "Testar as origens"), "as origens dos pacotes: {buttons:?}");
+    // O Linux do WSL, só com uma distribuição instalada.
+    assert_eq!(buttons.iter().any(|b| b == "Limpar o Linux"), aylis_tools::wsl_disk::current().is_some(), "{buttons:?}");
 
     // Todas as abas à vista, inteiras, sem rolar a barra (a Pacotes ficava escondida à direita).
     {
