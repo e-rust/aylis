@@ -1,7 +1,7 @@
 [package]
 name = "aylis-ide"
 description = "IDE do aylis: paleta, form designer, Object Inspector e estrutura — feita com o próprio aylis"
-version = "0.34.0"
+version = "0.35.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

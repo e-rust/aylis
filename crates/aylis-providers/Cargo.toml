@@ -36,13 +36,18 @@ ocr = ["ml", "dep:libc", "dep:objc2", "dep:objc2-foundation", "dep:windows", "wi
 # O ML Kit do Google nos componentes de aprendizado de máquina: no Android, pelo Java que o
 # `aylis-tool` põe no app; no iPhone, pelos frameworks do Google. Nas outras, não faz nada.
 ml = ["dep:jni", "dep:ndk-context", "dep:objc2", "dep:objc2-foundation", "dep:block2"]
+# A leitura de códigos de barras em Rust (o `RxingProvider`, o padrão do `BarcodeScanner` fora do
+# celular).
+barcode-reader = ["dep:rxing"]
 websocket = ["dep:tungstenite", "dep:rustls", "dep:webpki-roots", "dep:serde", "dep:web-sys", "dep:wasm-bindgen", "dep:wasm-bindgen-futures", "dep:js-sys"]
 
 [dependencies]
-aylis-core = { version = "=0.34.0", path = "../aylis-core" }
-aylis-data = { version = "=0.34.0", path = "../aylis-data" }
+aylis-core = { version = "=0.35.0", path = "../aylis-core" }
+aylis-data = { version = "=0.35.0", path = "../aylis-data" }
 # O QR Code do provedor padrão de códigos de barras (sem dependências).
 qrcode = { version = "0.14", default-features = false }
+# O leitor de códigos de barras (feature `barcode-reader`), sem o crate `image`.
+rxing = { version = "0.9.4", optional = true, default-features = false, features = ["decoders", "encoding_rs", "aztec", "datamatrix", "oned", "pdf417", "qrcode"] }
 # A planilha do XlsxProvider.
 rust_xlsxwriter = { version = "0.102", default-features = false }
 # Os leitores de documentos (features `docs-*`).
@@ -121,7 +126,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # O DocViewer com os leitores daqui na medição de planilhas (examples/sheets_bench.rs).
 aylis-docview = { path = "../aylis-docview" }
 # Os testes de rede: os clientes ligados e o servidor WebSocket de teste.
-aylis-providers = { path = ".", features = ["http", "websocket", "update", "documents", "hunspell", "ocr"] }
+aylis-providers = { path = ".", features = ["http", "websocket", "update", "documents", "hunspell", "ocr", "barcode-reader"] }
 aylis-json = { path = "../aylis-json" }
 tungstenite = "0.26"
 

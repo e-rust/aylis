@@ -16,8 +16,13 @@ mysql = ["dep:mysql", "dep:rustls"]
 sqlite = ["dep:rusqlite"]
 sqlserver = ["dep:tiberius", "dep:tokio", "dep:tokio-util", "dep:futures-util", "dep:rustls"]
 
+# Em Rust puro, sem a `fbclient`.
+firebird = ["dep:rsfbclient-rust", "dep:rsfbclient-core"]
+# O programa compila sem nada da Oracle, mas quem o roda precisa do Instant Client.
+oracle = ["dep:oracle"]
+
 [dependencies]
-aylis-core = { version = "=0.34.0", path = "../aylis-core", features = ["serde"] }
+aylis-core = { version = "=0.35.0", path = "../aylis-core", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -31,6 +36,9 @@ tiberius = { version = "0.13", optional = true, default-features = false, featur
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "time"] }
 tokio-util = { version = "0.7", optional = true, features = ["compat"] }
 futures-util = { version = "0.3", optional = true, default-features = false }
+rsfbclient-rust = { version = "0.31", optional = true }
+rsfbclient-core = { version = "0.31", optional = true, default-features = false }
+oracle = { version = "0.6.3", optional = true, default-features = false }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
 rustls-platform-verifier = { version = "0.7", optional = true }
 
