@@ -1,4 +1,14 @@
 {
   "note": "Cobertura de linhas por crate (cargo llvm-cov), por plataforma da CI. Cair mais de 1 ponto reprova; aylis-tool coverage-check --update regrava.",
-  "platforms": {}
+  "platforms": {
+    "linux": {
+      "aylis-automation": 57.3,
+      "aylis-controls": 96.1,
+      "aylis-core": 82.8,
+      "aylis-data": 84.5,
+      "aylis-dbcontrols": 83.6,
+      "aylis-json": 82.3,
+      "aylis-project": 84.1
+    }
+  }
 }

@@ -80,7 +80,18 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          cargo llvm-cov report --lcov --output-path lcov-windows.info
+          # O `cargo llvm-cov report` passa o caminho de cada executável na linha de comando, e as
+          # centenas de testes passam do limite do Windows (32 mil letras): aqui a lista vai em
+          # arquivo, direto para as ferramentas do LLVM.
+          llvm="$(rustc --print sysroot | tr '\\' '/')/lib/rustlib/x86_64-pc-windows-msvc/bin"
+          cov=target/llvm-cov-target
+          find $cov -name '*.profraw' > profraw.txt
+          "$llvm/llvm-profdata.exe" merge -sparse --input-files=profraw.txt -o cov.profdata
+          find $cov/debug/build -path '*/out/*' \( -name '*.exe' -o -name 'aylis_*.dll' \) ! -name 'build_script*' ! -name 'build-script*' \
+            | sed 's/.*/-object "&"/' > objects.txt
+          echo "$(wc -l < profraw.txt) perfis, $(wc -l < objects.txt) executáveis"
+          "$llvm/llvm-cov.exe" export -format=lcov -instr-profile=cov.profdata @objects.txt \
+            -ignore-filename-regex='[\\/](tests|examples|benches|rustc|llvm-cov-target|\.cargo|\.rustup)[\\/]' > lcov-windows.info
           cargo run -q -p aylis-tools --bin aylis-tool -- coverage-check lcov-windows.info --platform windows --summary "$GITHUB_STEP_SUMMARY"
       - name: lcov do Windows
         if: always()
