@@ -32,7 +32,7 @@ pub use chart::DBChart;
 pub use column::{Column, ColumnKind};
 pub use grid::{CellInfo, CellPainter, CellStyle, ColumnLayout, ColumnSpec, DataGrid, GRID_COLUMN_RECORD, GRID_TOTAL_RECORD, GridColumn, HorizontalWheel};
 pub use more::DBImage;
-pub use navigator::{DataNavigator, NavButton};
+pub use navigator::{DataNavigator, NavButton, NavButtons};
 pub use report::{BandKind, Report, ReportBand, ReportPreview};
 pub use virtual_list::DataRepeater;
 

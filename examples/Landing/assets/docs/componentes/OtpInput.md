@@ -2,7 +2,7 @@
 
 ![OtpInput](img/OtpInput.png)
 
-Código de verificação (o `v-otp-input`): `length` caixas de um caractere. `text` é o código; `on_complete` quando todas as caixas estão cheias. `digits` aceita só números.
+Código de verificação (o `v-otp-input`): `length` caixas de um caractere. `text` é o código; `on_complete` quando todas as caixas estão cheias. `digits` aceita só números. As setas, Home/End e o clique escolhem a caixa: digitar numa já cheia troca só o caractere dela.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -114,9 +114,8 @@ E o handler, um método do form (`self.OtpInput1` já é um `OtpInput`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn otp_input1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.OtpInput1.text(ui);
-        self.OtpInput1.set_text(ui, format!("{atual}!"));
+    pub fn otp_input1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::OtpInput, valor: String) {
+        println!("{valor}");
     }
 }
 ```

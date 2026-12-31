@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 use aylis_project::Project;
 use serde_json::{Value, json};
 
-/// Um fonte: o caminho dado, ou relativo à pasta do código do projeto.
+/// Um fonte: o caminho inteiro, ou relativo à pasta do código do projeto. Nunca relativo à pasta do
+/// programa: o `Cargo.toml` pedido por um agente abria o de onde o `aylis-tool` foi chamado.
 pub fn source_file(project: Option<&Project>, path: &str) -> Result<PathBuf, String> {
     // As barras de qualquer lado (`rust\\src\\x.rs` e `rust/src/x.rs`; M26 do Tabernáculo).
     let path = path.replace('\\', "/");
     let direct = PathBuf::from(&path);
-    if direct.is_file() {
+    if direct.is_absolute() && direct.is_file() {
         return Ok(direct);
     }
     let p = project.ok_or("abra um projeto antes (open_project)")?;
@@ -139,6 +140,23 @@ fn with_line_ending(text: &str, crlf: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O `Cargo.toml` pedido por um agente era o da pasta do programa (aqui, a deste crate).
+    #[test]
+    fn a_relative_path_is_the_one_of_the_project() {
+        let dir = std::env::temp_dir().join(format!("aylis_code_file_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = aylis_project::create(&dir, "Loja").unwrap();
+        std::fs::create_dir_all(project.code_dir().join("src")).unwrap();
+        let own = project.code_dir().join("Cargo.toml");
+        std::fs::write(&own, "# o do projeto").unwrap();
+        assert!(Path::new("Cargo.toml").is_file(), "há um na pasta do programa");
+        assert_eq!(source_file(Some(&project), "Cargo.toml").unwrap(), own);
+        assert_eq!(source_file(Some(&project), r"rust\Cargo.toml").unwrap(), project.dir().join("rust/Cargo.toml"));
+        assert_eq!(source_file(Some(&project), &own.display().to_string()).unwrap().canonicalize().unwrap(), own.canonicalize().unwrap());
+        assert!(source_file(Some(&project), "src/code.rs").is_err() && source_file(None, "Cargo.toml").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_edit_keeps_the_line_ending_of_the_file() {

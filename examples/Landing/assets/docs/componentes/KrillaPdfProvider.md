@@ -20,8 +20,8 @@ E o handler, um método do form (`self.KrillaPdfProvider1` já é um `KrillaPdfP
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.KrillaPdfProvider1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("KrillaPdfProvider1: on_show");
     }
 }
 ```

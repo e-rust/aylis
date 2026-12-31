@@ -26,8 +26,8 @@ E o handler, um método do form (`self.FrameView1` já é um `FrameView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.FrameView1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FrameView1: on_show");
     }
 }
 ```

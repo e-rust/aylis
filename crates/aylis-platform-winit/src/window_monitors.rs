@@ -11,12 +11,24 @@ impl App {
         }
     }
 
-    /// Os monitores mudaram? Pergunta ao sistema no máximo a cada 2 s (os modos de vídeo, só
-    /// quando a lista muda) e diz a cada form em que monitor está a janela dele. O aviso do
+    /// Os monitores mudaram? Pergunta ao sistema no máximo a cada 2 s (no Windows, sem o driver, e a
+    /// leitura completa numa thread: [`monitors::MonitorReader`]) e diz a cada form em que monitor está a janela dele. O aviso do
     /// sistema ([`monitors_changed_by_system`]) confere na hora, passando pela trava; a
     /// conferência barrada pela trava fica para o fim dela ([`MonitorCheck`]).
     pub(crate) fn refresh_monitors(&mut self, event_loop: &ActiveEventLoop, force: bool) {
-        let force = take_system_change() || force;
+        #[cfg(windows)]
+        let first = force;
+        let notice = take_system_change();
+        let force = notice || force;
+        #[cfg(windows)]
+        if let Some((list, took, again)) = self.monitor_reader.finished() {
+            if !list.is_empty() {
+                self.apply_monitors(list, took);
+            }
+            if again {
+                self.read_monitors(monitors::handles(event_loop));
+            }
+        }
         if !self.monitor_check.begin(Instant::now(), force) {
             // No Wayland o monitor da janela só se sabe pelo `wl_surface.enter`, que o compositor
             // manda depois do primeiro quadro: ao criar a janela, o `current_monitor` ainda é
@@ -27,10 +39,54 @@ impl App {
             }
             return;
         }
-        let light = monitors::list(event_loop, false);
-        let known: Vec<aylis_core::monitors::Monitor> = self.ui.monitors().iter().map(|m| aylis_core::monitors::Monitor { modes: Vec::new(), ..m.clone() }).collect();
-        if light != known {
-            self.ui.set_monitors(monitors::list(event_loop, true));
+        let handles = monitors::handles(event_loop);
+        // Só a primeira leitura espera: a janela pode abrir num monitor pedido.
+        #[cfg(windows)]
+        {
+            let seen = monitors::glance(&handles);
+            if !first && !self.ui.monitors().is_empty() {
+                if self.monitor_reader.changed(&seen, notice) {
+                    self.read_monitors(handles);
+                }
+                self.sync_form_monitors();
+                return;
+            }
+            self.monitor_reader.note(seen);
+        }
+        let start = Instant::now();
+        let list = monitors::list(handles);
+        self.apply_monitors(list, start.elapsed());
+    }
+
+    /// Lê os monitores em segundo plano; a volta do laço que ela acorda aplica.
+    #[cfg(windows)]
+    fn read_monitors(&mut self, handles: monitors::Handles) {
+        let poster = self.ui.poster();
+        let wake = move || {
+            poster.post(|_| {});
+        };
+        self.monitor_reader.start(monitors::glance(&handles), move || monitors::list(handles), wake);
+    }
+
+    /// A lista lida: mudou, então vale e avisa. A leitura demorada (ou todas, com
+    /// `AYLIS_MONITOR_TRACE=1`) sai no erro padrão, com o que mudou.
+    fn apply_monitors(&mut self, mut list: Vec<aylis_core::monitors::Monitor>, took: Duration) {
+        let known = self.ui.monitors();
+        for (new, old) in list.iter_mut().filter_map(|new| known.iter().find(|m| m.device == new.device).map(|old| (new, old))) {
+            new.keep_modes(old);
+        }
+        if took >= Duration::from_millis(500) || std::env::var_os("AYLIS_MONITOR_TRACE").is_some() {
+            let changes: Vec<String> = list
+                .iter()
+                .map(|m| match known.iter().find(|k| k.device == m.device) {
+                    Some(old) => format!("{}: {:?}", m.device, m.changes(old)),
+                    None => format!("{}: novo", m.device),
+                })
+                .collect();
+            aylis_core::stderr_line!("aylis: leitura de {} monitores em {} ms ({})", list.len(), took.as_millis(), changes.join("; "));
+        }
+        if list != known {
+            self.ui.set_monitors(list);
             self.monitors_changed();
         }
         self.sync_form_monitors();

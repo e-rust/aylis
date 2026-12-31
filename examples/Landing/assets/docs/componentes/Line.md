@@ -28,9 +28,8 @@ E o handler, um método do form (`self.Line1` já é um `Line`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Line1.stroke_width(ui);
-        self.Line1.set_stroke_width(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Line1: on_show");
     }
 }
 ```

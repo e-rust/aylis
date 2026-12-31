@@ -36,12 +36,14 @@ pub struct HunspellEngine {
     /// `None`: o idioma foi procurado e não tem dicionário.
     dicts: HashMap<String, Option<Loaded>>,
     current: Option<String>,
+    /// Por que o último idioma pedido não carregou, até o [`TextAssist::take_error`] pegar.
+    problem: Option<String>,
 }
 
 impl HunspellEngine {
     /// Um motor com os dicionários da pasta `folder` dos assets; `language` vazio: o do campo.
     pub fn new(folder: &str, language: &str) -> Self {
-        Self { folder: folder.to_string(), language: language.to_string(), dicts: HashMap::new(), current: None }
+        Self { folder: folder.to_string(), language: language.to_string(), dicts: HashMap::new(), current: None, problem: None }
     }
 
     /// Um motor com um dicionário já em memória (o texto do `.aff` e do `.dic`), para o
@@ -93,18 +95,36 @@ fn parse(aff: &str, dic: &str) -> Result<Loaded, String> {
     Ok(Loaded { dict, stems })
 }
 
-/// O dicionário do idioma na pasta: `pt_BR`, `pt-BR` e por fim `pt`.
-fn load(resources: Option<&dyn ResourceService>, folder: &str, language: &str) -> Option<Loaded> {
-    let resources = resources?;
+/// O dicionário do idioma na pasta: `pt_BR`, `pt-BR` e por fim `pt`. O erro diz os caminhos
+/// procurados, ou o arquivo que não abriu.
+fn load(resources: Option<&dyn ResourceService>, folder: &str, language: &str) -> Result<Loaded, String> {
     let base = language.split(['-', '_']).next().unwrap_or_default();
-    let mut names = vec![language.replace('-', "_"), language.to_string(), base.to_string()];
-    names.dedup();
+    let mut names = vec![language.replace('-', "_")];
+    for name in [language, base] {
+        if !name.is_empty() && !names.iter().any(|n| n == name) {
+            names.push(name.to_string());
+        }
+    }
     let folder = folder.trim_end_matches('/');
-    names.into_iter().filter(|n| !n.is_empty()).find_map(|name| {
-        let aff = resources.read(&format!("{folder}/{name}.aff"))?;
-        let dic = resources.read(&format!("{folder}/{name}.dic"))?;
-        parse(&decode(aff), &decode(dic)).ok()
-    })
+    let read = |path: &str| resources.and_then(|r| r.read(path));
+    let mut broken = None;
+    for name in &names {
+        let (aff_path, dic_path) = (format!("{folder}/{name}.aff"), format!("{folder}/{name}.dic"));
+        match (read(&aff_path), read(&dic_path)) {
+            (Some(aff), Some(dic)) => match parse(&decode(aff), &decode(dic)) {
+                Ok(loaded) => return Ok(loaded),
+                Err(e) => broken = broken.or(Some(aylis_core::messages::t("o dicionário {file} não abriu: {error}").replace("{file}", &aff_path).replace("{error}", &e))),
+            },
+            // Só um dos dois: diz qual falta.
+            (Some(_), None) => broken = broken.or(Some(aylis_core::messages::t("falta o arquivo {file} do dicionário").replace("{file}", &dic_path))),
+            (None, Some(_)) => broken = broken.or(Some(aylis_core::messages::t("falta o arquivo {file} do dicionário").replace("{file}", &aff_path))),
+            (None, None) => {}
+        }
+    }
+    Err(broken.unwrap_or_else(|| {
+        let searched: Vec<String> = names.iter().map(|n| format!("{folder}/{n}.aff")).collect();
+        aylis_core::messages::t("não há dicionário para {language}: procurei {files}").replace("{language}", language).replace("{files}", &searched.join(", "))
+    }))
 }
 
 /// Uma palavra que o corretor lê: com letra e sem número (códigos e medidas ficam de fora).
@@ -171,13 +191,17 @@ impl TextAssist for HunspellEngine {
     fn available(&self) -> bool {
         self.current.as_ref().and_then(|k| self.dicts.get(k)).is_some_and(Option::is_some)
     }
+
+    fn take_error(&mut self) -> Option<String> {
+        self.problem.take()
+    }
 }
 
 impl HunspellEngine {
     /// Passa a usar o idioma, lendo o dicionário na primeira vez.
     fn select(&mut self, resources: Option<&dyn ResourceService>, language: &str) {
         if !self.dicts.contains_key(language) {
-            let loaded = load(resources, &self.folder, language);
+            let loaded = load(resources, &self.folder, language).map_err(|e| self.problem = Some(e)).ok();
             self.dicts.insert(language.to_string(), loaded);
         }
         self.current = Some(language.to_string());
@@ -186,8 +210,9 @@ impl HunspellEngine {
 
 /// O corretor do Hunspell como provedor: o dicionário do idioma (`language`, ou o do campo)
 /// na pasta `dictionary` dos assets (`pt_BR.aff` e `pt_BR.dic`). O mesmo resultado em todas
-/// as plataformas; o dicionário é lido na primeira palavra conferida. Sem o dicionário, não
-/// marca nada.
+/// as plataformas; o dicionário é lido na primeira palavra conferida. Sem o dicionário, ou com
+/// ele quebrado, não marca nada e avisa uma vez por idioma: no console e no `on_error`, com os
+/// caminhos procurados ou o arquivo que não abriu.
 ///
 /// Depois dele confere o `fallback` (outro provedor) ou, com `use_system`, o do sistema.
 /// "Adicionar ao dicionário" vale em execução e dispara `on_add_word` (o app grava onde
@@ -226,7 +251,7 @@ impl Component for HunspellSpellChecker {
         dictionary: String => "Data",
         fallback: Option<ComponentId> => "Behavior",
         use_system: bool => "Behavior";
-        events: on_add_word: String
+        events: on_add_word: String, on_error: String
     }
 
     fn provided(&self) -> Option<Provided<'_>> {

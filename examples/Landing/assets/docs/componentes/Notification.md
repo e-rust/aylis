@@ -54,8 +54,8 @@ E o handler, um método do form (`self.Notification1` já é um `Notification`):
 ```rust
 impl FrmPrincipal {
     pub fn notification1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Notification1.title(ui);
-        self.Notification1.set_title(ui, format!("{atual}!"));
+        let atual = self.Notification1.text(ui);
+        self.Notification1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

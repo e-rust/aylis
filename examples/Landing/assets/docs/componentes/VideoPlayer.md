@@ -58,11 +58,11 @@ Mostra vídeo: **ele mesmo desenha cada quadro**, então dá para ter cantos arr
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_ready` | — | — |  |
-| `on_end` | — | — |  |
-| `on_error` | — | — |  |
-| `on_frame` | — | — |  |
-| `on_audio_focus_change` | — | — |  |
+| `on_ready` | o arquivo abriu: o primeiro quadro está à mostra, e a duração e o tamanho já valem | — |  |
+| `on_end` | tocou até o fim, mesmo escondido (com `looping`, não chega) | — |  |
+| `on_error` | o arquivo não abriu ou parou no meio, com o motivo (que também aparece no controle) | Ao falhar |  |
+| `on_frame` | um quadro novo foi mostrado, com o tempo dele em segundos: dezenas por segundo, só trabalho leve | — |  |
+| `on_audio_focus_change` | outro app tomou ou devolveu a vez do som, ou o fone saiu (com `audio_focus`) | — |  |
 
 ## Em código
 
@@ -77,8 +77,10 @@ E o handler, um método do form (`self.VideoPlayer1` já é um `VideoPlayer`):
 ```rust
 impl FrmPrincipal {
     pub fn video_player1_ready(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.VideoPlayer1.file(ui);
-        self.VideoPlayer1.set_file(ui, format!("{atual}!"));
+        // O arquivo abriu: a duração já vale.
+        let duration = self.VideoPlayer1.duration(ui);
+        println!("{duration:.1} s");
+        self.VideoPlayer1.play(ui);
     }
 }
 ```

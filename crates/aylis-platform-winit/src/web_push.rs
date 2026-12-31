@@ -105,6 +105,10 @@ fn opened_from_address() {
 }
 
 impl PushService for WebPush {
+    fn needs_polling(&self) -> bool {
+        false
+    }
+
     fn available(&self) -> bool {
         !service_worker().is_undefined() && !get(&window(), "PushManager").is_undefined()
     }

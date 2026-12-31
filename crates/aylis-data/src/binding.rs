@@ -49,6 +49,9 @@ pub fn apply(ui: &mut Ui, id: ComponentId) {
     }
 }
 
+/// As propriedades que guardam o valor de um controle de edição.
+const MAIN_PROPS: [&str; 5] = ["text", "value", "checked", "item_index", "date"];
+
 /// Os metadados do campo no componente (se ele tiver a propriedade): tamanho, máscara,
 /// leitura e dado pessoal.
 fn metadata(ui: &mut Ui, id: ComponentId, b: &Binding) {
@@ -61,8 +64,7 @@ fn metadata(ui: &mut Ui, id: ComponentId, b: &Binding) {
     let Ok(field) = v.field(&b.path) else { return };
     let read_only = field.is_read_only() || ui.get::<crate::ClientDataSet>(ds).is_some_and(|c| c.read_only);
     let (size, mask, sensitive) = (field.size, field.edit_mask.clone(), field.sensitive);
-    let main = matches!(b.property.as_str(), "text" | "value" | "checked" | "item_index" | "date");
-    if !main {
+    if !MAIN_PROPS.contains(&b.property.as_str()) {
         return;
     }
     let mut set = |name: &str, value: PropValue| {
@@ -268,22 +270,7 @@ fn template(ui: &Ui, ds: ComponentId, text: &str) -> String {
         let (name, format) = inner.split_once(':').map_or((inner.trim(), ""), |(n, f)| (n.trim(), f.trim()));
         let shown = match (format, v.value(name)) {
             ("", _) => v.text(name).unwrap_or_default(),
-            (_, Ok(value)) if value.is_null() => String::new(),
-            ("moeda" | "currency", Ok(value)) => match decimal(&value, 2) {
-                Some(n) => locale.with_currency(&crate::format::format_number(n, "#,##0.00", &locale)),
-                None => text_of(&value),
-            },
-            (pattern, Ok(value)) if value.as_f64().is_some() => match decimal(&value, 6) {
-                Some(n) => crate::format::format_number(n, pattern, &locale),
-                None => text_of(&value),
-            },
-            (pattern, Ok(Value::Date(d))) => crate::format::format_date_time_with(Some(d), None, pattern, &locale),
-            (pattern, Ok(Value::DateTime(dt))) => crate::format::format_date_time_with(Some(dt.date), Some(dt.time), pattern, &locale),
-            (pattern, Ok(Value::Timestamp(ts))) => {
-                let dt = ts.to_local();
-                crate::format::format_date_time_with(Some(dt.date), Some(dt.time), pattern, &locale)
-            }
-            (_, Ok(value)) => text_of(&value),
+            (_, Ok(value)) => format_as(&value, format, &locale),
             (_, Err(_)) => format!("{{{inner}?}}"),
         };
         out.push_str(&shown);
@@ -291,6 +278,58 @@ fn template(ui: &Ui, ds: ComponentId, text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Mostra `message` no `error` dos controles ligados ao campo `field` do dataset `ds`.
+pub(crate) fn show_error(ui: &mut Ui, ds: ComponentId, field: &str, message: &str) {
+    let sources: Vec<ComponentId> = ui.referrers(ds).into_iter().filter(|&(c, prop)| prop == "data_set" && ui.get::<DataSource>(c).is_some_and(|s| s.enabled)).map(|(c, _)| c).collect();
+    let mut shown = Vec::new();
+    for source in sources {
+        for id in ui.bound_to(source) {
+            let linked = ui.bindings(id).iter().any(|b| b.is_field() && b.source == Some(source) && MAIN_PROPS.contains(&b.property.as_str()) && b.path.eq_ignore_ascii_case(field));
+            if linked && ui.prop_info(id, "error").is_some() && ui.set_prop(id, "error", message.to_string()).is_ok() {
+                shown.push((field.to_string(), id, message.to_string()));
+            }
+        }
+    }
+    if let Some(cds) = ui.get_mut::<crate::ClientDataSet>(ds) {
+        cds.shown_errors.extend(shown);
+    }
+}
+
+/// Apaga os erros do [`show_error`] (os do campo `field`, ou todos) que ainda estão lá.
+pub(crate) fn clear_errors(ui: &mut Ui, ds: ComponentId, field: Option<&str>) {
+    let Some(cds) = ui.get_mut::<crate::ClientDataSet>(ds).filter(|c| !c.shown_errors.is_empty()) else { return };
+    let (gone, kept) = std::mem::take(&mut cds.shown_errors).into_iter().partition(|(f, _, _)| field.is_none_or(|x| x.eq_ignore_ascii_case(f)));
+    cds.shown_errors = kept;
+    let gone: Vec<(String, ComponentId, String)> = gone;
+    for (_, id, message) in gone {
+        if ui.get_prop(id, "error").is_ok_and(|e| e == PropValue::String(message)) {
+            let _ = ui.set_prop(id, "error", String::new());
+        }
+    }
+}
+
+/// Um valor no formato pedido: `moeda`, um formato de número (`#,##0.00`) ou de data
+/// (`dd/mm/yyyy`). O nulo é vazio.
+pub fn format_as(value: &Value, format: &str, locale: &aylis_core::platform::LocaleInfo) -> String {
+    match (format, value) {
+        (_, Value::Null) => String::new(),
+        ("moeda" | "currency", value) => match decimal(value, 2) {
+            Some(n) => locale.with_currency(&crate::format::format_number(n, "#,##0.00", locale)),
+            None => text_of(value),
+        },
+        (pattern, Value::Date(d)) => crate::format::format_date_time_with(Some(*d), None, pattern, locale),
+        (pattern, Value::DateTime(dt)) => crate::format::format_date_time_with(Some(dt.date), Some(dt.time), pattern, locale),
+        (pattern, Value::Timestamp(ts)) => {
+            let dt = ts.to_local();
+            crate::format::format_date_time_with(Some(dt.date), Some(dt.time), pattern, locale)
+        }
+        (pattern, value) => match decimal(value, 6).filter(|_| value.as_f64().is_some()) {
+            Some(n) => crate::format::format_number(n, pattern, locale),
+            None => text_of(value),
+        },
+    }
 }
 
 thread_local! {

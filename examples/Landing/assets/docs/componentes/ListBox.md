@@ -184,6 +184,7 @@ impl FrmListBoxTasks {
 |---|---|---|---|
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
 | `multi_select` | Seleção múltipla | lógico | Escolhe vários (Ctrl+clique, Shift+clique, Ctrl+A); os escolhidos ficam em `selected`. |
+| `drag_select` | Selecionar arrastando | lógico | Com `multi_select`: arrastar o mouse apertado estende a seleção até o item sob ele (uma lista `draggable` leva o item, e não estende). |
 
 ### Dados
 
@@ -211,9 +212,8 @@ E o handler, um método do form (`self.ListBox1` já é um `ListBox`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn list_box1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ListBox1.item_index(ui);
-        self.ListBox1.set_item_index(ui, atual + 1);
+    pub fn list_box1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::ListBox, valor: String) {
+        println!("{valor}");
     }
 }
 ```

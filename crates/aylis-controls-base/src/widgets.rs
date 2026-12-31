@@ -13,6 +13,8 @@ use aylis_core::{
     properties,
 };
 
+use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
+
 use crate::leaf_control;
 
 /// Cor de destaque de uma variante semântica (`success`, `warning`, `danger`, `info`,
@@ -400,8 +402,37 @@ impl aylis_core::LayoutHooks for Banner {
     }
 }
 
+/// O × para o leitor de tela.
+impl aylis_core::AccessibleItems for Banner {
+    fn access_items(&self, _ui: &aylis_core::Ui, _id: ComponentId) -> Vec<AccessItem> {
+        if !self.closable {
+            return Vec::new();
+        }
+        let item = AccessItem::new(ItemRole::Button, aylis_core::messages::t("Fechar"));
+        vec![match self.close_rect.get() {
+            Some(r) => item.rect(r),
+            None => item,
+        }]
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, _index: usize, _: ItemAction) -> bool {
+        if self.closable {
+            self.close(ctx);
+        }
+        self.closable
+    }
+}
+
 impl Component for Banner {
     leaf_control!("Banner");
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
 
     properties! {
         title: String => "Appearance",
@@ -545,7 +576,7 @@ impl PropEnum for AvatarInitials {
 /// O primeiro grafema de uma palavra, inteiro: a letra com os acentos que vêm depois
 /// (`e` + U+0301), o emoji com o tom de pele, o seletor de variação e as partes unidas por ZWJ,
 /// e a bandeira (dois indicadores regionais). A letra vai em maiúscula.
-fn first_grapheme(word: &str) -> String {
+pub(crate) fn first_grapheme(word: &str) -> String {
     let mut chars = word.chars().peekable();
     let Some(first) = chars.next() else { return String::new() };
     let mut out: String = first.to_uppercase().collect();
@@ -1362,8 +1393,45 @@ impl Breadcrumb {
     }
 }
 
+/// As partes à vista para o leitor de tela; a última é a atual, e não navega.
+impl aylis_core::AccessibleItems for Breadcrumb {
+    fn access_items(&self, _ui: &aylis_core::Ui, _id: ComponentId) -> Vec<AccessItem> {
+        let last = self.links();
+        let hits = self.hits.borrow();
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let item = AccessItem::new(ItemRole::Button, name.clone()).selected(i == last);
+                // As que viraram "…" ficam sem lugar, mas ainda navegam.
+                match hits.iter().find(|(h, _)| *h == i) {
+                    Some((_, r)) => item.rect(*r),
+                    None => item,
+                }
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        if index >= self.links() {
+            return false;
+        }
+        self.focus = index;
+        ctx.fire("on_change", EventArgs::Value((index as i64).into()));
+        true
+    }
+}
+
 impl Component for Breadcrumb {
     leaf_control!("Breadcrumb");
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
 
     // Sem fundo: o `fill` próprio vira o fundo do controle.
     fn transparent_background(&self) -> bool {
@@ -2136,7 +2204,8 @@ impl Component for DirectionPad {
 // ===========================================================================
 
 /// Alavanca analógica na tela (jogos no celular, controle de câmera): arrastar o botão dá `x`
-/// e `y` de -1 a 1 (y positivo para baixo) com a `dead_zone` aplicada, em `on_change`; soltar
+/// e `y` de -1 a 1 (y positivo para baixo) com a `dead_zone` aplicada, em `on_change` e, com os
+/// dois valores no evento, em `on_move`; soltar
 /// dispara `on_release` e, com `spring`, o botão volta ao centro. `x` e `y` são só de leitura
 /// (o botão é do usuário). Teclado: as setas levam o botão à borda (duas juntas, à diagonal) e
 /// soltar volta. Para o controle de jogo de verdade, o componente `Gamepad`.
@@ -2151,6 +2220,27 @@ pub struct Joystick {
     dragging: bool,
     /// As setas seguradas: cima, baixo, esquerda, direita.
     keys: [bool; 4],
+}
+
+/// Onde está o botão do `Joystick`, com a zona morta aplicada: o que o `on_move` leva.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct JoystickPosition {
+    /// De -1 (esquerda) a 1 (direita).
+    pub x: f64,
+    /// De -1 (em cima) a 1 (embaixo).
+    pub y: f64,
+}
+
+/// O registro do [`JoystickPosition`] no acesso tipado.
+pub const JOYSTICK_POSITION: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "JoystickPosition", fields: &[("x", PropKind::Float), ("y", PropKind::Float)] };
+
+impl aylis_core::EventValue for JoystickPosition {
+    const ARG: aylis_core::EventArg = aylis_core::EventArg::Value(PropKind::Record(&JOYSTICK_POSITION));
+    fn from_args(args: &EventArgs) -> Option<Self> {
+        crate::records::from_event(args)
+    }
 }
 
 impl Default for Joystick {
@@ -2221,6 +2311,7 @@ impl Joystick {
         self.knob = knob;
         if self.value() != before {
             ctx.fire("on_change", EventArgs::None);
+            ctx.fire("on_move", EventArgs::Text(crate::records::to_json(&JoystickPosition { x: self.x(), y: self.y() })));
         }
         ctx.repaint();
     }
@@ -2235,6 +2326,7 @@ impl Component for Joystick {
             PropInfo::new("dead_zone", PropKind::Float, "Behavior").rust_type("f32"),
             PropInfo::new("spring", PropKind::Bool, "Behavior").rust_type("bool"),
             PropInfo::new("on_change", PropKind::Event, "Events").event_arg(<() as aylis_core::EventValue>::ARG).rust_type("()"),
+            PropInfo::new("on_move", PropKind::Event, "Events").event_arg(<JoystickPosition as aylis_core::EventValue>::ARG).rust_type("JoystickPosition"),
             PropInfo::new("on_release", PropKind::Event, "Events").event_arg(<() as aylis_core::EventValue>::ARG).rust_type("()"),
             PropInfo::new("x", PropKind::Float, "Runtime").read_only().runtime().rust_type("f64"),
             PropInfo::new("y", PropKind::Float, "Runtime").read_only().runtime().rust_type("f64"),

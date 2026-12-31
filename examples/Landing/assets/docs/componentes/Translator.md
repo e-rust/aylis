@@ -18,11 +18,11 @@ Traduz textos no aparelho, sem internet depois de baixar as línguas (mais de 50
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_translated` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_translated` | a tradução ficou pronta | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.Translator1` já é um `Translator`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn translator1_translated(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Translator1.source_language(ui);
-        self.Translator1.set_source_language(ui, format!("{atual}!"));
+    pub fn translator1_translated(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Translator1: on_translated");
     }
 }
 ```

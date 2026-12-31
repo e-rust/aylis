@@ -41,9 +41,8 @@ E o handler, um método do form (`self.Wire1` já é um `Wire`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Wire1.energized(ui);
-        self.Wire1.set_energized(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Wire1: on_show");
     }
 }
 ```

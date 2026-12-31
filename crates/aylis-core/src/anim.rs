@@ -308,6 +308,8 @@ pub(crate) struct Running {
     keyframes: std::rc::Rc<[(f32, f64)]>,
     /// Componente de animação que iniciou esta (se houver).
     pub(crate) owner: Option<ComponentId>,
+    /// A volta ao valor original (o gatilho desativou): não avisa o `on_finish`.
+    back: bool,
 }
 
 /// Opções de [`Ui::animate`].
@@ -383,6 +385,7 @@ impl Ui {
             looping: options.looping,
             keyframes: std::rc::Rc::from(Vec::new()),
             owner,
+            back: false,
         });
         self.request_repaint();
         Ok(())
@@ -479,6 +482,7 @@ impl Ui {
         let _profile = crate::profile::scope(crate::profile::Lane::Animation, || format!("{} animações", self.animations.len()));
         let now = self.time;
         let mut updates = Vec::with_capacity(self.animations.len());
+        let mut done: Vec<ComponentId> = Vec::new();
         self.animations.retain_mut(|a| {
             let span = if a.auto_reverse { a.duration * 2.0 } else { a.duration };
             let mut elapsed = (now - a.start).max(0.0);
@@ -495,11 +499,20 @@ impl Ui {
             let eased = a.easing.apply(t.min(1.0));
             let value = if a.keyframes.is_empty() { a.from.lerp(a.to, eased) } else { AnimValue::Float(sample_keyframes(&a.keyframes, eased)) };
             updates.push((a.target, a.property.clone(), value.to_prop()));
+            if finished && !a.back {
+                done.extend(a.owner);
+            }
             !finished
         });
         for (id, property, value) in updates {
             // A propriedade pode ter sumido (componente liberado); só ignora.
             let _ = self.set_prop(id, &property, value);
+        }
+        // Com o valor final já valendo: o handler pode começar a próxima ou esconder o controle.
+        for animation in done {
+            if self.contains(animation) {
+                self.queue_event(animation, "on_finish", crate::EventArgs::None);
+            }
         }
     }
 
@@ -547,6 +560,7 @@ impl Ui {
                 let to = if a.start_value == PropValue::Null { a.original.clone().unwrap_or_else(|| current.clone()) } else { a.start_value.clone() };
                 let options = AnimationOptions { duration_ms: a.duration, delay_ms: 0.0, easing: a.easing, auto_reverse: false, looping: false };
                 if self.animate_from_to(target, &a.property, current, to, options, Some(animation)).is_ok() {
+                    self.mark_back(animation);
                     longest = longest.max(a.duration);
                 }
                 continue;
@@ -600,6 +614,9 @@ impl Ui {
             looping: forward && a.looping,
         };
         self.animate_from_to(target, &a.property, from, to, options, Some(animation))?;
+        if !forward {
+            self.mark_back(animation);
+        }
         // Sequência de passos (só na ida): os valores vêm dela.
         if forward {
             if let Some(steps) = parse_keyframes(&a.keyframes) {
@@ -609,6 +626,13 @@ impl Ui {
             }
         }
         Ok(())
+    }
+
+    /// A execução de `animation` que acabou de começar é a volta.
+    fn mark_back(&mut self, animation: ComponentId) {
+        if let Some(run) = self.animations.iter_mut().rev().find(|r| r.owner == Some(animation)) {
+            run.back = true;
+        }
     }
 
     /// Põe a animação direto no fim (`forward`) ou no valor original, sem andar no tempo: o
@@ -951,7 +975,12 @@ const FLOAT_PROPS: &[PropInfo] = &[
     PropInfo::new("looping", PropKind::Bool, "Animation"),
     PropInfo::new("enabled", PropKind::Bool, "Animation"),
     PropInfo::new("keyframes", PropKind::String, "Animation"),
+    ON_FINISH,
 ];
+
+/// Chegou ao fim (o `auto_reverse`, depois da ida e da volta): encadear outra animação, esconder
+/// o controle. Não sai na `looping`, na que foi parada nem na volta de um gatilho (o mouse saiu).
+const ON_FINISH: PropInfo = PropInfo::new("on_finish", PropKind::Event, "Events").event_arg(<() as crate::EventValue>::ARG).rust_type("()");
 
 const COLOR_PROPS: &[PropInfo] = &[
     PropInfo::new("property", PropKind::String, "Animation"),
@@ -964,6 +993,7 @@ const COLOR_PROPS: &[PropInfo] = &[
     PropInfo::new("auto_reverse", PropKind::Bool, "Animation"),
     PropInfo::new("looping", PropKind::Bool, "Animation"),
     PropInfo::new("enabled", PropKind::Bool, "Animation"),
+    ON_FINISH,
 ];
 
 impl Component for PropertyAnimation {

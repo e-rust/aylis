@@ -39,9 +39,8 @@ E o handler, um método do form (`self.WheelPicker1` já é um `WheelPicker`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn wheel_picker1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WheelPicker1.item_index(ui);
-        self.WheelPicker1.set_item_index(ui, atual + 1);
+    pub fn wheel_picker1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::WheelPicker, valor: String) {
+        println!("{valor}");
     }
 }
 ```

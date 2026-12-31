@@ -25,6 +25,7 @@ Uma imagem para desenhar com o mouse (o Paint).
 | `tool` | Ferramenta | um de: `pencil`, `brush`, `eraser`, `line`, `rectangle`, `ellipse`, `fill`, `picker`, `select`, `arrow`, `text` | A ferramenta do mouse: `pencil`, `brush`, `eraser`, `line`, `rectangle`, `ellipse`, `fill` (balde), `picker` (conta-gotas), `select`, `arrow` (seta) ou `text` (o texto, que vira pixel ao confirmar). |
 | `brush_size` | Tamanho do pincel | inteiro | A espessura do traço, em pixels da imagem (1 a 64). |
 | `filled` | Preenchido | lógico | Retângulo e elipse preenchidos com `back_color`. |
+| `zoomable` | Ampliar com pinça | lógico | O Ctrl+roda e a pinça mudam o `zoom` (e o `on_zoom_change` avisa). |
 
 ## Eventos
 
@@ -33,6 +34,7 @@ Uma imagem para desenhar com o mouse (o Paint).
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
 | `on_pick` | — | — |  |
 | `on_cursor` | — | — |  |
+| `on_zoom_change` | o Ctrl+roda ou a pinça mudou o zoom (com `zoomable`), com o zoom novo | Ao mudar o zoom |  |
 
 ## Em código
 
@@ -46,9 +48,8 @@ E o handler, um método do form (`self.PaintCanvas1` já é um `PaintCanvas`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn paint_canvas1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PaintCanvas1.brush_size(ui);
-        self.PaintCanvas1.set_brush_size(ui, atual + 1);
+    pub fn paint_canvas1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("PaintCanvas1: on_change");
     }
 }
 ```

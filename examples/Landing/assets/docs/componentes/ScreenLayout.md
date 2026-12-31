@@ -38,9 +38,8 @@ E o handler, um método do form (`self.ScreenLayout1` já é um `ScreenLayout`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn screen_layout1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ScreenLayout1.locked(ui);
-        self.ScreenLayout1.set_locked(ui, !atual);
+    pub fn screen_layout1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::ScreenLayout, valor: String) {
+        println!("{valor}");
     }
 }
 ```

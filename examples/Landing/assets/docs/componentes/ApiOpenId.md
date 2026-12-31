@@ -33,9 +33,8 @@ E o handler, um método do form (`self.ApiOpenId1` já é um `ApiOpenId`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ApiOpenId1.issuer(ui);
-        self.ApiOpenId1.set_issuer(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ApiOpenId1: on_show");
     }
 }
 ```

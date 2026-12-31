@@ -42,9 +42,8 @@ E o handler, um método do form (`self.ChoroplethMap1` já é um `ChoroplethMap`
 
 ```rust
 impl FrmPrincipal {
-    pub fn choropleth_map1_region_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ChoroplethMap1.geojson(ui);
-        self.ChoroplethMap1.set_geojson(ui, format!("{atual}!"));
+    pub fn choropleth_map1_region_click(&mut self, _ui: &mut Ui, _sender: crate::generated::ChoroplethMap, valor: String) {
+        println!("{valor}");
     }
 }
 ```

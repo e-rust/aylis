@@ -152,6 +152,19 @@ impl FrmMemoCounter {
 | `highlight_words` | Palavras destacadas | lista de textos (`["a", "b"]`) | As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`. |
 | `line_height` | Altura da linha | número | A altura de cada linha, em vezes o tamanho da fonte (o `line-height` do CSS); 0: a do controle (1.45). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `sel_start` | inteiro | Onde a seleção começa (em caracteres). |
+| `sel_length` | inteiro | Quantas letras estão selecionadas. |
+| `sel_text` | texto | O texto selecionado. |
+| `caret_line` | inteiro | A linha do cursor (a partir de 1). |
+| `caret_column` | inteiro | A coluna do cursor (a partir de 1). |
+| `suggestions_open` | lógico | A lista de sugestões está aberta. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -179,9 +192,8 @@ E o handler, um método do form (`self.Memo1` já é um `Memo`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn memo1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Memo1.text(ui);
-        self.Memo1.set_text(ui, format!("{atual}!"));
+    pub fn memo1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Memo, valor: String) {
+        println!("{valor}");
     }
 }
 ```

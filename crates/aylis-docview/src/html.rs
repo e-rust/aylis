@@ -3,9 +3,10 @@
 //! Word, o Outlook e as planilhas colam. Vem do modelo neutro do contrato, sem saber o motor.
 
 use std::fmt::Write;
+use std::ops::Range;
 
 use aylis_core::Color;
-use aylis_core::providers::{BorderLine, CellBorder, CellHAlign, CellKind, CellRange, CellStyle, CellVAlign, Sheet, Workbook};
+use aylis_core::providers::{BorderLine, CellBorder, CellHAlign, CellKind, CellRange, CellStyle, CellVAlign, Paragraph, RunFormat, Sheet, TextBlock, Workbook};
 
 /// O texto com `<`, `>`, `&` e as aspas escapados, e as quebras de linha em `<br>`.
 fn escape(text: &str, out: &mut String) {
@@ -44,16 +45,8 @@ fn css_font(name: &str) -> String {
     format!("font-family:'{}';", name.replace(['\'', '"', ';', '<', '>'], ""))
 }
 
-/// O estilo inline de uma célula: o que difere do estilo padrão (`normal`, que vai na tabela).
-fn cell_css(style: &CellStyle, normal: &CellStyle, kind: CellKind, width: Option<f32>) -> String {
-    let mut css = String::new();
-    let f = &style.font;
-    if let Some(name) = f.name.as_ref().filter(|n| Some(*n) != normal.font.name.as_ref()) {
-        css.push_str(&css_font(name));
-    }
-    if let Some(size) = f.size.filter(|s| *s > 0.0 && Some(*s) != normal.font.size) {
-        let _ = write!(css, "font-size:{size}pt;");
-    }
+/// O negrito, o itálico, o sublinhado, o tachado e a cor em CSS.
+fn format_css(f: &RunFormat, css: &mut String) {
     if f.bold {
         css.push_str("font-weight:bold;");
     }
@@ -69,6 +62,95 @@ fn cell_css(style: &CellStyle, normal: &CellStyle, kind: CellKind, width: Option
     if let Some(c) = f.color {
         let _ = write!(css, "color:{};", css_color(c));
     }
+}
+
+/// O pedaço `range` (bytes do texto) do parágrafo, com a formatação de cada trecho.
+fn runs_html(p: &Paragraph, range: Range<usize>, out: &mut String) {
+    let mut at = 0;
+    for run in &p.runs {
+        let (from, to) = (range.start.max(at), range.end.min(at + run.text.len()));
+        let part = (from < to).then(|| run.text.get(from - at..to - at)).flatten();
+        at += run.text.len();
+        let Some(part) = part else { continue };
+        let mut css = String::new();
+        if let Some(name) = &run.format.name {
+            css.push_str(&css_font(name));
+        }
+        if let Some(size) = run.format.size.filter(|s| *s > 0.0) {
+            let _ = write!(css, "font-size:{size}pt;");
+        }
+        format_css(&run.format, &mut css);
+        if css.is_empty() {
+            escape(part, out);
+        } else {
+            let _ = write!(out, "<span style=\"{css}\">");
+            escape(part, out);
+            out.push_str("</span>");
+        }
+    }
+}
+
+/// Os pedaços de um texto (DOCX, ODT) em HTML: de cada bloco, os bytes do parágrafo ou as linhas
+/// da tabela. Os títulos viram `<h1>` a `<h6>`.
+pub fn blocks_html(blocks: &[TextBlock], parts: &[(usize, Range<usize>)]) -> String {
+    let mut out = String::new();
+    for (index, range) in parts {
+        match blocks.get(*index) {
+            Some(TextBlock::Paragraph(p)) => {
+                let tag = match p.level {
+                    0 => "p".to_string(),
+                    level => format!("h{}", level.min(6)),
+                };
+                let _ = write!(out, "<{tag}>");
+                runs_html(p, range.clone(), &mut out);
+                let _ = write!(out, "</{tag}>");
+            }
+            Some(TextBlock::Table(rows)) => {
+                out.push_str("<table border=\"1\" cellspacing=\"0\" cellpadding=\"4\" style=\"border-collapse:collapse;\">");
+                for row in rows.iter().take(range.end).skip(range.start) {
+                    out.push_str("<tr>");
+                    for cell in row {
+                        out.push_str("<td>");
+                        for (i, p) in cell.paragraphs.iter().enumerate() {
+                            if i > 0 {
+                                out.push_str("<br>");
+                            }
+                            runs_html(p, 0..usize::MAX, &mut out);
+                        }
+                        out.push_str("</td>");
+                    }
+                    out.push_str("</tr>");
+                }
+                out.push_str("</table>");
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+/// O texto de cada página do PDF num parágrafo, com as quebras de linha.
+pub fn pages_html(pages: &[String]) -> String {
+    let mut out = String::new();
+    for page in pages {
+        out.push_str("<p>");
+        escape(page, &mut out);
+        out.push_str("</p>");
+    }
+    out
+}
+
+/// O estilo inline de uma célula: o que difere do estilo padrão (`normal`, que vai na tabela).
+fn cell_css(style: &CellStyle, normal: &CellStyle, kind: CellKind, width: Option<f32>) -> String {
+    let mut css = String::new();
+    let f = &style.font;
+    if let Some(name) = f.name.as_ref().filter(|n| Some(*n) != normal.font.name.as_ref()) {
+        css.push_str(&css_font(name));
+    }
+    if let Some(size) = f.size.filter(|s| *s > 0.0 && Some(*s) != normal.font.size) {
+        let _ = write!(css, "font-size:{size}pt;");
+    }
+    format_css(f, &mut css);
     if let Some(c) = style.fill {
         let _ = write!(css, "background:{};", css_color(c));
     }

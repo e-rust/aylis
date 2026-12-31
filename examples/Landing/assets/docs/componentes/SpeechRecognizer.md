@@ -19,12 +19,12 @@ Transforma fala em texto no aparelho, do microfone (até o `stop`) ou de um arqu
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_speech` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_level` | — | — |  |
-| `on_model` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_speech` | a frase inteira foi reconhecida | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_level` | o volume do som ouvido mudou | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -38,9 +38,8 @@ E o handler, um método do form (`self.SpeechRecognizer1` já é um `SpeechRecog
 
 ```rust
 impl FrmPrincipal {
-    pub fn speech_recognizer1_speech(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SpeechRecognizer1.language(ui);
-        self.SpeechRecognizer1.set_language(ui, format!("{atual}!"));
+    pub fn speech_recognizer1_speech(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SpeechRecognizer1: on_speech");
     }
 }
 ```

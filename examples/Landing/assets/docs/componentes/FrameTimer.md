@@ -30,9 +30,8 @@ E o handler, um método do form (`self.FrameTimer1` já é um `FrameTimer`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn frame_timer1_frame(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FrameTimer1.enabled(ui);
-        self.FrameTimer1.set_enabled(ui, !atual);
+    pub fn frame_timer1_frame(&mut self, _ui: &mut Ui, _sender: crate::generated::FrameTimer, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

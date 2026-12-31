@@ -2,6 +2,18 @@
 
 use super::*;
 
+#[cfg(mobile)]
+thread_local! {
+    static AUTOFILL_SCALE: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
+}
+
+/// Quantas unidades da tela (pixels no Android, pontos no iOS) valem um ponto do form, para o lugar
+/// dos campos do gerenciador de senhas.
+#[cfg(mobile)]
+pub(crate) fn autofill_scale() -> f64 {
+    AUTOFILL_SCALE.with(std::cell::Cell::get)
+}
+
 impl App {
     /// Trata um evento de entrada da janela `index`. Devolve `false` se não for de entrada.
     pub(crate) fn handle_input(&mut self, index: usize, event: &WindowEvent) -> bool {
@@ -334,8 +346,12 @@ impl App {
                     && input::is_pressed(event)
                     && event.logical_key.to_text().is_some_and(|t| t.eq_ignore_ascii_case("m"))
                     && self.ui.toggle_memory_panel() => {}
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
                 let key = input::key_event(event, modifiers);
+                // O Alt solto pelo sistema (a janela perdeu o foco no Alt+Tab) não abre o menu.
+                if *is_synthetic {
+                    self.ui.cancel_alt_tap(form);
+                }
                 if input::is_pressed(event) {
                     self.ui.key_down(form, key);
                     // Ctrl+A, Alt+F... são atalhos, não texto (o winit manda o "a" junto). Com
@@ -452,6 +468,52 @@ impl App {
         });
     }
 
+    /// iOS: o que os campos do gerenciador de senhas mandaram ([`crate::ios_autofill`]).
+    #[cfg(target_os = "ios")]
+    pub(crate) fn apply_field_edits(&mut self) {
+        use crate::ios_autofill::Edit;
+        use aylis_core::{Key, KeyEvent};
+        let edits = crate::ios_autofill::take();
+        let Some(form) = self.windows.first().map(|w| w.form) else { return };
+        if edits.is_empty() {
+            return;
+        }
+        let press = |ui: &mut Ui, key: Key| {
+            let e = KeyEvent { key, ..Default::default() };
+            ui.key_down(form, e);
+            ui.key_up(form, e);
+        };
+        let select = |ui: &mut Ui, id: ComponentId, start: usize, end: usize| {
+            let _ = ui.set_prop(id, "sel_start", start as i64);
+            let _ = ui.set_prop(id, "sel_length", end.saturating_sub(start) as i64);
+        };
+        for edit in edits {
+            match edit {
+                Edit::Replace { number, start, end, text } => {
+                    let Some(id) = self.ui.autofill_component(number) else { continue };
+                    if self.ui.focused(form) != Some(id) {
+                        // O outro campo do par, que o sistema preenche inteiro.
+                        self.ui.autofill(number, &text);
+                        continue;
+                    }
+                    select(&mut self.ui, id, start, end);
+                    if !text.is_empty() {
+                        self.ui.text_input(form, &text);
+                    } else if end > start {
+                        press(&mut self.ui, Key::Backspace);
+                    }
+                }
+                Edit::Select { number, start, end } => {
+                    if let Some(id) = self.ui.autofill_component(number) {
+                        select(&mut self.ui, id, start, end);
+                    }
+                }
+                Edit::Enter => press(&mut self.ui, Key::Enter),
+            }
+        }
+        self.after_input();
+    }
+
     /// Android: aplica no controle com foco o que o teclado do sistema mandou (texto,
     /// composição, correção, emoji, apagar, Enter).
     #[cfg(target_os = "android")]
@@ -466,6 +528,7 @@ impl App {
         for edit in android_jni::take() {
             match edit {
                 android_jni::Edit::Text { before, after, text } => {
+                    let was = self.input_selection(form);
                     for _ in 0..before {
                         press(&mut self.ui, Key::Backspace);
                     }
@@ -475,13 +538,31 @@ impl App {
                     if !text.is_empty() {
                         self.ui.text_input(form, &text);
                     }
+                    // O teclado já contou esta edição na cópia dele.
+                    let now = self.input_selection(form);
+                    IME_KNOWN.with(|k| k.set(crate::ime_text::after_edit(k.get(), was, now)));
                 }
+                android_jni::Edit::Select(a, b) => {
+                    let was = self.input_selection(form);
+                    if let Some((id, ..)) = was {
+                        let text = self.ui.get_prop(id, "text").ok().and_then(|v| v.to_str().ok().map(str::to_string)).unwrap_or_default();
+                        let (start, len) = crate::ime_text::selection(&text, IME_FROM.with(|f| f.get()), a, b);
+                        let _ = self.ui.set_prop(id, "sel_start", start as i64);
+                        let _ = self.ui.set_prop(id, "sel_length", len as i64);
+                        let now = self.input_selection(form);
+                        IME_KNOWN.with(|k| k.set(crate::ime_text::after_edit(k.get(), was, now)));
+                    }
+                }
+                android_jni::Edit::Key(android_jni::RESYNC_KEY, _) => IME_KNOWN.with(|k| k.set(None)),
                 android_jni::Edit::Back => self.go_back(),
                 android_jni::Edit::Image(path) => {
                     // O foco mudou no meio: a cópia no cache não serve a ninguém.
                     if !aylis_core::clipboard::keyboard_image(&mut self.ui, form, &path) {
                         let _ = std::fs::remove_file(&path);
                     }
+                }
+                android_jni::Edit::Fill(number, text) => {
+                    self.ui.autofill(number, &text);
                 }
                 // Com os modificadores: Shift+setas seleciona, Ctrl+A/C/V são os atalhos (o teclado
                 // físico nos campos sem sugestões, que o teclado do sistema não monta).
@@ -493,6 +574,31 @@ impl App {
             }
         }
         self.after_input();
+    }
+
+    /// O campo com foco e a seleção dele (o começo e o tamanho, em caracteres); `None` se ele não
+    /// tem seleção de texto.
+    #[cfg(target_os = "android")]
+    fn input_selection(&self, form: ComponentId) -> crate::ime_text::Known {
+        let id = self.ui.focused(form)?;
+        let number = |name: &str| self.ui.get_prop(id, name).ok().and_then(|v| v.to_i64().ok()).and_then(|v| usize::try_from(v).ok());
+        Some((id, number("sel_start")?, number("sel_length")?))
+    }
+
+    /// Manda ao teclado do sistema o texto e a seleção que mudaram sem ser por ele (Shift+setas,
+    /// Ctrl+A, o toque, outro campo): sem isso, a sugestão que troca a palavra escreve no lugar
+    /// antigo.
+    #[cfg(target_os = "android")]
+    fn sync_ime(&mut self, form: ComponentId) {
+        let now = self.input_selection(form);
+        let Some((id, start, len)) = now else { return };
+        if IME_KNOWN.with(|k| k.replace(now)) == now {
+            return;
+        }
+        let text = self.ui.get_prop(id, "text").ok().and_then(|v| v.to_str().ok().map(str::to_string)).unwrap_or_default();
+        IME_FROM.with(|f| f.set(crate::ime_text::first(start)));
+        let (text, a, b) = crate::ime_text::window(&text, start, len);
+        android_jni::sync_input(&text, a, b);
     }
 
     /// O tipo de teclado do controle com foco: 0 texto, 1 senha, 2 número, 3 e-mail,
@@ -635,6 +741,28 @@ impl App {
             if let Some(w) = self.windows.first() {
                 let wanted = self.ui.wants_text_input(w.form);
                 let tapped = std::mem::take(&mut self.tapped);
+                // iOS: o campo com `content_type` tem o teclado dele, e o do winit fica fora.
+                #[cfg(target_os = "ios")]
+                {
+                    let form = w.form;
+                    let was = crate::ios_autofill::has_keyboard();
+                    AUTOFILL_SCALE.with(|s| s.set(f64::from(self.ui.form_zoom(form))));
+                    self.ui.sync_autofill(form);
+                    if crate::ios_autofill::has_keyboard() {
+                        self.keyboard = wanted;
+                        self.watch_insets_until = Some(Instant::now() + Duration::from_millis(1500));
+                        // O foco voltou de um campo comum: o teclado já é do campo do sistema.
+                        return self.request_paints();
+                    }
+                    if was {
+                        // O teclado passa à vista do winit, ou fecha.
+                        if !wanted {
+                            crate::ios_autofill::resign();
+                        }
+                        self.keyboard = false;
+                    }
+                }
+                let Some(w) = self.windows.first() else { return };
                 if wanted != self.keyboard || (wanted && tapped) {
                     self.keyboard = wanted;
                     #[cfg(target_os = "android")]
@@ -644,10 +772,29 @@ impl App {
                     if !full {
                         w.window.set_ime_allowed(wanted);
                     }
+                    // A conexão nova do teclado começa do que o campo tem.
+                    #[cfg(target_os = "android")]
+                    IME_KNOWN.with(|k| k.set(None));
                     self.watch_insets_until = Some(Instant::now() + Duration::from_millis(1500));
+                }
+                // Depois do teclado: a sugestão sai na faixa dele, e pede a vista já com o foco.
+                #[cfg(target_os = "android")]
+                {
+                    let form = w.form;
+                    let scale = self.system_scale(0) * f64::from(self.ui.form_zoom(form));
+                    AUTOFILL_SCALE.with(|s| s.set(scale));
+                    self.ui.sync_autofill(form);
+                    if wanted {
+                        self.sync_ime(form);
+                    }
                 }
             }
         }
+        self.request_paints();
+    }
+
+    /// Pede a pintura às janelas que têm o que pintar.
+    fn request_paints(&mut self) {
         if self.ui.needs_repaint() && self.frame_due().is_none() {
             // Só as janelas com o que pintar e que não esperam a vez do `max_paint_rate` (pedir a
             // todas acordava a janela a cada `post` só para ela ver que ainda não era a hora: com
@@ -800,32 +947,80 @@ impl App {
             Some((below, self.window_to_form(i, local.0, local.1, self.input_scale(i))))
         });
         self.ui.window_drag_over(form, over);
-        if !LINUX_WINDOW_DRAG.with(|d| d.replace(Some(form))).is_some_and(|f| f == form) {
-            self.ui.set_timeout(WINDOW_DRAG_POLL_MS, move |ui| watch_window_drag_release(ui, form));
+        watch_window_drag(&mut self.ui, form);
+    }
+
+    /// O mesmo no macOS: o sistema move a janela (a barra de título dele, ou o
+    /// `performWindowDragWithEvent` da barra própria) e o app só recebe o `Moved`; o botão
+    /// apertado diz que é o arrasto do usuário. As contas são em pontos, a medida em que o macOS
+    /// põe as janelas de todos os monitores. O soltar também não chega ao app: o mesmo timer curto
+    /// do X11 confere o botão.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn window_drag_over(&mut self, index: usize) {
+        use crate::mac_window;
+        let Some(w) = self.windows.get(index).filter(|w| !w.is_extra()) else { return };
+        let form = w.form;
+        if !mac_window::pointer_down() || !matches!(self.ui.get_prop(form, "dockable"), Ok(PropValue::Bool(true))) {
+            return;
         }
+        let Some((x, y)) = mac_window::pointer_points() else { return };
+        let below = mac_window::window_below_pointer(mac_window::window_number(&w.window));
+        let over = self.windows.iter().position(|o| below > 0 && !o.is_extra() && mac_window::window_number(&o.window) == below).and_then(|i| {
+            let target = &self.windows[i];
+            let scale = target.window.scale_factor();
+            let at = target.window.inner_position().ok()?.to_logical::<f64>(scale);
+            Some((target.form, self.window_to_form(i, (x - at.x) * scale, (y - at.y) * scale, self.input_scale(i))))
+        });
+        self.ui.window_drag_over(form, over);
+        watch_window_drag(&mut self.ui, form);
     }
 }
 
-/// A cada quanto o botão é conferido durante o arrasto da janela no X11 (o timer só existe
-/// enquanto o botão estiver apertado).
-#[cfg(all(target_os = "linux", not(target_os = "android")))]
+#[cfg(target_os = "android")]
+thread_local! {
+    /// O campo e a seleção que a cópia do teclado do sistema tem.
+    static IME_KNOWN: std::cell::Cell<crate::ime_text::Known> = const { std::cell::Cell::new(None) };
+    /// Onde o trecho que o teclado tem começa no texto do campo.
+    static IME_FROM: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A cada quanto o botão é conferido durante o arrasto da janela no X11 e no macOS (o timer só
+/// existe enquanto o botão estiver apertado).
+#[cfg(any(target_os = "macos", all(target_os = "linux", not(target_os = "android"))))]
 const WINDOW_DRAG_POLL_MS: u64 = 50;
 
-#[cfg(all(target_os = "linux", not(target_os = "android")))]
+#[cfg(any(target_os = "macos", all(target_os = "linux", not(target_os = "android"))))]
 thread_local! {
-    /// O form `dockable` cuja janela o usuário arrasta agora no X11 (o timer da soltura vigia).
-    static LINUX_WINDOW_DRAG: std::cell::Cell<Option<ComponentId>> = const { std::cell::Cell::new(None) };
+    /// O form `dockable` cuja janela o usuário arrasta agora (o timer da soltura vigia).
+    static WINDOW_DRAG: std::cell::Cell<Option<ComponentId>> = const { std::cell::Cell::new(None) };
+}
+
+/// O botão do mouse está apertado.
+#[cfg(any(target_os = "macos", all(target_os = "linux", not(target_os = "android"))))]
+fn drag_button_down() -> bool {
+    #[cfg(target_os = "macos")]
+    return crate::mac_window::pointer_down();
+    #[cfg(target_os = "linux")]
+    crate::desktop::x11_pointer().is_some_and(|(_, _, down)| down)
+}
+
+/// Começa a vigiar a soltura (uma vez por arrasto).
+#[cfg(any(target_os = "macos", all(target_os = "linux", not(target_os = "android"))))]
+fn watch_window_drag(ui: &mut Ui, form: ComponentId) {
+    if WINDOW_DRAG.with(|d| d.replace(Some(form))) != Some(form) {
+        ui.set_timeout(WINDOW_DRAG_POLL_MS, move |ui| watch_window_drag_release(ui, form));
+    }
 }
 
 /// O botão ainda apertado: confere de novo daqui a pouco. Solto (ou sem como saber): o
 /// arrasto acabou, e o destino sob o mouse recebe o form (`window_drag_end`).
-#[cfg(all(target_os = "linux", not(target_os = "android")))]
+#[cfg(any(target_os = "macos", all(target_os = "linux", not(target_os = "android"))))]
 fn watch_window_drag_release(ui: &mut Ui, form: ComponentId) {
-    if crate::desktop::x11_pointer().is_some_and(|(_, _, down)| down) && ui.contains(form) {
+    if drag_button_down() && ui.contains(form) {
         ui.set_timeout(WINDOW_DRAG_POLL_MS, move |ui| watch_window_drag_release(ui, form));
         return;
     }
-    LINUX_WINDOW_DRAG.with(|d| d.set(None));
+    WINDOW_DRAG.with(|d| d.set(None));
     if ui.contains(form) {
         ui.window_drag_end(form);
     }

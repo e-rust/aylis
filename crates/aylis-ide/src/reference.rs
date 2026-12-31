@@ -56,11 +56,6 @@ const SEE_ALSO: &[(&str, &str, &str)] = &[
     ("ApplicationEvents", "Interceptar eventos num lugar só", "../guias/interceptador.md"),
 ];
 
-/// As classes que só se registram com uma feature que a IDE não liga (os leitores de documento
-/// do `aylis-providers`, como o `DocViewer` do `aylis-docview`): fora da referência, para a página
-/// sair igual com qualquer combinação de features (no `test-all` o cargo junta as do workspace).
-const FEATURE_ONLY: &[&str] = &["CalamineSheets", "HayroPdf", "OfficeText"];
-
 /// Subcomponentes e raízes, que têm página mas ficam no fim do índice.
 const SUBCOMPONENTS: &[&str] = &["Form", "DataModule", "Field", "Column", "MenuItem", "TabItem", "ReportBand"];
 
@@ -152,15 +147,177 @@ const EVENT_NOTES: &[(&str, &str)] = &[
     ("after_post", "o registro foi gravado"),
     ("before_delete", "o registro vai ser apagado: `Err` recusa"),
     ("after_scroll", "o registro atual mudou"),
+    ("on_error", "algo falhou, com o motivo (para mostrar ou registrar)"),
+    ("on_first_show", "a página apareceu pela primeira vez, antes do `on_show`: a hora de montar o conteúdo pesado"),
+    ("on_moved", "a divisória foi solta (ou andou pelo teclado), com o tamanho final"),
+    ("on_collapse", "o painel foi recolhido ou reaberto pelo usuário"),
+    ("on_progress", "o andamento mudou"),
+    ("on_model", "um modelo ficou pronto, foi baixado ou apagado"),
+    ("on_models", "a resposta da lista de modelos já baixados"),
+    ("on_partial", "um pedaço da resposta chegou, antes do fim"),
+    ("on_level", "o volume do som ouvido mudou"),
+    ("on_add_word", "o usuário escolheu \"Adicionar ao dicionário\", com a palavra (o app grava onde quiser)"),
     (
         "on_server_query",
         "o dataset pede ao backend os registros (o filtro, a ordem e a página que a tela quer), em vez de filtrar na tela: o handler responde com as linhas (veja o guia [Gravar as alterações](../guias/gravar-alteracoes.md))",
     ),
 ];
 
+/// O exemplo escrito à mão, quando o geral não ensina: o do player somava "!" ao `file` dentro do
+/// `on_ready`, abria um arquivo inexistente e entrava num laço de `on_error`.
+fn class_example(class: &str, event: &str, field: &str) -> Option<String> {
+    match (class, event) {
+        ("VideoPlayer" | "MediaPlayer", "on_ready") => Some(format!(
+            "        // O arquivo abriu: a duração já vale.\n        let duration = self.{field}.duration(ui);\n        println!(\"{{duration:.1}} s\");\n        self.{field}.play(ui);\n"
+        )),
+        _ => None,
+    }
+}
+
 /// O "Quando" de um evento que numa classe é outra coisa (o `on_click` do ícone da bandeja não
 /// vem do Enter nem do Espaço). Vale antes do [`EVENT_NOTES`].
 const CLASS_EVENT_NOTES: &[(&str, &str, &str)] = &[
+    // Os de mídia, desenho e animação.
+    ("MediaPlayer", "on_ready", "o arquivo abriu: a duração já vale e o `play` começa na hora"),
+    ("MediaPlayer", "on_end", "tocou até o fim (com `looping`, não chega)"),
+    ("MediaPlayer", "on_error", "o arquivo não abriu ou parou no meio, com o motivo"),
+    ("MediaPlayer", "on_audio_focus_change", "outro app tomou ou devolveu a vez do som, ou o fone saiu (com `audio_focus`)"),
+    ("VideoPlayer", "on_ready", "o arquivo abriu: o primeiro quadro está à mostra, e a duração e o tamanho já valem"),
+    ("VideoPlayer", "on_end", "tocou até o fim, mesmo escondido (com `looping`, não chega)"),
+    ("VideoPlayer", "on_error", "o arquivo não abriu ou parou no meio, com o motivo (que também aparece no controle)"),
+    ("VideoPlayer", "on_frame", "um quadro novo foi mostrado, com o tempo dele em segundos: dezenas por segundo, só trabalho leve"),
+    ("VideoPlayer", "on_audio_focus_change", "outro app tomou ou devolveu a vez do som, ou o fone saiu (com `audio_focus`)"),
+    ("Playlist", "on_track_change", "a faixa mudou, com o índice dela (-1: a lista acabou ou foi parada)"),
+    ("Playlist", "on_error", "uma faixa não abriu, com o motivo: a lista segue para a próxima"),
+    ("MediaSession", "on_command", "um botão dos controles do sistema (o fone, a tela de bloqueio, as teclas de mídia), com o nome do comando"),
+    ("MediaSession", "on_seek", "o usuário arrastou a posição nos controles do sistema, com os segundos"),
+    ("MediaInfo", "on_loaded", "a leitura do `source` terminou: o título, o artista, a duração e a capa já valem"),
+    ("MediaInfo", "on_probe", "o `probe` de um arquivo terminou, com os dados dele"),
+    ("MediaInfo", "on_error", "o arquivo não pôde ser lido, com o motivo"),
+    ("CameraView", "on_ready", "a câmera abriu: a imagem começou a chegar"),
+    ("CameraView", "on_photo", "a foto foi gravada, com o caminho dela"),
+    ("CameraView", "on_recorded", "a gravação do vídeo terminou, com o caminho do arquivo"),
+    ("CameraView", "on_error", "a câmera não abriu (a permissão, outro app usando) ou a gravação falhou, com o motivo"),
+    ("Microphone", "on_devices_changed", "um microfone entrou ou saiu, ou o padrão mudou"),
+    ("Microphone", "on_others_change", "mudaram os outros apps que usam o microfone, em JSON"),
+    ("Microphone", "on_error", "o microfone não abriu (a permissão, o aparelho saiu), com o motivo"),
+    ("AudioOutput", "on_devices_changed", "uma saída de som entrou ou saiu (um fone conectou), ou a padrão mudou"),
+    ("AudioLevels", "on_levels_change", "o volume de algum app ou aparelho mudou no mixer do sistema"),
+    ("AudioLevels", "on_mute_change", "um app ou aparelho ficou mudo ou voltou a ter som"),
+    ("ScreenCapture", "on_start", "a captura começou, com o código que a repete sem perguntar de novo (vazio onde não há)"),
+    ("ScreenCapture", "on_stop", "a captura parou (pelo `stop` ou pelo usuário, na barra do sistema)"),
+    ("ScreenCapture", "on_error", "a captura não começou ou caiu, com o motivo"),
+    ("VideoPacketDecoder", "on_start", "o primeiro quadro foi decodificado"),
+    ("VideoPacketDecoder", "on_keyframe_needed", "a imagem se perdeu: peça um quadro inteiro a quem manda o vídeo"),
+    ("VideoPacketDecoder", "on_error", "os pacotes não puderam ser decodificados, com o motivo"),
+    ("SeekBar", "on_seek", "o usuário soltou o arraste ou andou pelo teclado, com os segundos escolhidos: busque no player aqui"),
+    ("Waveform", "on_seek", "o usuário soltou o arraste ou andou pelo teclado, com os segundos escolhidos, se a posição mudou"),
+    ("MediaCard", "on_select", "a caixa do canto foi clicada, ou Espaço com o foco: marcar é do app, pelo `selected`"),
+    ("MediaCard", "on_context", "o botão direito sobre o cartão, com a posição"),
+    ("MediaCard", "on_rename", "o campo do nome foi confirmado (Enter ou sair dele), com o nome novo"),
+    ("CropBox", "on_end", "o arraste da seleção terminou, ou uma tecla a mudou, com a seleção"),
+    ("CropBox", "on_tap", "um clique no miolo da seleção, sem arrastar"),
+    ("Lottie", "on_end", "a animação chegou ao fim, sem o `repeat`: ela para no último quadro"),
+    ("Lottie", "on_error", "a `source` não existe no projeto ou não é uma animação Lottie, com o motivo (uma vez por `source`)"),
+    ("FloatAnimation", "on_finish", "a animação chegou ao fim, com o valor final já valendo (não na `looping`, na parada nem na volta do gatilho)"),
+    ("ColorAnimation", "on_finish", "a animação chegou ao fim, com a cor final já valendo (não na `looping`, na parada nem na volta do gatilho)"),
+    ("PaintCanvas", "on_zoom_change", "o Ctrl+roda ou a pinça mudou o zoom (com `zoomable`), com o zoom novo"),
+    ("NodeGraph", "on_node_restore", "o desfazer ou o refazer trouxe de volta um nó apagado, com o id dele: o app refaz o que guardava dele"),
+    ("TimeAndSales", "on_trade_click", "o clique num negócio, ou Enter com ele escolhido, com o negócio"),
+    // Os do aparelho.
+    ("Location", "on_change", "chegou uma medida nova, ou o `available` mudou (a permissão negada, o GPS desligado)"),
+    ("Location", "on_permission_change", "a situação da permissão mudou (`permission`): o usuário respondeu, ou a trocou nas configurações"),
+    ("Battery", "on_change", "a carga (`level`) ou o `charging` mudou"),
+    ("Network", "on_change", "a rede mudou: conectou, caiu ou trocou de tipo"),
+    ("MotionSensor", "on_change", "chegou uma medida nova do acelerômetro, ou o `available` mudou"),
+    ("Compass", "on_change", "o rumo mudou, ou o `available` mudou"),
+    ("ProximitySensor", "on_change", "algo chegou perto do aparelho ou se afastou, ou o `available` mudou"),
+    ("LightSensor", "on_change", "a luz do ambiente mudou, ou o `available` mudou"),
+    ("Screen", "on_change", "um monitor entrou, saiu ou mudou de resolução"),
+    ("Screen", "on_transparency_change", "os \"Efeitos de transparência\" do sistema foram ligados ou desligados"),
+    ("Screen", "on_capture", "a resposta do `capture_monitor` ou do `capture_system_window`, em JSON"),
+    ("Screen", "on_session_change", "a sessão do usuário foi bloqueada ou desbloqueada, conectada ou desconectada"),
+    ("Gamepad", "on_button_down", "um botão foi apertado, com o nome dele (`a`, `lb`, `start`, `button_3`)"),
+    ("Gamepad", "on_button_up", "um botão foi solto, com o nome dele"),
+    ("Gamepad", "on_change", "um analógico, um gatilho ou um eixo mexeu"),
+    ("Gamepad", "on_connect", "o controle do `index` conectou (o nome está em `device_name`)"),
+    ("Gamepad", "on_disconnect", "o controle do `index` saiu (o nome ainda está em `device_name`)"),
+    ("Gamepad", "on_device_change", "qualquer controle entrou ou saiu: a posição (`index`), o nome (`name`) e se conectou (`connected`)"),
+    ("Phone", "on_call_state", "o estado das ligações do aparelho mudou (tocando, em curso, nenhuma)"),
+    ("BackgroundService", "on_message", "a lógica sem tela mandou uma mensagem (guardada enquanto a tela estava fechada)"),
+    ("BackgroundService", "on_timeout", "o sistema encerrou o serviço pelo tempo do tipo dele: o `active` já desligou"),
+    ("BackgroundService", "on_error", "o sistema não deixou o serviço subir, com o motivo: o `active` já desligou"),
+    ("Bluetooth", "on_found", "a busca achou um aparelho (o endereço, o nome e o sinal)"),
+    ("Bluetooth", "on_connected", "a conexão abriu, com o aparelho"),
+    ("Bluetooth", "on_disconnected", "a conexão caiu ou foi fechada, com o aparelho"),
+    ("Bluetooth", "on_value", "chegou o valor de uma característica (lida, ou avisada pelo aparelho)"),
+    ("Bluetooth", "on_written", "a gravação terminou"),
+    ("Bluetooth", "on_received", "chegaram dados pela conexão serial"),
+    ("Permissions", "on_result", "o usuário respondeu o pedido: cada permissão com a resposta"),
+    ("Biometrics", "on_success", "a digital, o rosto ou a senha do aparelho conferiu"),
+    ("Biometrics", "on_fail", "não deu para conferir, com o motivo"),
+    ("Biometrics", "on_cancel", "o usuário desistiu"),
+    ("AppLink", "on_link", "um link do app o abriu (dos `deep_links` do projeto), com o endereço"),
+    ("AppLink", "on_shared", "outro app compartilhou um texto ou arquivos com este"),
+    ("AppLink", "on_result", "o outro app respondeu ao `request`"),
+    ("UrlScheme", "on_link", "um endereço do esquema do app foi aberto, com ele inteiro"),
+    ("InputSimulator", "on_ready", "o sistema liberou a simulação: já dá para mandar teclas e o mouse"),
+    ("Nfc", "on_tag", "uma etiqueta foi encostada, com o que há nela"),
+    ("Nfc", "on_written", "a etiqueta foi gravada"),
+    ("PushNotifications", "on_token", "o aparelho foi registrado: o token para mandar ao servidor do app (com o `provider`)"),
+    ("PushNotifications", "on_call_token", "o iPhone tem o endereço do push de chamada (outro, além do `token`), para mandar ao servidor do app; vazio: deixou de valer"),
+    ("PushNotifications", "on_message", "uma mensagem chegou com o app aberto, com os dados dela"),
+    ("PushNotifications", "on_opened", "o usuário tocou na notificação da mensagem, com os dados dela"),
+    ("PushTrigger", "on_trigger", "uma mensagem casou com o filtro, com os dados dela"),
+    ("PushTrigger", "on_error", "a ação falhou, ou a mensagem veio com dados que não são um objeto JSON"),
+    ("WakeAppAction", "on_open", "o app abriu pela ação, com os dados"),
+    ("WakeAppAction", "on_button", "um botão da notificação foi tocado, com o id dele"),
+    ("WakeAppAction", "on_timeout", "o `timeout` acabou sem resposta, com os dados"),
+    ("NotifyAction", "on_click", "a notificação foi tocada, com os dados"),
+    ("NotifyAction", "on_button", "um botão da notificação foi tocado, com o id dele"),
+    ("NotifyAction", "on_reply", "o usuário respondeu na própria notificação: o botão, o texto e os dados"),
+    // Os dos provedores e do que os usa.
+    ("WmiQuery", "on_done", "a consulta do `execute_async` terminou, com o número de linhas"),
+    ("WmiQuery", "on_event", "chegou um evento do WMI, em JSON"),
+    ("HunspellSpellChecker", "on_error", "o dicionário do idioma não foi achado (com os caminhos procurados) ou não abriu; uma vez por idioma"),
+    ("Updater", "on_update_available", "o `check` achou uma versão nova: a versão, o endereço, o SHA-256 e o tamanho"),
+    ("Updater", "on_no_update", "o `check` respondeu que esta já é a versão mais nova"),
+    ("Updater", "on_downloaded", "o instalador baixou e a assinatura conferiu"),
+    ("TextRecognizer", "on_recognized", "o texto da imagem foi lido"),
+    ("InkRecognizer", "on_recognized", "o texto escrito à mão foi lido"),
+    ("BarcodeScanner", "on_scanned", "a leitura da imagem terminou, com os códigos achados"),
+    ("CodeScanner", "on_scanned", "a tela do sistema leu um código"),
+    ("DocumentScanner", "on_scanned", "o usuário terminou de digitalizar, com as páginas"),
+    ("FaceDetector", "on_detected", "a análise da imagem terminou, com os rostos achados"),
+    ("FaceMeshDetector", "on_detected", "a análise da imagem terminou, com as malhas dos rostos"),
+    ("ObjectDetector", "on_detected", "a análise da imagem terminou, com os objetos achados"),
+    ("PoseDetector", "on_detected", "a análise da imagem terminou, com a pose do corpo"),
+    ("ImageLabeler", "on_labeled", "a análise da imagem terminou, com o que há nela"),
+    ("SelfieSegmenter", "on_segmented", "a pessoa foi separada do fundo, com a máscara"),
+    ("SubjectSegmenter", "on_segmented", "os assuntos foram separados do fundo, com as máscaras"),
+    ("LanguageIdentifier", "on_identified", "a língua do texto foi identificada"),
+    ("Translator", "on_translated", "a tradução ficou pronta"),
+    ("SmartReply", "on_suggested", "as respostas sugeridas ficaram prontas"),
+    ("EntityExtractor", "on_extracted", "os endereços, datas, telefones e outros dados do texto foram achados"),
+    ("LanguageModel", "on_answer", "a resposta inteira ficou pronta"),
+    ("LanguageAgent", "on_answer", "a resposta inteira ficou pronta"),
+    ("DecisionModel", "on_decided", "a decisão ficou pronta"),
+    ("ImageDescriber", "on_text", "a descrição da imagem ficou pronta"),
+    ("TextSummarizer", "on_text", "o resumo ficou pronto"),
+    ("TextProofreader", "on_text", "o texto corrigido ficou pronto"),
+    ("TextRewriter", "on_text", "o texto reescrito ficou pronto"),
+    ("SpeechRecognizer", "on_speech", "a frase inteira foi reconhecida"),
+    ("SpeechTranslator", "on_speech", "a frase inteira foi reconhecida e traduzida"),
+    ("SpeechSynthesizer", "on_spoken", "a fala acabou"),
+    ("SpeechSynthesizer", "on_voices", "a resposta da lista de vozes da língua"),
+    ("TextEmbedder", "on_embedded", "o vetor do texto ficou pronto"),
+    ("HttpClient", "on_response", "a resposta chegou inteira (também a de erro do servidor: confira o status)"),
+    ("HttpClient", "on_error", "o pedido não chegou ao servidor ou a resposta não veio (sem rede, o prazo), com o motivo"),
+    ("EventStreamClient", "on_open", "o servidor aceitou a conexão"),
+    ("EventStreamClient", "on_event", "chegou um evento do servidor"),
+    ("WebSocketClient", "on_open", "a conexão abriu"),
+    ("WebSocketClient", "on_message", "chegou uma mensagem de texto"),
+    ("WebSocketClient", "on_binary", "chegou uma mensagem binária"),
     ("TrayIcon", "on_click", "o clique no ícone da bandeja"),
     ("TrayIcon", "on_dbl_click", "o duplo clique no ícone da bandeja"),
     ("TrayIcon", "on_menu", "um item do menu do ícone foi escolhido (com o texto do item), pelo mouse ou pelo teclado"),
@@ -213,14 +370,80 @@ fn event_table(class: &str, events: &[&PropInfo]) -> String {
         };
         let label = property_label(e.name);
         let label = if label == e.name { "—".to_string() } else { label };
-        let when = CLASS_EVENT_NOTES
-            .iter()
-            .find(|(c, n, _)| *c == class && *n == e.name)
-            .map(|(_, _, w)| *w)
-            .or_else(|| EVENT_NOTES.iter().find(|(n, _)| *n == e.name).map(|(_, w)| *w))
-            .unwrap_or("—");
+        let when = event_note(class, e.name).unwrap_or("—");
         let _ = writeln!(s, "| `{}` | {when} | {label} | {question} |", e.name);
     }
+    s
+}
+
+/// O "Quando" de um evento: o da classe ou o comum.
+fn event_note(class: &str, event: &str) -> Option<&'static str> {
+    CLASS_EVENT_NOTES
+        .iter()
+        .find(|(c, n, _)| *c == class && *n == event)
+        .map(|(_, _, w)| *w)
+        .or_else(|| EVENT_NOTES.iter().find(|(n, _)| *n == event).map(|(_, w)| *w))
+}
+
+/// As propriedades que só existem com o app rodando (a `latitude` da `Location`, o `token` do
+/// push): fora do Object Inspector e do form, mas são o que o código lê.
+fn runtime_table(props: &[&PropInfo], docs: &std::collections::HashMap<String, String>) -> String {
+    let mut s = String::from("### Em execução\n\nO código lê estas; elas não aparecem no Object Inspector nem vão para o form.\n\n| Propriedade | Tipo | O que diz |\n|---|---|---|\n");
+    for p in props {
+        let what = docs.get(p.name).map_or(String::new(), |d| d.replace('|', "\\|"));
+        let _ = writeln!(s, "| `{}` | {} | {what} |", p.name, kind_text(p.kind));
+    }
+    s.push('\n');
+    s
+}
+
+/// As propriedades que o usuário vê e muda, na ordem em que servem de exemplo. As outras (a
+/// `dead_zone` do `Joystick`, as `diagonals` do `DirectionPad`) são ajustes do form: somar 10 a
+/// uma zona de 0 a 1 ou trocar as diagonais a cada aperto não faz sentido.
+const EXAMPLE_PROPS: &[&str] = &["text", "caption", "title", "value", "checked", "position", "item_index", "tab_index", "page", "step", "open", "expanded", "source"];
+
+/// O tipo do valor que o evento traz, para o handler do exemplo (`valor: String`); os outros
+/// eventos o exemplo só recebe.
+fn event_value(event: Option<&PropInfo>) -> Option<&'static str> {
+    event.map(|e| e.rust_type).filter(|t| matches!(*t, "String" | "bool" | "i64" | "f64" | "f32"))
+}
+
+/// O corpo do handler de exemplo: usa o valor que o evento traz (`value`), lê o que o componente
+/// conta em execução (até três valores) ou muda uma propriedade que o usuário vê
+/// ([`EXAMPLE_PROPS`]). Nunca liga nem desliga o componente (o exemplo da `Location` a desligava a
+/// cada medida) nem muda a propriedade dentro do próprio `on_change`.
+fn example_body(field: &str, event: &str, value: bool, own_props: &[&PropInfo], runtime: &[&PropInfo]) -> String {
+    if value {
+        return "        println!(\"{valor}\");\n".into();
+    }
+    let simple = |p: &&&PropInfo| matches!(p.kind, PropKind::String | PropKind::Bool | PropKind::Float | PropKind::Int);
+    let mut s = String::new();
+    let read: Vec<&str> = runtime.iter().filter(simple).take(3).map(|p| p.name).collect();
+    if !read.is_empty() {
+        for name in &read {
+            let _ = writeln!(s, "        let {name} = self.{field}.{name}(ui);");
+        }
+        let shown = read.iter().map(|n| format!("{n}: {{{n}}}")).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(s, "        println!(\"{shown}\");");
+        return s;
+    }
+    let Some(p) = EXAMPLE_PROPS.iter().find_map(|name| own_props.iter().filter(simple).find(|p| p.name == *name)) else {
+        let _ = writeln!(s, "        println!(\"{field}: {event}\");");
+        return s;
+    };
+    // Lê e grava pelo componente tipado (o tipo do valor é o da propriedade).
+    let _ = writeln!(s, "        let atual = self.{field}.{}(ui);", p.name);
+    if event == "on_change" || p.name == "source" {
+        s.push_str("        println!(\"{atual}\");\n");
+        return s;
+    }
+    let novo = match p.kind {
+        PropKind::Bool => "!atual",
+        PropKind::Float => "atual + 1.0",
+        PropKind::Int => "atual + 1",
+        _ => "format!(\"{atual}!\")",
+    };
+    let _ = writeln!(s, "        self.{field}.set_{}(ui, {novo});", p.name);
     s
 }
 
@@ -265,7 +488,7 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
 
     // A referência: uma página por classe, agrupada pela aba da paleta.
     let ui = new_document_ui(false);
-    let classes: Vec<_> = ui.registry().iter().copied().filter(|c| !FEATURE_ONLY.contains(&c.name)).collect();
+    let classes: Vec<_> = ui.registry().iter().copied().collect();
     let all: Vec<(&str, Vec<PropInfo>, bool)> = classes
         .iter()
         .map(|c| {
@@ -342,6 +565,10 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
         } else {
             s.push_str(&prop_table(&own_props, &prop_docs));
         }
+        let runtime: Vec<&PropInfo> = props.iter().filter(|p| p.runtime && p.kind != PropKind::Event && !(*is_visual && common.contains(&p.name))).collect();
+        if !runtime.is_empty() {
+            s.push_str(&runtime_table(&runtime, &prop_docs));
+        }
         if !events.is_empty() {
             s.push_str("## Eventos\n\n");
             s.push_str(&event_table(name, &events));
@@ -364,25 +591,15 @@ pub fn write(out: &Path, docs: &Path) -> std::io::Result<usize> {
             if events.is_empty() { String::new() } else { format!(", \"{event}\": \"{handler}\"") }
         );
         let _ = writeln!(s, "E o handler, um método do form (`self.{field}` já é um `{name}`):\n\n```rust\nimpl FrmPrincipal {{");
-        let _ = writeln!(s, "    pub fn {handler}(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {{");
-        // Um nome de arquivo (o `icons` do `TrayIcon`) não serve de exemplo de texto: com o `!`
-        // no fim, ele vira um arquivo que não existe.
-        match own_props.iter().find(|p| matches!(p.kind, PropKind::String | PropKind::Bool | PropKind::Float | PropKind::Int) && !p.name.contains("icon")) {
-            Some(p) => {
-                // Lê e grava pelo componente tipado (o tipo do valor é o da propriedade).
-                let novo = match p.kind {
-                    PropKind::Bool => "!atual",
-                    PropKind::Float => "atual + 10.0",
-                    PropKind::Int => "atual + 1",
-                    _ => "format!(\"{atual}!\")",
-                };
-                let _ = writeln!(s, "        let atual = self.{field}.{}(ui);", p.name);
-                let _ = writeln!(s, "        self.{field}.set_{}(ui, {novo});", p.name);
-            }
-            None => {
-                let _ = writeln!(s, "        let _ = &self.{field};");
-            }
-        }
+        let value = event_value(events.first().copied());
+        let body = class_example(name, event, &field).unwrap_or_else(|| example_body(&field, event, value.is_some(), &own_props, &runtime));
+        let (sender, param) = match value {
+            Some(t) => (format!("crate::generated::{name}"), format!("valor: {t}")),
+            None => ("ComponentId".to_string(), "_args: &EventArgs".to_string()),
+        };
+        let ui_name = if body.contains("(ui") { "ui" } else { "_ui" };
+        let _ = writeln!(s, "    pub fn {handler}(&mut self, {ui_name}: &mut Ui, _sender: {sender}, {param}) {{");
+        s.push_str(&body);
         s.push_str("    }\n}\n```\n");
         if events.is_empty() {
             s.push_str("\n(Sem eventos próprios: o exemplo usa o `on_show` do form.)\n");
@@ -770,6 +987,45 @@ const PROP_FIELDS: &[(&str, &str, &str, &str)] = &[
     ("ClientDataSet", "active", "ClientDataSet", "wants_open"),
 ];
 
+/// As propriedades só de leitura cujo método não tem o nome delas nem um comentário: o que dizem.
+const PROP_NOTES: &[(&str, &str, &str)] = &[
+    ("ApiServer", "running", "O servidor está no ar."),
+    ("AudioLevels", "levels", "Os aparelhos de som e o volume de cada um agora, em JSON. No código, o `AudioLevels::list` devolve a lista com o tipo."),
+    ("AudioOutput", "default_device", "O nome da saída de som padrão do sistema."),
+    ("AudioOutput", "devices", "Os nomes das saídas de som ligadas agora."),
+    ("Bluetooth", "available", "O aparelho tem Bluetooth e ele está ligado."),
+    ("Bluetooth", "last_characteristic", "A característica do último valor recebido."),
+    ("Bluetooth", "last_device", "O aparelho do último valor recebido."),
+    ("Bluetooth", "last_text", "O último valor recebido, como texto."),
+    ("Bluetooth", "last_value", "O último valor recebido, em hexadecimal (`0A1B`)."),
+    ("Bluetooth", "scanning", "A procura por aparelhos está ligada."),
+    ("CandleChart", "drawings", "Os desenhos feitos sobre o gráfico (linhas, retas, Fibonacci), em JSON: grave este texto e devolva-o para mostrá-los de novo."),
+    ("CheckBox", "state", "O estado de agora: desmarcada, marcada ou o traço (`allow_grayed`)."),
+    ("DataGrid", "top_row", "A primeira linha que aparece, a partir de 0."),
+    ("DataRepeater", "scroll_offset", "Quanto a lista está rolada, em pontos."),
+    ("InputSimulator", "available", "O sistema deixa simular o teclado e o mouse (Windows, macOS e Linux)."),
+    ("Joystick", "x", "A posição na horizontal, de -1 (esquerda) a 1 (direita)."),
+    ("Joystick", "y", "A posição na vertical, de -1 (para cima) a 1 (para baixo)."),
+    ("KeyboardCapture", "available", "O sistema deixa prender o teclado (Windows e Linux)."),
+    ("McpServer", "running", "O servidor está no ar."),
+    ("Memo", "sel_length", "Quantas letras estão selecionadas."),
+    ("Memo", "sel_text", "O texto selecionado."),
+    ("Memo", "suggestions_open", "A lista de sugestões está aberta."),
+    ("Nfc", "available", "O aparelho tem NFC e ele está ligado."),
+    ("Nfc", "tag_id", "O identificador da última tag encostada, em hexadecimal (`04:A2:1B`)."),
+    ("Nfc", "tag_type", "A tecnologia da última tag encostada, como o sistema a informa (`NfcA`, `IsoDep`)."),
+    ("Nfc", "writable", "A última tag encostada aceita gravação."),
+    ("Nfc", "writing", "Há uma gravação esperando a próxima tag."),
+    ("OleObject", "opened", "O objeto está criado e aceita comandos."),
+    ("PropertyInspector", "scroll_position", "Quanto a lista está rolada, em pontos."),
+    ("ScrollBox", "scroll_position", "Quanto o conteúdo está rolado, em pontos."),
+    ("SystemBars", "available", "O sistema deixa mudar as barras (Android, iPhone e navegador)."),
+    ("TabStrip", "tabs", "As abas em JSON: o título, o ícone, a dica e se há alteração sem salvar."),
+    ("VirtualList", "scroll_offset", "Quanto a lista está rolada, em pontos."),
+    ("WmiQuery", "busy", "A consulta está em andamento."),
+    ("WmiQuery", "row_count", "Quantas linhas a última consulta trouxe."),
+];
+
 /// O que cada propriedade faz: o primeiro parágrafo do comentário `///` do campo, no tipo de
 /// cada camada da classe (o `Panel` herda o `radius` do `Rectangle`) e no `ControlBase`. É o texto
 /// da coluna "O que faz" das páginas e do `component_docs` do MCP (decidido com o autor em 11/11:
@@ -781,6 +1037,8 @@ pub fn source_field_docs(root: &Path) -> std::collections::HashMap<String, std::
     // `ImageView`), o tipo que só embrulha outro (`FloatAnimation(pub PropertyAnimation)`) e o
     // feito por macro (`rotating!(Motor, ...)`, com o `pub struct $name {` dentro dela).
     let mut aliases: Vec<(String, String)> = facade_types(root).into_iter().filter(|(class, _, ty)| class != ty).map(|(class, _, ty)| (class, ty)).collect();
+    // Os métodos que leem as propriedades calculadas.
+    let mut getters: Vec<(String, String, String)> = Vec::new();
     let mut stack = vec![root.join("crates")];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
@@ -798,6 +1056,7 @@ pub fn source_field_docs(root: &Path) -> std::collections::HashMap<String, std::
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
             let lines: Vec<&str> = text.lines().collect();
             let mut i = 0;
+            getters.extend(getter_docs(&lines));
             // As macros deste arquivo que declaram um tipo (`pub struct $name {`).
             let mut macro_name = String::new();
             let mut struct_macros: Vec<String> = Vec::new();
@@ -851,6 +1110,13 @@ pub fn source_field_docs(root: &Path) -> std::collections::HashMap<String, std::
             }
         }
     }
+    // O campo do mesmo nome vale mais que o método que o lê.
+    for (ty, getter, doc) in getters {
+        out.entry(ty).or_default().entry(getter).or_insert(doc);
+    }
+    for (ty, prop, doc) in PROP_NOTES {
+        out.entry(ty.to_string()).or_default().entry(prop.to_string()).or_insert_with(|| doc.to_string());
+    }
     for (alias, target) in aliases {
         if let Some(fields) = out.get(&target).cloned() {
             out.entry(alias).or_default().extend(fields);
@@ -859,6 +1125,37 @@ pub fn source_field_docs(root: &Path) -> std::collections::HashMap<String, std::
     for (ty, prop, from, field) in PROP_FIELDS {
         if let Some(doc) = out.get(*from).and_then(|f| f.get(*field)).cloned() {
             out.entry(ty.to_string()).or_default().insert(prop.to_string(), doc);
+        }
+    }
+    out
+}
+
+/// Os métodos que leem um valor (`fn latitude(&self) -> f64`) com o primeiro parágrafo do
+/// comentário deles: o texto das propriedades calculadas (`computed:`), que não têm campo.
+fn getter_docs(lines: &[&str]) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    let mut ty = String::new();
+    let mut doc: Vec<&str> = Vec::new();
+    for line in lines {
+        if let Some(rest) = line.strip_prefix("impl ") {
+            // Só o `impl Tipo {`: o de um trait não é da classe.
+            ty = rest.trim_end().strip_suffix(" {").filter(|t| t.chars().all(|c| c.is_alphanumeric() || c == '_')).unwrap_or_default().to_string();
+        } else if *line == "}" {
+            ty.clear();
+        }
+        let text = line.trim();
+        if let Some(d) = text.strip_prefix("///") {
+            doc.push(d.trim());
+            continue;
+        }
+        if let Some((name, _)) = text.strip_prefix("pub ").unwrap_or(text).strip_prefix("fn ").filter(|_| !ty.is_empty()).and_then(|r| r.split_once("(&self) -> ")) {
+            let paragraph: Vec<&str> = doc.iter().copied().take_while(|l| !l.is_empty()).collect();
+            if !paragraph.is_empty() {
+                out.push((ty.clone(), name.to_string(), paragraph.join(" ").replace("[`", "`").replace("`]", "`")));
+            }
+        }
+        if !text.starts_with("#[") {
+            doc.clear();
         }
     }
     out
@@ -957,6 +1254,94 @@ mod tests {
         assert!(page.starts_with("## Exemplo: Mostrar os campos\n\nOs botões se excluem.\n\nOutro.\n\nO form:"), "{page}");
         // Sem o cabeçalho, não é exemplo.
         assert_eq!(parse_usage("use aylis::prelude::*;\n", "{}"), None);
+    }
+
+    /// O exemplo da `Location` desligava a localização a cada medida, e a página não tinha a
+    /// `latitude`: o que o código lê aparece, e o exemplo só lê.
+    #[test]
+    fn the_device_pages_show_what_the_code_reads() {
+        let ui = new_document_ui(false);
+        let docs = source_field_docs(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        for (class, read) in [("Location", "latitude"), ("Battery", "level"), ("Gamepad", "left_x"), ("PushNotifications", "token")] {
+            let component = (ui.registry().iter().find(|c| c.name == class).unwrap().create)();
+            let props = prop_infos_of(component.as_ref());
+            let runtime: Vec<&PropInfo> = props.iter().filter(|p| p.runtime && p.kind != PropKind::Event).collect();
+            let own: Vec<&PropInfo> = props.iter().filter(|p| !p.runtime && p.kind != PropKind::Event).collect();
+            let table = runtime_table(&runtime, &docs[class]);
+            assert!(table.contains(&format!("| `{read}` |")), "{class}: {table}");
+            for line in table.lines().filter(|l| l.starts_with("| `")) {
+                assert!(!line.ends_with("|  |"), "{class}: sem o texto: {line}");
+            }
+            let body = example_body("X1", "on_change", false, &own, &runtime);
+            assert!(!body.contains(".set_"), "{class}: {body}");
+        }
+    }
+
+    /// O exemplo do `Joystick` somava 10 à zona morta (de 0 a 1), e o do `DirectionPad` trocava as
+    /// diagonais a cada aperto: o exemplo usa o que o evento traz ou o que o usuário vê.
+    #[test]
+    fn the_code_example_makes_sense() {
+        let ui = new_document_ui(false);
+        let body_of = |class: &str| {
+            let component = (ui.registry().iter().find(|c| c.name == class).unwrap().create)();
+            let common: Vec<&str> = ControlBase::PROPS.iter().map(|p| p.name).collect();
+            let props: Vec<PropInfo> = prop_infos_of(component.as_ref()).into_iter().filter(|p| !common.contains(&p.name)).collect();
+            let event = props.iter().find(|p| p.kind == PropKind::Event);
+            let runtime: Vec<&PropInfo> = props.iter().filter(|p| p.runtime && p.kind != PropKind::Event).collect();
+            let own: Vec<&PropInfo> = props.iter().filter(|p| !p.runtime && p.kind != PropKind::Event).collect();
+            example_body("X1", event.map_or("on_show", |e| e.name), event_value(event).is_some(), &own, &runtime)
+        };
+        let joystick = body_of("Joystick");
+        assert!(joystick.contains("self.X1.x(ui)") && joystick.contains("self.X1.y(ui)"), "{joystick}");
+        assert_eq!(body_of("DirectionPad"), "        println!(\"{valor}\");\n");
+        for class in ui.registry().iter() {
+            let body = body_of(class.name);
+            for (_, rest) in body.match_indices(".set_").map(|(i, m)| (i, &body[i + m.len()..])) {
+                let prop = rest.split('(').next().unwrap_or_default();
+                assert!(EXAMPLE_PROPS.contains(&prop), "{}: {body}", class.name);
+            }
+        }
+    }
+
+    /// O exemplo do player abria um arquivo inexistente no próprio `on_ready`.
+    #[test]
+    fn the_player_example_does_not_change_the_file() {
+        for class in ["VideoPlayer", "MediaPlayer"] {
+            let body = class_example(class, "on_ready", "X1").unwrap();
+            assert!(body.contains("self.X1.duration(ui)") && body.contains("self.X1.play(ui)") && !body.contains("file"), "{body}");
+        }
+    }
+
+    #[test]
+    fn the_media_events_say_when() {
+        let ui = new_document_ui(false);
+        let common: Vec<&str> = ControlBase::PROPS.iter().map(|p| p.name).collect();
+        let drawing = ["Lottie", "FloatAnimation", "ColorAnimation"];
+        let mut missing = Vec::new();
+        for class in ui.registry().iter().filter(|c| c.category == "Media" || drawing.contains(&c.name)) {
+            for p in prop_infos_of((class.create)().as_ref()) {
+                if p.kind == PropKind::Event && !common.contains(&p.name) && event_note(class.name, p.name).is_none() {
+                    missing.push(format!("{}.{}", class.name, p.name));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "eventos sem o \"Quando\" (CLASS_EVENT_NOTES): {missing:?}");
+    }
+
+    #[test]
+    fn the_device_and_provider_events_say_when() {
+        let ui = new_document_ui(false);
+        let common: Vec<&str> = ControlBase::PROPS.iter().map(|p| p.name).collect();
+        let mut missing = Vec::new();
+        for class in ui.registry().iter().filter(|c| matches!(c.category, "Device" | "Providers")) {
+            let component = (class.create)();
+            for p in prop_infos_of(component.as_ref()) {
+                if p.kind == PropKind::Event && !common.contains(&p.name) && event_note(class.name, p.name).is_none() {
+                    missing.push(format!("{}.{}", class.name, p.name));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "eventos sem o \"Quando\" (CLASS_EVENT_NOTES): {missing:?}");
     }
 
     #[test]

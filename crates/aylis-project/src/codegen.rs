@@ -212,10 +212,21 @@ fn ensure_sdk_link(project: &str, root: &str) {
         }
         let _ = std::fs::remove_dir(&link).or_else(|_| std::fs::remove_file(&link));
     }
+    let _ = link_folder(target, &link);
+}
+
+/// Cria em `link` um atalho para a pasta `target`: a junção do Windows (sem administrador) ou o
+/// link simbólico.
+pub fn link_folder(target: &Path, link: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
-    let _ = junction::create(target, &link);
+    return junction::create(target, link);
     #[cfg(unix)]
-    let _ = std::os::unix::fs::symlink(target, &link);
+    return std::os::unix::fs::symlink(target, link);
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = (target, link);
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 #[cfg(windows)]
@@ -921,7 +932,7 @@ fn has_dictionaries(project: &Project) -> bool {
 
 /// As features do crate `aylis` que o `.aylisproj` pode pedir (`features`).
 pub const APP_FEATURES: &[&str] =
-    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "media-mkv", "media-ffmpeg", "markdown", "tray", "trash", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-brotli", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-sqlite", "http", "websocket", "time-zones", "text-shaping"];
+    &["ui", "data", "dbcontrols", "providers", "media", "media-tags", "media-mkv", "media-ffmpeg", "markdown", "tray", "trash", "nfc", "bluetooth", "docview", "hunspell", "webview", "vector", "3d", "remote", "mcp", "api", "api-openid", "api-https", "api-brotli", "api-docs", "api-stats", "api-stats-page", "db", "db-postgres", "db-mysql", "db-sqlserver", "db-firebird", "db-oracle", "db-sqlite", "http", "websocket", "ml", "barcode-reader", "time-zones", "text-shaping"];
 
 /// A linha `features = [...]` da dependência do aylis.
 fn features_list(features: &[&str]) -> String {

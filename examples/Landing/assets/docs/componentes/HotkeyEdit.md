@@ -44,9 +44,8 @@ E o handler, um método do form (`self.HotkeyEdit1` já é um `HotkeyEdit`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn hotkey_edit1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.HotkeyEdit1.hotkey(ui);
-        self.HotkeyEdit1.set_hotkey(ui, format!("{atual}!"));
+    pub fn hotkey_edit1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::HotkeyEdit, valor: String) {
+        println!("{valor}");
     }
 }
 ```

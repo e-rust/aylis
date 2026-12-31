@@ -12,11 +12,22 @@ A rede: `connected`, `kind` (`wifi`, `cellular`, `ethernet`, `other` ou `none`) 
 |---|---|---|---|
 | `interval` | Intervalo | número | De quanto em quanto tempo confere a rede, em segundos (onde o sistema não avisa). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `connected` | lógico | Há uma rede ligada. |
+| `kind` | um de: `none`, `wifi`, `cellular`, `ethernet`, `other` | O tipo da rede. |
+| `state` | um de: `none`, `local`, `internet` | `none`, `local` (rede sem internet) ou `internet`. |
+| `available` | lógico | O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_change` | a rede mudou: conectou, caiu ou trocou de tipo | — |  |
 
 ## Em código
 
@@ -31,8 +42,9 @@ E o handler, um método do form (`self.Network1` já é um `Network`):
 ```rust
 impl FrmPrincipal {
     pub fn network1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Network1.interval(ui);
-        self.Network1.set_interval(ui, atual + 10.0);
+        let connected = self.Network1.connected(ui);
+        let available = self.Network1.available(ui);
+        println!("connected: {connected}, available: {available}");
     }
 }
 ```

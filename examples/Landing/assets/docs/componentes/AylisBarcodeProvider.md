@@ -20,8 +20,8 @@ E o handler, um método do form (`self.AylisBarcodeProvider1` já é um `AylisBa
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.AylisBarcodeProvider1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("AylisBarcodeProvider1: on_show");
     }
 }
 ```

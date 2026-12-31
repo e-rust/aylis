@@ -55,6 +55,8 @@ pub struct Profile {
     pub push: Option<String>,
     /// O `beta-reports-active` do perfil de loja (o TestFlight o exige no app).
     pub beta_reports: bool,
+    /// O perfil tem a capacidade Associated Domains.
+    pub associated_domains: bool,
     /// As impressões SHA-1 (hexadecimal maiúsculo) dos certificados que o perfil aceita.
     pub certificates: Vec<String>,
 }
@@ -132,6 +134,7 @@ pub fn parse_profile(bytes: &[u8]) -> Result<Profile, String> {
         all_devices: plist.get("ProvisionsAllDevices").and_then(Value::as_bool).unwrap_or(false),
         development: entitlements.get("get-task-allow").and_then(Value::as_bool).unwrap_or(false),
         beta_reports: entitlements.get("beta-reports-active").and_then(Value::as_bool).unwrap_or(false),
+        associated_domains: entitlements.get("com.apple.developer.associated-domains").is_some(),
         push: entitlements.get("aps-environment").and_then(Value::as_str).map(str::to_string),
         certificates,
     })
@@ -349,8 +352,8 @@ pub fn signing(bundle: &str, udid: Option<&str>, push: bool, store: bool) -> Res
 // Os direitos e o pacote
 
 /// Os direitos (entitlements) do app assinado com o perfil: os que o iOS confere contra ele
-/// (a equipe, o app, o depurador) e o Push, se o app usa.
-pub fn entitlements(profile: &Profile, bundle: &str, push: bool) -> String {
+/// (a equipe, o app, o depurador), o Push, se o app usa, e os domínios associados.
+pub fn entitlements(profile: &Profile, bundle: &str, push: bool, domains: &[String]) -> String {
     let team = &profile.team;
     let mut body = format!(
         "  <key>application-identifier</key><string>{team}.{bundle}</string>\n  <key>com.apple.developer.team-identifier</key><string>{team}</string>\n  <key>get-task-allow</key><{}/>\n",
@@ -363,6 +366,10 @@ pub fn entitlements(profile: &Profile, bundle: &str, push: bool) -> String {
         if let Some(env) = &profile.push {
             body.push_str(&format!("  <key>aps-environment</key><string>{env}</string>\n"));
         }
+    }
+    if !domains.is_empty() {
+        let list: String = domains.iter().map(|d| format!("<string>{}</string>", crate::publish::xml_escape(d))).collect();
+        body.push_str(&format!("  <key>com.apple.developer.associated-domains</key><array>{list}</array>\n"));
     }
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n{body}</dict>\n</plist>\n")
 }
@@ -594,21 +601,23 @@ mod tests {
             .replace("<key>get-task-allow</key><true/>", "<key>get-task-allow</key><false/><key>beta-reports-active</key><true/>");
         let store = parse_profile(text.as_bytes()).unwrap();
         assert_eq!(store_profiles(vec![development, ad_hoc, store.clone()]).unwrap(), vec![store.clone()]);
-        let rights = entitlements(&store, "com.empresa.app", false);
+        let rights = entitlements(&store, "com.empresa.app", false, &[]);
         assert!(rights.contains("<key>get-task-allow</key><false/>") && rights.contains("<key>beta-reports-active</key><true/>"), "{rights}");
     }
 
     #[test]
     fn the_entitlements_follow_the_profile() {
         let profile = parse_profile(&profile_bytes("com.empresa.*", "2027-01-01T00:00:00Z", &[], true, b"c")).unwrap();
-        let text = entitlements(&profile, "com.empresa.app", true);
+        let text = entitlements(&profile, "com.empresa.app", true, &["webcredentials:empresa.com".into()]);
         assert!(text.contains("<string>AB12CD34EF.com.empresa.app</string>"), "{text}");
         assert!(text.contains("<key>get-task-allow</key><true/>"));
         assert!(text.contains("<key>aps-environment</key><string>development</string>"));
-        assert!(!entitlements(&profile, "com.empresa.app", false).contains("aps-environment"));
+        assert!(!entitlements(&profile, "com.empresa.app", false, &[]).contains("aps-environment"));
         // O que sai é um plist que o próprio leitor entende.
         let back = parse_plist(&text).unwrap();
         assert_eq!(back["com.apple.developer.team-identifier"], "AB12CD34EF");
+        assert_eq!(back["com.apple.developer.associated-domains"][0], "webcredentials:empresa.com");
+        assert!(!entitlements(&profile, "com.empresa.app", false, &[]).contains("associated-domains"));
     }
 
     #[test]

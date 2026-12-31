@@ -120,9 +120,8 @@ E o handler, um método do form (`self.RadioButton1` já é um `RadioButton`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn radio_button1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.RadioButton1.text(ui);
-        self.RadioButton1.set_text(ui, format!("{atual}!"));
+    pub fn radio_button1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::RadioButton, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

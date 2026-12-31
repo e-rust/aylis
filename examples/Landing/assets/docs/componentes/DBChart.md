@@ -138,7 +138,7 @@ impl FrmDBChartSales {
 | `animate` | Animar | lógico | Animação ao trocar os dados. |
 | `zoom` | Zoom | lógico | Roda do mouse aproxima, arrastar anda, duplo clique volta (eixo X). |
 | `sync` | Sincronizar com | componente | O `ChartSync` que liga este gráfico a outros pelo eixo X: o mouse aqui move o cursor de todos, e o zoom e a seleção por faixa mudam a janela de todos. |
-| `select_range` | Selecionar faixa | lógico | Arrastar no gráfico seleciona uma faixa do eixo X e aproxima nela (com o `sync`, muda a janela dos ligados); duplo clique volta ao eixo todo. Sem ele, com o `zoom`, arrastar anda. |
+| `select_range` | Selecionar faixa | lógico | Arrastar no gráfico seleciona uma faixa do eixo X e aproxima nela (com o `sync`, muda a janela dos ligados); duplo clique volta ao eixo todo, e Shift com o arrasto anda no eixo aproximado. Sem ele, com o `zoom`, arrastar anda. |
 
 ### Dados
 
@@ -170,7 +170,7 @@ impl FrmDBChartSales {
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_hover` | — | — |  |
+| `on_hover` | — | Ao passar o mouse |  |
 | `on_legend_click` | — | — |  |
 | `on_legend_hover` | — | — |  |
 
@@ -186,9 +186,8 @@ E o handler, um método do form (`self.DBChart1` já é um `DBChart`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn db_chart1_hover(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DBChart1.label_field(ui);
-        self.DBChart1.set_label_field(ui, format!("{atual}!"));
+    pub fn db_chart1_hover(&mut self, _ui: &mut Ui, _sender: crate::generated::DBChart, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

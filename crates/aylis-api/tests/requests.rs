@@ -132,13 +132,13 @@ fn the_address_behind_a_proxy_only_from_a_trusted_one() {
     assert_eq!([status("3.3.3.3"), status("3.3.3.3"), status("3.3.3.3"), status("3.3.3.3"), status("4.4.4.4")], [200, 200, 200, 429, 200]);
 
     for wrong in ["proxy", "10.0.0.0/33", "10.0.0.0/x", "::/129"] {
-        assert!(start(&mut app(json!({ "trusted_proxies": wrong }))).unwrap_err().contains(wrong), "{wrong}");
+        assert!(start(&mut app(json!({ "trusted_proxies": [wrong] }))).unwrap_err().contains(wrong), "{wrong}");
     }
 }
 
 #[test]
 fn the_number_of_a_request_is_the_same_everywhere() {
-    let mut ui = app(json!({ "trusted_proxies": "127.0.0.1" }));
+    let mut ui = app(json!({ "trusted_proxies": ["127.0.0.1"] }));
     let port = start(&mut ui).unwrap();
     let (a, b) = (get(port, "/api/quem", &[]), get(port, "/api/nada", &[]));
     assert_eq!(a.json()["id"], a.header("x-request-id"));

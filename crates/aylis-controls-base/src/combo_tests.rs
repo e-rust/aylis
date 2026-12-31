@@ -129,11 +129,11 @@ fn auto_searches_only_above_the_threshold() {
     let many = ComboBox { items: (0..11).map(|i| i.to_string()).collect(), ..Default::default() };
     assert!(many.searching(), "11 opções: pesquisa");
     assert!(!ComboBox { search: ComboSearch::Never, ..many }.searching());
-    // Com 3 opções, uma letra não abre a lista.
+    // Com 3 opções, uma letra não abre a lista: pula para a opção que começa com ela.
     let mut t = setup_with(ComboBox { items: aylis_core::texts(["Ana", "Beto", "Caio"]), ..Default::default() });
     t.type_text("b");
     assert!(!t.combo().is_open());
-    assert_eq!(t.combo().item_index, -1);
+    assert_eq!(t.combo().item_index, 1);
 }
 
 #[test]

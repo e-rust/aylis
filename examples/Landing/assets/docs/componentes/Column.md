@@ -176,8 +176,8 @@ E o handler, um método do form (`self.Column1` já é um `Column`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Column1.field_name(ui);
-        self.Column1.set_field_name(ui, format!("{atual}!"));
+        let atual = self.Column1.title(ui);
+        self.Column1.set_title(ui, format!("{atual}!"));
     }
 }
 ```

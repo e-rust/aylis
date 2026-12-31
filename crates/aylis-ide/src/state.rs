@@ -21,8 +21,6 @@ pub struct State {
     pub no_form: bool,
     /// Projeto aberto (sem projeto, a IDE edita forms soltos).
     pub project: Option<Project>,
-    /// O projeto que já teve as listas com `;` passadas a array ao salvar (sai em 30/12/2026).
-    pub lists_converted: Option<PathBuf>,
     /// O projeto aberto é de fora e ainda não foi confiado: nada dele roda (veja `trust.rs`).
     pub restricted: bool,
     /// Classe escolhida na paleta, esperando o clique no form.
@@ -87,6 +85,10 @@ pub struct State {
     pub devices: Vec<aylis_tools::env::AndroidDevice>,
     pub run_device: Option<String>,
     pub device_watch: Option<std::sync::Arc<crate::devices::Watch>>,
+    /// Os iPhones conectados a este Mac e o do Executar (`None`: o simulador).
+    pub iphones: Vec<aylis_tools::ios_device::Device>,
+    pub run_iphone: Option<aylis_tools::ios_device::Device>,
+    pub iphone_watch: Option<std::sync::Arc<crate::devices::IphoneWatch>>,
     /// Última verificação do ambiente (de cada plataforma, a conferida nesta sessão ou a
     /// guardada em disco).
     pub checks: Vec<aylis_tools::env::Check>,
@@ -164,6 +166,14 @@ pub struct State {
     pub leave_warned: bool,
     /// Form da linha do gerenciador de projeto em que o menu de contexto foi aberto.
     pub context_form: Option<String>,
+    /// O projeto do grupo dessa linha (`None`: o ativo).
+    pub context_project: Option<PathBuf>,
+    /// O grupo de projetos aberto ([`crate::group`]): o [`State::project`] é o ativo dele.
+    pub group: Option<aylis_project::group::ProjectGroup>,
+    /// Os outros projetos do grupo, com as abas como estavam.
+    pub parked: Vec<crate::group::Parked>,
+    /// O grupo e os projetos abertos na árvore (`group:`, `project:caminho`).
+    pub group_open: std::collections::HashSet<String>,
     /// As pastas abertas no painel do projeto (o painel é refeito a cada mudança): começam
     /// recolhidas, e abre-se o caminho até o item atual quando ele muda.
     pub project_tree_open: std::collections::HashSet<String>,
@@ -182,7 +192,6 @@ impl Default for State {
             no_form: false,
             active: 0,
             project: None,
-            lists_converted: None,
             restricted: false,
             pending: None,
             events_tab: false,
@@ -215,6 +224,9 @@ impl Default for State {
             devices: Vec::new(),
             run_device: None,
             device_watch: None,
+            iphones: Vec::new(),
+            run_iphone: None,
+            iphone_watch: None,
             checks: Vec::new(),
             env_loaded: false,
             env_fresh: Vec::new(),
@@ -250,6 +262,10 @@ impl Default for State {
             quit_confirmed: false,
             leave_warned: false,
             context_form: None,
+            context_project: None,
+            group: None,
+            parked: Vec::new(),
+            group_open: Default::default(),
             project_tree_open: Default::default(),
             project_tree_current: String::new(),
             inspector_key: 0,
@@ -364,9 +380,9 @@ impl State {
         (0..self.tabs.len()).find(|&i| self.tab(i).is_some_and(|d| d.form_name().eq_ignore_ascii_case(form)))
     }
 
-    /// Algum form aberto tem alterações não salvas.
+    /// Algum form aberto tem alterações não salvas (os dos outros projetos do grupo contam).
     pub fn any_modified(&self) -> bool {
-        (0..self.tabs.len()).any(|i| self.tab(i).is_some_and(|d| d.modified))
+        (0..self.tabs.len()).any(|i| self.tab(i).is_some_and(|d| d.modified)) || self.parked_docs().any(|d| d.modified)
     }
 
     /// Guarda nos recentes (o mais recente primeiro, sem repetir, até 10).

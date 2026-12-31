@@ -342,10 +342,17 @@ fn app_run(id: &str, main: &str) -> String {
     format!("#!/bin/sh\nHERE=\"$(dirname \"$(readlink -f \"$0\")\")\"\nexec \"$HERE/opt/{id}/{main}\" \"$@\"\n")
 }
 
+/// O ícone do AppImage de um projeto sem ícone: uma janela, sem marca nenhuma.
+const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="24" y="40" width="208" height="176" rx="20" fill="#3b82f6"/><path d="M40 88h176v96a16 16 0 0 1-16 16H56a16 16 0 0 1-16-16z" fill="#ffffff"/><circle cx="52" cy="64" r="8" fill="#ffffff"/><circle cx="78" cy="64" r="8" fill="#ffffff"/></svg>"##;
+
 /// O AppImage, pelo `appimagetool` (no PATH, ou em `AYLIS_APPIMAGETOOL`): a mesma árvore numa
 /// AppDir, com o `AppRun`, o `.desktop` e o ícone na raiz.
 fn appimage(project: &Project, t: &Tree, main: &str, out: &Path) -> Result<PathBuf, String> {
     only_linux("AppImage")?;
+    appimage_with(&std::env::var("AYLIS_APPIMAGETOOL").unwrap_or_else(|_| "appimagetool".into()), project, t, main, out)
+}
+
+fn appimage_with(program: &str, project: &Project, t: &Tree, main: &str, out: &Path) -> Result<PathBuf, String> {
     let id = package_id(project);
     let work = work_dir(out, "appimage-build")?;
     let dir = work.join(format!("{id}.AppDir"));
@@ -360,12 +367,16 @@ fn appimage(project: &Project, t: &Tree, main: &str, out: &Path) -> Result<PathB
         std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     }
     let (pngs, _) = icons(project);
-    let has_icon = pngs.iter().any(|(s, png)| *s == 256 && std::fs::write(dir.join(format!("{id}.png")), png).is_ok());
-    std::fs::write(dir.join(format!("{id}.desktop")), desktop(project, &id, has_icon.then_some(id.as_str()))).map_err(|e| e.to_string())?;
+    // O `appimagetool` recusa a imagem sem ícone: o projeto que não escolheu um leva o padrão.
+    let (icon, data) = match pngs.iter().find(|(s, _)| *s == 256) {
+        Some((_, png)) => (format!("{id}.png"), png.as_slice()),
+        None => (format!("{id}.svg"), DEFAULT_ICON.as_bytes()),
+    };
+    std::fs::write(dir.join(&icon), data).map_err(|e| format!("{icon}: {e}"))?;
+    std::fs::write(dir.join(format!("{id}.desktop")), desktop(project, &id, Some(&id))).map_err(|e| e.to_string())?;
     let image = out.join(format!("{}-{}-x86_64.AppImage", file_name(project.app_name()), project.version()));
-    let program = std::env::var("AYLIS_APPIMAGETOOL").unwrap_or_else(|_| "appimagetool".into());
     tool(
-        &program,
+        program,
         &[dir.as_os_str(), image.as_os_str()],
         &[("ARCH", "x86_64")],
         "baixe o appimagetool em https://github.com/AppImage/appimagetool/releases, dê chmod +x e ponha no PATH (ou em AYLIS_APPIMAGETOOL)",
@@ -384,6 +395,9 @@ pub fn flatpak_id(project: &Project) -> String {
     project.identifier()
 }
 
+/// A versão do runtime do Freedesktop: cada uma tem dois anos de correções (esta, até 09/2028).
+const FLATPAK_RUNTIME: &str = "26.08";
+
 /// O manifesto do `flatpak-builder`: a árvore de `stage` em `/app`, com a janela (Wayland e
 /// X11), a placa de vídeo, o som e as permissões de `flatpak_permissions`. Sem rede nem pastas
 /// do usuário por padrão (o que mexe em segurança nasce fechado); o diálogo de arquivos do
@@ -398,7 +412,7 @@ pub fn flatpak_manifest(project: &Project, stage: &str) -> String {
     let manifest = serde_json::json!({
         "app-id": flatpak_id(project),
         "runtime": "org.freedesktop.Platform",
-        "runtime-version": "24.08",
+        "runtime-version": FLATPAK_RUNTIME,
         "sdk": "org.freedesktop.Sdk",
         "command": package_id(project),
         "finish-args": args,
@@ -412,14 +426,9 @@ pub fn flatpak_manifest(project: &Project, stage: &str) -> String {
     serde_json::to_string_pretty(&manifest).unwrap_or_default()
 }
 
-/// O Flatpak, pelo `flatpak-builder` (o runtime vem do Flathub na primeira vez): a árvore em
-/// `/app` (o app em `/app/lib/<app>`, o atalho em `/app/bin`, o `.desktop` e os ícones com o
-/// nome do identificador, como o Flatpak pede) e um `.flatpak` instalável com `flatpak install`.
-fn flatpak(project: &Project, t: &Tree, main: &str, out: &Path) -> Result<PathBuf, String> {
-    only_linux("Flatpak")?;
+/// A árvore do app como o Flatpak a quer em `/app`, gravada em `stage`.
+fn flatpak_stage(project: &Project, t: &Tree, main: &str, stage: &Path) -> Result<(), String> {
     let (id, app_id) = (package_id(project), flatpak_id(project));
-    let work = work_dir(out, "flatpak-build")?;
-    let stage = work.join("stage");
     for (path, item) in &t.0 {
         let Item::File(data, mode) = item else { continue };
         let dest = if let Some(rest) = path.strip_prefix(&format!("opt/{id}/")) {
@@ -434,17 +443,31 @@ fn flatpak(project: &Project, t: &Tree, main: &str, out: &Path) -> Result<PathBu
         } else {
             data.clone()
         };
-        Tree(vec![(dest, Item::File(data, *mode))]).write_to(&stage)?;
+        Tree(vec![(dest, Item::File(data, *mode))]).write_to(stage)?;
     }
-    Tree(vec![(format!("bin/{id}"), Item::File(format!("#!/bin/sh\nexec /app/lib/{id}/{main} \"$@\"\n").into_bytes(), 0o755))]).write_to(&stage)?;
+    Tree(vec![(format!("bin/{id}"), Item::File(format!("#!/bin/sh\nexec /app/lib/{id}/{main} \"$@\"\n").into_bytes(), 0o755))]).write_to(stage)?;
+    Ok(())
+}
+
+/// O Flatpak, pelo `flatpak-builder` (o runtime vem do Flathub na primeira vez): a árvore em
+/// `/app` (o app em `/app/lib/<app>`, o atalho em `/app/bin`, o `.desktop` e os ícones com o
+/// nome do identificador, como o Flatpak pede) e um `.flatpak` instalável com `flatpak install`.
+fn flatpak(project: &Project, t: &Tree, main: &str, out: &Path) -> Result<PathBuf, String> {
+    only_linux("Flatpak")?;
+    let (id, app_id) = (package_id(project), flatpak_id(project));
+    let work = work_dir(out, "flatpak-build")?;
+    let stage = work.join("stage");
+    flatpak_stage(project, t, main, &stage)?;
     let manifest = work.join(format!("{app_id}.json"));
     std::fs::write(&manifest, flatpak_manifest(project, &stage.display().to_string())).map_err(|e| e.to_string())?;
     let (build, repo) = (work.join("build"), work.join("repo"));
     let repo_arg = format!("--repo={}", repo.display());
+    // Sem isto, o `flatpak-builder` deixa um `.flatpak-builder` na pasta de quem chamou.
+    let state_arg = format!("--state-dir={}", work.join("state").display());
     let install = "instale o flatpak e o flatpak-builder (sudo dnf install flatpak flatpak-builder, ou sudo apt install flatpak flatpak-builder) e o Flathub: flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo";
     tool(
         "flatpak-builder",
-        &["--user".as_ref(), "--force-clean".as_ref(), "--install-deps-from=flathub".as_ref(), repo_arg.as_ref(), build.as_os_str(), manifest.as_os_str()],
+        &["--user".as_ref(), "--force-clean".as_ref(), "--install-deps-from=flathub".as_ref(), repo_arg.as_ref(), state_arg.as_ref(), build.as_os_str(), manifest.as_os_str()],
         &[],
         install,
     )?;
@@ -494,6 +517,79 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
         let p = aylis_project::create(&base, "Minha_Loja").unwrap();
         (base, p)
+    }
+
+    /// O AppImage com um `appimagetool` de mentira, que guarda a AppDir como a recebeu: o `AppRun`
+    /// abre o app por um link de outra pasta, com os argumentos, e o `.desktop` da raiz é válido.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_app_dir_opens_the_app_from_another_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let (base, p) = project("appdir");
+        let script = |name: &str, text: &str| {
+            let path = base.join(name);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            path
+        };
+        let app = script("app", "#!/bin/sh\necho \"abriu $1\"\n");
+        let fake = script("tool", "#!/bin/sh\n[ \"$ARCH\" = x86_64 ] && cp -a \"$1\" \"$2\"\n");
+        let t = tree(&p, &[("Minha_Loja".into(), app)], "Minha_Loja").unwrap();
+        let out = base.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let image = appimage_with(&fake.display().to_string(), &p, &t, "Minha_Loja", &out).unwrap();
+        let link = base.join("atalho");
+        std::os::unix::fs::symlink(image.join("AppRun"), &link).unwrap();
+        let ran = std::process::Command::new(&link).arg("um dois").current_dir("/").output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "abriu um dois\n", "{}", String::from_utf8_lossy(&ran.stderr));
+        let desktop = image.join(format!("{}.desktop", package_id(&p)));
+        assert!(desktop.is_file());
+        if let Ok(checked) = std::process::Command::new("desktop-file-validate").arg(&desktop).output() {
+            assert!(checked.status.success(), "{}", String::from_utf8_lossy(&checked.stdout));
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// O `appimagetool` de verdade recusa a AppDir sem ícone ("Icon entry not found in desktop file"),
+    /// e o projeto pode não ter escolhido um: o `.desktop` da raiz sempre aponta para um ícone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_app_dir_has_an_icon_even_when_the_project_has_none() {
+        use std::os::unix::fs::PermissionsExt;
+        let (base, p) = project("appicon");
+        let _ = std::fs::remove_file(p.dir().join(aylis_build::APP_ICON));
+        assert!(p.publish.icon.is_empty() && icons(&p).0.is_empty(), "o projeto do teste não tem ícone");
+        let app = base.join("app");
+        std::fs::write(&app, "#!/bin/sh\n").unwrap();
+        let fake = base.join("tool");
+        std::fs::write(&fake, "#!/bin/sh\ncp -a \"$1\" \"$2\"\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let t = tree(&p, &[("Minha_Loja".into(), app)], "Minha_Loja").unwrap();
+        let out = base.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let image = appimage_with(&fake.display().to_string(), &p, &t, "Minha_Loja", &out).unwrap();
+        let id = package_id(&p);
+        let desktop = std::fs::read_to_string(image.join(format!("{id}.desktop"))).unwrap();
+        assert!(desktop.contains(&format!("\nIcon={id}\n")), "{desktop}");
+        let svg = std::fs::read(image.join(format!("{id}.svg"))).unwrap();
+        assert!(crate::icons::Icon::from_bytes(&svg, true).is_ok(), "o ícone padrão abre");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_flatpak_tree_uses_the_app_identifier() {
+        let (base, p) = project("flatstage");
+        std::fs::write(base.join("app"), "#!/bin/sh\n").unwrap();
+        let t = tree(&p, &[("Minha_Loja".into(), base.join("app"))], "Minha_Loja").unwrap();
+        let stage = base.join("stage");
+        flatpak_stage(&p, &t, "Minha_Loja", &stage).unwrap();
+        let (id, app_id) = (package_id(&p), flatpak_id(&p));
+        assert!(stage.join(format!("lib/{id}/Minha_Loja")).is_file() && stage.join(format!("bin/{id}")).is_file());
+        // O Flatpak só exporta o `.desktop` e os ícones com o nome do identificador.
+        let desktop = std::fs::read_to_string(stage.join(format!("share/applications/{app_id}.desktop"))).unwrap();
+        assert!(desktop.contains(&format!("\nExec={id}\n")), "{desktop}");
+        assert!(!desktop.contains("/usr/bin") && !desktop.contains(&format!("Icon={id}\n")), "{desktop}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     /// Um arquivo de dentro do `data.tar.gz` de um `.deb` (`None`: não está).

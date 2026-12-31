@@ -92,6 +92,10 @@ type OverlayFn = dyn Fn(&mut dyn Canvas, &PaintCtx<'_>, &ImageSpace);
 ///
 /// Na IDE (modo de design), sem imagem, mostra um contorno tracejado para ser encontrada.
 ///
+/// A imagem que não existe ou não abre dispara o `on_error` com o caminho dela (vazio: a posta
+/// pelo código), uma vez por imagem, quando o controle aparece; a do `fallback_image`, se houver,
+/// entra no lugar.
+///
 /// Com `zoomable` (decidido em 14/11; desligado para o ícone e o logo não reagirem), a pinça
 /// amplia de 1x ao `max_zoom` em volta dos dedos e os dois dedos arrastam; ampliada, um dedo
 /// também arrasta (sem ampliar, o arrasto vai para a rolagem de fora), e o Ctrl+roda amplia em
@@ -119,6 +123,9 @@ pub struct ImageView {
     /// Caminho do arquivo, relativo à pasta do projeto (só os do projeto; um do disco, pelo
     /// [`ImageView::set_image_file`]).
     pub image: String,
+    /// A imagem do app mostrada quando não há `image` ou quando ela não abre (a silhueta de quem
+    /// não tem foto); vazio: nada aparece.
+    pub fallback_image: String,
     /// Como a imagem ocupa o controle: `contain` (inteira, mantendo a proporção), `cover`
     /// (cobre, cortando as bordas), `stretch` (estica), `center` ou `original` (tamanho real).
     pub fit: ImageFit,
@@ -163,6 +170,10 @@ pub struct ImageView {
     painted: Cell<Option<(u64, aylis_core::SizeF)>>,
     /// O desenho do app por cima da imagem.
     overlay: Option<Box<OverlayFn>>,
+    /// A `fallback_image` lida: (caminho, imagem).
+    fallback: RefCell<Option<(String, Option<Image>)>>,
+    /// A imagem que falhou e já foi avisada no `on_error`: o caminho, ou o id da posta pelo código.
+    failed: RefCell<Option<(String, u64)>>,
 }
 
 impl Default for ImageView {
@@ -170,6 +181,7 @@ impl Default for ImageView {
         Self {
             base: ControlBase::default(),
             image: String::new(),
+            fallback_image: String::new(),
             fit: ImageFit::default(),
             radius: 0.0,
             zoomable: false,
@@ -190,6 +202,8 @@ impl Default for ImageView {
             loaded: RefCell::default(),
             painted: Cell::default(),
             overlay: None,
+            fallback: RefCell::default(),
+            failed: RefCell::default(),
         }
     }
 }
@@ -440,6 +454,36 @@ impl ImageView {
         frame
     }
 
+    /// Avisa (o `on_error`) da imagem que não abriu, uma vez. O evento sai depois da pintura.
+    fn report_failure(&self, ctx: &PaintCtx<'_>) {
+        let key = match &self.picture {
+            Some(p) => (String::new(), p.id()),
+            None => (self.image.clone(), 0),
+        };
+        if self.failed.borrow().as_ref() == Some(&key) {
+            return;
+        }
+        let (id, path) = (ctx.id, key.0.clone());
+        *self.failed.borrow_mut() = Some(key);
+        ctx.ui.poster().post(move |ui| {
+            if ui.contains(id) {
+                ui.fire(id, "on_error", &EventArgs::Text(path));
+            }
+        });
+    }
+
+    /// A `fallback_image`, lida uma vez.
+    fn fallback(&self, ctx: &PaintCtx<'_>) -> Option<Image> {
+        if self.fallback_image.is_empty() {
+            return None;
+        }
+        let mut read = self.fallback.borrow_mut();
+        if read.as_ref().is_none_or(|(path, _)| *path != self.fallback_image) {
+            *read = Some((self.fallback_image.clone(), ctx.resource_image(&self.fallback_image)));
+        }
+        read.as_ref().and_then(|(_, image)| image.clone())
+    }
+
     fn current(&self, ctx: &PaintCtx<'_>) -> Option<Image> {
         if let Some(p) = &self.picture {
             return Some(p.clone());
@@ -485,6 +529,7 @@ impl Component for ImageView {
 
     properties! {
         image: String => "Appearance",
+        fallback_image: String => "Appearance",
         fit: ImageFit => "Appearance",
         radius: f32 => "Appearance",
         zoomable: bool => "Behavior",
@@ -494,7 +539,7 @@ impl Component for ImageView {
         zoom_bounds: ZoomBounds => "Behavior",
         animate: bool => "Appearance",
         image_quality: aylis_core::ImageQuality => "Appearance";
-        events: on_transform: ()
+        events: on_transform: (), on_error: String
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -680,6 +725,17 @@ impl Component for ImageView {
         let image = self.current(ctx).map(|i| self.frame_of(i, ctx));
         let size = image.as_ref().and_then(|i| canvas.image_size(i));
         let (Some(image), Some(size)) = (image, size) else {
+            if !ctx.design && (self.picture.is_some() || !self.image.is_empty()) {
+                self.report_failure(ctx);
+            }
+            if let Some((other, size)) = self.fallback(ctx).and_then(|i| canvas.image_size(&i).map(|s| (i, s))) {
+                let (src, dest) = self.fit.place(size, r);
+                canvas.save();
+                canvas.clip_round_rect(r, self.radius);
+                aylis_core::canvas::draw_image_with(canvas, self.image_quality, &other, src, dest, 1.0);
+                canvas.restore();
+                return;
+            }
             if ctx.design {
                 let color = ctx.theme.color("text_muted").with_opacity(0.6);
                 canvas.stroke_rect(r.inflate(-0.5), self.radius, &Stroke::new(color, 1.0).dashed(vec![4.0, 3.0]));
@@ -687,6 +743,7 @@ impl Component for ImageView {
             return;
         };
         self.painted.set(Some((image.id(), size)));
+        *self.failed.borrow_mut() = None;
         let (src, dest) = self.destination(size, r);
         canvas.save();
         if self.radius > 0.0 {

@@ -62,6 +62,7 @@ impl ApiMetric {
 /// Os contadores de uma rota.
 #[derive(Default)]
 pub(crate) struct Counters {
+    #[cfg_attr(not(feature = "stats"), allow(dead_code))]
     pub name: Arc<str>,
     requests: AtomicU64,
     refused: AtomicU64,

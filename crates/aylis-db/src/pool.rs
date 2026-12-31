@@ -171,9 +171,9 @@ impl DbPool {
         DbPool::new(self.0.driver.clone(), self.0.target.clone(), settings)
     }
 
-    /// Uma conexão só, sem o prazo dos comandos, para atualizar o banco.
-    pub(crate) fn unlimited(&self) -> DbPool {
-        let target = DbSettings { statement_timeout: Duration::ZERO, ..self.0.target.clone() };
+    /// Uma conexão só, com outro prazo para os comandos (zero: nenhum), para atualizar o banco.
+    pub(crate) fn single(&self, statement_timeout: Duration) -> DbPool {
+        let target = DbSettings { statement_timeout, ..self.0.target.clone() };
         let settings = DbPoolSettings { size: 1, min: 0, session: Vec::new(), log: DbLog::Off, ..self.0.settings.clone() };
         DbPool::new(self.0.driver.clone(), target, settings)
     }
@@ -218,7 +218,7 @@ impl DbPool {
         }
     }
 
-    /// O banco deste pool: `postgres`, `mysql`, `sqlserver` ou `sqlite`.
+    /// O banco deste pool: `postgres`, `mysql`, `sqlserver`, `firebird`, `oracle` ou `sqlite`.
     pub fn dialect(&self) -> &'static str {
         self.0.dialect.name
     }

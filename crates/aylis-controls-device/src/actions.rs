@@ -260,6 +260,18 @@ pub(crate) fn drain_action_events(ui: &mut Ui) {
     *pending = keep;
 }
 
+/// Entrega um evento que veio pelo push (a chamada do iOS). O componente pode ainda não existir
+/// (o app abrindo pela chamada): tenta de novo por um tempo.
+pub(crate) fn deliver_event(ui: &mut Ui, event: ActionEvent, tries: u32) {
+    match ui.find_path(&event.component) {
+        Some(id) => ui.poster().post(move |ui| deliver(ui, id, event)),
+        None if tries < PENDING_TRIES => {
+            ui.set_timeout(250, move |ui| deliver_event(ui, event, tries + 1));
+        }
+        None => {}
+    }
+}
+
 fn deliver(ui: &mut Ui, id: ComponentId, event: ActionEvent) {
     let data = event.data.clone();
     if let Some(t) = ui.get_mut::<PushTrigger>(id) {
@@ -319,8 +331,10 @@ fn deliver(ui: &mut Ui, id: ComponentId, event: ActionEvent) {
 /// - `replace_default`: a notificação comum da mensagem não aparece (a ação cuida).
 ///
 /// No Android a regra vale com o app fechado (fica gravada no aparelho e o próprio sistema
-/// executa a ação: com o `BackgroundService`, o serviço sobe e roda a lógica sem tela); nas
-/// outras plataformas, com o app aberto. Uma ação do app (que não seja o `WakeAppAction`, o
+/// executa a ação: com o `BackgroundService`, o serviço sobe e roda a lógica sem tela). No iOS,
+/// vale com o app fechado para o `SystemCall` e o `WakeAppAction`, pelo push de chamada (o
+/// `call_token` do `PushNotifications`): todo push desses tem de casar com uma regra de chamada,
+/// ou o sistema mostra uma que acaba na hora. No resto, com o app aberto. Uma ação do app (que não seja o `WakeAppAction`, o
 /// `NotifyAction` nem o `BackgroundService`) roda só com o app aberto, em todas. O `on_trigger`
 /// traz os dados quando o app roda.
 pub struct PushTrigger {
@@ -349,6 +363,7 @@ impl Default for PushTrigger {
 }
 
 impl PushTrigger {
+    /// Os dados com que a ação rodou por último, em JSON.
     pub fn data(&self) -> String {
         self.data.clone()
     }
@@ -438,6 +453,27 @@ impl aylis_core::Timed for PushTrigger {
     }
 }
 
+/// Os dados são um objeto JSON (`{"kind": "call"}`)? Vazio vale: não há dados.
+pub(crate) fn is_data_object(data: &str) -> bool {
+    data.trim().is_empty() || serde_json::from_str::<serde_json::Value>(data).is_ok_and(|v| v.is_object())
+}
+
+/// O aviso dos dados que não são um objeto JSON: os `{chave}` ficariam vazios em silêncio.
+fn bad_data() -> String {
+    aylis_core::messages::t("os dados não são um objeto JSON: os textos com {chave} ficam vazios e os filtros não casam")
+}
+
+/// A mensagem do push chegou com dados que não são um objeto JSON: os `PushTrigger` dela avisam
+/// no `on_error` (o filtro não acha chave nenhuma).
+pub(crate) fn report_bad_data(ui: &mut Ui, source: ComponentId) {
+    let triggers: Vec<ComponentId> = ui.components().filter(|&id| ui.get::<PushTrigger>(id).is_some_and(|t| t.active && t.source == Some(source))).collect();
+    for id in triggers {
+        ui.poster().post(move |ui| {
+            ui.fire(id, "on_error", &EventArgs::Text(bad_data()));
+        });
+    }
+}
+
 /// Com o app aberto, onde a plataforma não executa as regras: a mensagem que chegou passa
 /// pelos `PushTrigger` ligados ao `source`. Devolve se algum pediu para não mostrar a
 /// notificação comum.
@@ -486,14 +522,17 @@ pub(crate) fn all_rules(ui: &Ui) -> String {
 /// bloqueada ou apagada, o app abre direto no `form`.
 ///
 /// Eventos: `on_open` (o app abriu pela ação, com os dados), `on_button` (o id do botão),
-/// `on_timeout` (passou o `timeout` sem resposta) e `on_error` (sem saída de som: a ação
-/// continua, sem tocar). `stop()` para o toque, tira a notificação e deixa de mostrar o app
+/// `on_timeout` (passou o `timeout` sem resposta) e `on_error` (sem saída de som, ou os dados
+/// não são um objeto JSON: a ação continua). `stop()` para o toque, tira a notificação e deixa de mostrar o app
 /// por cima do bloqueio: chame ao atender ou ao encerrar.
 ///
 /// Android: a notificação de tela cheia (`USE_FULL_SCREEN_INTENT`; no Android 14, a Play
 /// Store só libera para apps de chamada e alarme), com o estilo de chamada do Android 12+
 /// (`call_style`, com os botões `answer` e `reject`/`decline`) e o toque repetindo até a
-/// resposta. Nas outras plataformas, com o app aberto: mostra o form, traz a janela para a
+/// resposta. iOS: por um `PushTrigger`, o push de chamada (mandado ao `call_token` do
+/// `PushNotifications`) mostra a ação como uma chamada do sistema, com o app fechado e por cima
+/// da tela bloqueada; atender dá o `on_open` e o botão `answer`, recusar dá o `reject`/`decline`,
+/// e o `stop()` a encerra. Nas outras plataformas, com o app aberto: mostra o form, traz a janela para a
 /// frente, avisa por uma notificação comum e toca o `ringtone` em repetição pelo
 /// [`RingtoneService`](aylis_core::platform::RingtoneService) (no Windows, no Linux e no macOS,
 /// o do `aylis-media`: o toque do sistema ou um sintetizado) até o `stop()`, o `timeout` ou a
@@ -555,9 +594,11 @@ impl Default for WakeAppAction {
 }
 
 impl WakeAppAction {
+    /// Os dados com que a ação rodou por último, em JSON.
     pub fn data(&self) -> String {
         self.data.clone()
     }
+    /// A ação espera a resposta (tocando).
     pub fn running(&self) -> bool {
         self.running
     }
@@ -588,6 +629,9 @@ impl WakeAppAction {
         let path = ctx.ui.path_of(ctx.id);
         self.data = data.to_string();
         self.running = true;
+        if !is_data_object(data) {
+            ctx.fire("on_error", EventArgs::Text(bad_data()));
+        }
         if let Some(service) = ctx.ui.services_mut().actions.as_mut() {
             return service.execute(&self.spec(&path, ""), data);
         }
@@ -634,6 +678,10 @@ impl WakeAppAction {
             service.stop(&path);
         } else if let Some(service) = ctx.ui.services_mut().notifications.as_mut() {
             let _ = service.cancel(notification_id(&path));
+        }
+        // iOS: a chamada que o push mostrou.
+        if let Some(service) = ctx.ui.services_mut().push.as_mut() {
+            service.stop_action(&path);
         }
         if let Some(service) = ctx.ui.services_mut().ringtone.as_mut() {
             service.stop(&path);
@@ -729,7 +777,8 @@ impl aylis_core::Timed for WakeAppAction {
 /// (modelos: `{chave}` vira o valor nos dados; a imagem é um asset, um arquivo ou, no
 /// Android, um endereço `https`), no canal e com a prioridade escolhidos, e os botões
 /// (`buttons`, a lista de `{"id", "text"}` em JSON; os de `open_buttons` abrem o app, `*`: todos). Eventos:
-/// `on_click` (o toque no corpo, com os dados) e `on_button` (o id do botão). `stop()` tira a
+/// `on_click` (o toque no corpo, com os dados), `on_button` (o id do botão) e `on_error` (os
+/// dados não são um objeto JSON: a notificação sai com os `{chave}` vazios). `stop()` tira a
 /// notificação.
 ///
 /// Conversa (um app de mensagens): um botão com `reply` abre um campo de resposta na
@@ -806,6 +855,7 @@ impl Default for NotifyAction {
 }
 
 impl NotifyAction {
+    /// Os dados com que a ação rodou por último, em JSON.
     pub fn data(&self) -> String {
         self.data.clone()
     }
@@ -886,6 +936,9 @@ impl NotifyAction {
 
     fn execute(&mut self, ctx: &mut EventCtx<'_>, data: &str) -> Result<(), String> {
         self.data = data.to_string();
+        if !is_data_object(data) {
+            ctx.fire("on_error", EventArgs::Text(bad_data()));
+        }
         let path = ctx.ui.path_of(ctx.id);
         let png = self.image_bytes(ctx.ui, data);
         if ctx.ui.services().actions.is_some() {
@@ -948,7 +1001,7 @@ impl Component for NotifyAction {
         user_name: String => "Behavior",
         conversation_title: String => "Behavior",
         shortcut_id: String => "Behavior";
-        events: on_click: String, on_button: String, on_reply: NotificationReply;
+        events: on_click: String, on_button: String, on_reply: NotificationReply, on_error: String;
         computed: data: String => data / set_s
     }
 

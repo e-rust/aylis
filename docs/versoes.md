@@ -24,6 +24,10 @@ O Aylis, a IDE e o `aylis-tool` moram no mesmo repositório, e cada um tem o nú
 A release `latest` do GitHub é sempre a da IDE: o botão de baixar do aviso de versão nova leva a ela. As outras
 duas saem com `gh release create --latest=false`. As IDEs já instaladas ignoram as tags que não começam por `v`.
 
+A release da `tool` leva também o que o Aylis monta e o `resources/packages.lock.json` manda baixar dela (o Skia
+do Windows sem a DLL e o do Android de 32 bits). Uma release com esses arquivos não se apaga: as versões
+seguintes continuam baixando dela.
+
 O `aylis-tool ci-ios` grava no workflow a tag do `aylis-tool` que o gerou, então a tag da `tool` precisa
 existir antes de alguém usar essa versão.
 

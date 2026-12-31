@@ -29,9 +29,8 @@ E o handler, um método do form (`self.Path1` já é um `Path`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Path1.stroke_width(ui);
-        self.Path1.set_stroke_width(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Path1: on_show");
     }
 }
 ```

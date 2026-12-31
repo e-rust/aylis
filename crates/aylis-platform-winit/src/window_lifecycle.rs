@@ -453,6 +453,10 @@ impl App {
         if self.form_opacity(form) < 1.0 {
             crate::window_reports::set_window_opacity(&window, self.form_opacity(form));
         }
+        #[cfg(target_os = "macos")]
+        if self.form_opacity(form) < 1.0 {
+            crate::mac_window::set_opacity(&window, self.form_opacity(form));
+        }
         // No X11, a janela de um form aberto por outro é "transitória" dele (fica por cima dele e,
         // na maioria dos gerenciadores, minimiza junto), como a dona no Windows.
         #[cfg(all(target_os = "linux", not(target_os = "android")))]
@@ -540,6 +544,7 @@ impl App {
             uncloak_after_draw: false,
             clipped_monitor: false,
             options_pending: false,
+            first_frame_waits: false,
         });
         let index = self.windows.len() - 1;
         // As que esperavam por esta janela como dona (veja `reown_windows_of`).
@@ -569,7 +574,19 @@ impl App {
         // O primeiro quadro, e só então a janela aparece (sem o branco da abertura).
         #[cfg(not(web))]
         if reveal {
-            if let Err(e) = self.redraw(index) {
+            // No Wayland com a moldura do winit (o GNOME), ela só é desenhada no laço de eventos, logo
+            // antes do `RedrawRequested`. Um quadro pintado aqui sairia sem ela, o compositor tomaria a
+            // janela por mais baixa que o pedido, e o form nascia 35 px menor. Lá a janela já só
+            // aparece com o primeiro quadro.
+            #[cfg(all(target_os = "linux", not(target_os = "android")))]
+            let wait = self.windows.get(index).is_some_and(|w| crate::window_reports::is_wayland_window(&w.window));
+            #[cfg(not(all(target_os = "linux", not(target_os = "android"))))]
+            let wait = false;
+            if wait {
+                let w = &mut self.windows[index];
+                w.first_frame_waits = true;
+                w.window.request_redraw();
+            } else if let Err(e) = self.redraw(index) {
                 self.ui.report(&aylis_core::activity::Activity::Custom { name: "primeiro_quadro", value: &e.to_string() });
             }
             if let Some(w) = self.windows.get(index) {

@@ -140,9 +140,8 @@ E o handler, um método do form (`self.DataSource1` já é um `DataSource`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn data_source1_data_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DataSource1.auto_edit(ui);
-        self.DataSource1.set_auto_edit(ui, !atual);
+    pub fn data_source1_data_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DataSource1: on_data_change");
     }
 }
 ```

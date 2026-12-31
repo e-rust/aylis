@@ -25,9 +25,8 @@ E o handler, um método do form (`self.TileServerProvider1` já é um `TileServe
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TileServerProvider1.url(ui);
-        self.TileServerProvider1.set_url(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TileServerProvider1: on_show");
     }
 }
 ```

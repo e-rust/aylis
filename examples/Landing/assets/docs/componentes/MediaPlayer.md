@@ -23,10 +23,10 @@ Toca áudio sem tela (sons, música).
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_ready` | — | — |  |
-| `on_end` | — | — |  |
-| `on_error` | — | — |  |
-| `on_audio_focus_change` | — | — |  |
+| `on_ready` | o arquivo abriu: a duração já vale e o `play` começa na hora | — |  |
+| `on_end` | tocou até o fim (com `looping`, não chega) | — |  |
+| `on_error` | o arquivo não abriu ou parou no meio, com o motivo | Ao falhar |  |
+| `on_audio_focus_change` | outro app tomou ou devolveu a vez do som, ou o fone saiu (com `audio_focus`) | — |  |
 
 ## Em código
 
@@ -41,8 +41,10 @@ E o handler, um método do form (`self.MediaPlayer1` já é um `MediaPlayer`):
 ```rust
 impl FrmPrincipal {
     pub fn media_player1_ready(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.MediaPlayer1.file(ui);
-        self.MediaPlayer1.set_file(ui, format!("{atual}!"));
+        // O arquivo abriu: a duração já vale.
+        let duration = self.MediaPlayer1.duration(ui);
+        println!("{duration:.1} s");
+        self.MediaPlayer1.play(ui);
     }
 }
 ```

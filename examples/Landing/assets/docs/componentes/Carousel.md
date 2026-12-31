@@ -45,9 +45,8 @@ E o handler, um método do form (`self.Carousel1` já é um `Carousel`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn carousel1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Carousel1.index(ui);
-        self.Carousel1.set_index(ui, atual + 1);
+    pub fn carousel1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Carousel, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

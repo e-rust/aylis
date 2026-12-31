@@ -20,8 +20,8 @@ E o handler, um método do form (`self.PostgresDriver1` já é um `PostgresDrive
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.PostgresDriver1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("PostgresDriver1: on_show");
     }
 }
 ```

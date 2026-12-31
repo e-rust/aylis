@@ -26,7 +26,7 @@ Aviso em faixa (alerta): ícone, título e texto, com a cor da variante (`info` 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_close` | o × foi apertado e solto (ou Enter, Espaço ou Esc com o foco): a faixa já sumiu | — |  |
+| `on_close` | o × foi apertado e solto (ou Enter, Espaço ou Esc com o foco): a faixa já sumiu | Ao fechar |  |
 
 ## Em código
 
@@ -41,8 +41,8 @@ E o handler, um método do form (`self.Banner1` já é um `Banner`):
 ```rust
 impl FrmPrincipal {
     pub fn banner1_close(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Banner1.title(ui);
-        self.Banner1.set_title(ui, format!("{atual}!"));
+        let atual = self.Banner1.text(ui);
+        self.Banner1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

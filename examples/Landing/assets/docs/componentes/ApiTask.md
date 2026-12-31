@@ -27,9 +27,8 @@ E o handler, um método do form (`self.ApiTask1` já é um `ApiTask`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ApiTask1.handler(ui);
-        self.ApiTask1.set_handler(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ApiTask1: on_show");
     }
 }
 ```

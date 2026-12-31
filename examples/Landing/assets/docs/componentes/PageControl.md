@@ -2,7 +2,7 @@
 
 ![PageControl](img/PageControl.png)
 
-Pontos de página (o "page control" do iOS): `count` pontos, o atual (`index`) destacado; clicar num lado anda uma página (`on_change`). No iOS 26 fica numa cápsula de vidro; no Material, o atual vira um traço.
+Pontos de página (o "page control" do iOS): `count` pontos, o atual (`index`) destacado; clicar num lado anda uma página (`on_change`). No iOS 26 fica numa cápsula de vidro; no Material, o atual vira um traço. O leitor de tela vê cada ponto ("2 de 5").
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -137,9 +137,8 @@ E o handler, um método do form (`self.PageControl1` já é um `PageControl`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn page_control1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PageControl1.count(ui);
-        self.PageControl1.set_count(ui, atual + 1);
+    pub fn page_control1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::PageControl, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

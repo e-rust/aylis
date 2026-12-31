@@ -3,13 +3,20 @@
 //! dela (botões, busca, abas) ficam à esquerda dos botões padrão. Arrastar a barra move a
 //! janela e o duplo clique maximiza, como a do sistema. No Windows 11, o mouse parado no botão
 //! maximizar abre o menu de layouts do próprio sistema (Snap), como na barra do Windows.
+//!
+//! Com `can_focus` ligado, a barra entra no Tab: as setas escolhem o botão e Enter ou Espaço o
+//! apertam. Com `window_menu`, o botão direito na barra e o Alt+Espaço abrem o menu da janela do
+//! sistema.
 
 use std::cell::Cell;
 
 use aylis_core::{
-    Brush, Canvas, Color, Component, ControlBase, EventCtx, PaintCtx, PointF, PointerButton, PointerEvent, PropValue, RectF, Stroke,
+    Brush, Canvas, Color, Component, ControlBase, EventCtx, Key, KeyEvent, PaintCtx, PointF, PointerButton, PointerEvent, PropValue, RectF, Stroke,
     WindowCommand, properties,
 };
+
+use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
+use aylis_core::messages::t;
 
 use crate::leaf_control;
 
@@ -20,6 +27,16 @@ enum Part {
     Minimize,
     Maximize,
     Close,
+}
+
+impl Part {
+    fn command(self) -> WindowCommand {
+        match self {
+            Self::Minimize => WindowCommand::Minimize,
+            Self::Maximize => WindowCommand::ToggleMaximize,
+            Self::Close => WindowCommand::Close,
+        }
+    }
 }
 
 /// Barra de título própria.
@@ -37,8 +54,14 @@ pub struct TitleBar {
     pub show_maximize: bool,
     /// Mostra o botão fechar.
     pub show_close: bool,
+    /// O menu da janela do sistema (restaurar, mover, tamanho, minimizar, maximizar, fechar) no
+    /// botão direito da barra e no Alt+Espaço, como na barra do Windows. Vale no Windows e no
+    /// Wayland; o X11 e o macOS não deixam o app abri-lo.
+    pub window_menu: bool,
     hover: Cell<Option<Part>>,
     pressed: Cell<Option<Part>>,
+    /// O botão escolhido pelo teclado (a posição entre os visíveis).
+    focus: usize,
 }
 
 impl Default for TitleBar {
@@ -52,8 +75,10 @@ impl Default for TitleBar {
             show_minimize: true,
             show_maximize: true,
             show_close: true,
+            window_menu: false,
             hover: Cell::new(None),
             pressed: Cell::new(None),
+            focus: 0,
         };
         bar.sync_padding();
         bar
@@ -86,6 +111,13 @@ impl TitleBar {
         ctx.ui.set_maximize_button(ctx.id, rect);
     }
 
+    /// Pede à janela o menu do sistema no ponto `at` da barra.
+    fn open_window_menu(&self, ctx: &mut EventCtx<'_>, at: PointF) {
+        let b = self.base.bounds();
+        let p = ctx.ui.to_form(ctx.id, RectF::new(b.x + at.x, b.y + at.y, 0.0, 0.0));
+        ctx.ui.window_command(ctx.id, WindowCommand::ShowMenu(p.x.round() as i32, p.y.round() as i32));
+    }
+
     /// O lado do ícone, quadrado, da altura do texto com folga, na altura `height` da barra.
     fn icon_side(height: f32) -> f32 {
         (height - 16.0).clamp(12.0, 20.0)
@@ -96,6 +128,31 @@ impl TitleBar {
         let n = [self.show_minimize, self.show_maximize, self.show_close].iter().filter(|b| **b).count();
         let p = self.base.padding();
         self.base.set_padding([p.left, p.top, BUTTON * n as f32 + 4.0, p.bottom]);
+    }
+}
+
+/// Os três botões para o leitor de tela.
+impl aylis_core::AccessibleItems for TitleBar {
+    fn access_items(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId) -> Vec<AccessItem> {
+        let maximized = ui.is_maximized(ui.root_of(id));
+        self.buttons(RectF::from_size(self.base.bounds().size()))
+            .into_iter()
+            .map(|(part, rect)| {
+                let name = match part {
+                    Part::Minimize => "Minimizar",
+                    Part::Maximize if maximized => "Restaurar",
+                    Part::Maximize => "Maximizar",
+                    Part::Close => "Fechar",
+                };
+                AccessItem::new(ItemRole::Button, t(name)).rect(rect)
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        let Some((part, _)) = self.buttons(RectF::from_size(self.base.bounds().size())).into_iter().nth(index) else { return false };
+        ctx.ui.window_command(ctx.id, part.command());
+        true
     }
 }
 
@@ -117,7 +174,48 @@ impl Component for TitleBar {
         icon: String => "Appearance",
         show_minimize: bool => "Appearance",
         show_maximize: bool => "Appearance",
-        show_close: bool => "Appearance"
+        show_close: bool => "Appearance",
+        window_menu: bool => "Behavior"
+    }
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    /// As setas, Home e End escolhem o botão; Enter ou Espaço o apertam.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let ours = ctx.ui.focused(ctx.ui.root_of(ctx.id)) == Some(ctx.id);
+        let parts = self.buttons(RectF::from_size(self.base.bounds().size()));
+        let m = event.modifiers;
+        if !ours || parts.is_empty() || m.ctrl || m.alt || m.meta {
+            return;
+        }
+        let last = parts.len() - 1;
+        self.focus = self.focus.min(last);
+        match event.key {
+            Key::Left => self.focus = self.focus.saturating_sub(1),
+            Key::Right => self.focus = (self.focus + 1).min(last),
+            Key::Home => self.focus = 0,
+            Key::End => self.focus = last,
+            Key::Enter | Key::Space if !event.repeat => ctx.ui.window_command(ctx.id, parts[self.focus].0.command()),
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
+    }
+
+    /// Alt+Espaço: o menu da janela, no canto da barra.
+    fn shortcut(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let m = event.modifiers;
+        if self.window_menu && event.key == Key::Space && m.alt && !m.ctrl && !m.shift && !m.meta {
+            let size = self.base.bounds().size();
+            self.open_window_menu(ctx, PointF::new(0.0, size.height));
+            ctx.set_handled();
+        }
     }
 
     fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
@@ -149,6 +247,7 @@ impl Component for TitleBar {
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // O menu abre ao soltar, e só se apertou aqui (nos botões, não).
         if event.button != PointerButton::Primary {
             return;
         }
@@ -163,14 +262,12 @@ impl Component for TitleBar {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let pressed = self.pressed.take();
-        if pressed.is_some() && pressed == self.part_at(event.position) {
-            let command = match pressed {
-                Some(Part::Minimize) => WindowCommand::Minimize,
-                Some(Part::Maximize) => WindowCommand::ToggleMaximize,
-                _ => WindowCommand::Close,
-            };
-            ctx.ui.window_command(ctx.id, command);
+        let inside = RectF::from_size(self.base.bounds().size()).contains(event.position);
+        if event.button == PointerButton::Secondary && self.window_menu && inside && self.part_at(event.position).is_none() {
+            return self.open_window_menu(ctx, event.position);
+        }
+        if let Some(part) = self.pressed.take().filter(|&p| Some(p) == self.part_at(event.position)) {
+            ctx.ui.window_command(ctx.id, part.command());
         }
         ctx.repaint();
     }
@@ -222,6 +319,7 @@ impl Component for TitleBar {
         let after_children = ctx.ui.children(ctx.id).iter().filter_map(|&c| ctx.ui.laid_out_bounds(c)).map(|b| b.right() + 12.0).fold(left, f32::max);
         canvas.draw_text(&ctx.ui.tr(&caption), RectF::new(after_children, r.y, (first - after_children - 8.0).max(0.0), r.height), &t);
         let maximized = ctx.ui.is_maximized(root);
+        let focused = buttons.get(self.focus.min(buttons.len().saturating_sub(1))).map(|(p, _)| *p);
         for (part, b) in buttons {
             let hover = self.hover.get() == Some(part);
             let pressed = self.pressed.get() == Some(part);
@@ -233,6 +331,9 @@ impl Component for TitleBar {
                 canvas.fill_rect(b, 0.0, &Brush::Solid(if pressed { token("window_close_pressed", Color::rgb(0xF1, 0x70, 0x7A)) } else { token("window_close", Color::rgb(0xC4, 0x2B, 0x1C)) }));
             } else if hover || pressed {
                 canvas.fill_rect(b, 0.0, &Brush::Solid(text_color.with_opacity(if pressed { 0.14 } else { 0.08 })));
+            }
+            if ctx.state.focused && focused == Some(part) {
+                canvas.stroke_rect(b.inflate(-3.0), 4.0, &Stroke::new(theme.color("focus_ring"), 2.0));
             }
             let stroke = Stroke::new(if red { token("on_window_close", Color::WHITE) } else { text_color }, 1.0);
             let c = PointF::new(b.x + b.width / 2.0, b.y + b.height / 2.0);

@@ -14,6 +14,15 @@ Um programa auxiliar do app, que acaba junto com ele: `start()` abre o `program`
 | `arguments` | Argumentos | lista de textos (`["a", "b"]`) | Os argumentos, um por item (cada um chega inteiro ao programa, com espaços e aspas). |
 | `directory` | Pasta de trabalho | texto | A pasta em que ele roda; vazia, a do app. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `running` | lógico | O programa está rodando. |
+| `pid` | inteiro | O número do processo (0: parado). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -34,9 +43,8 @@ E o handler, um método do form (`self.HelperProcess1` já é um `HelperProcess`
 
 ```rust
 impl FrmPrincipal {
-    pub fn helper_process1_output(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.HelperProcess1.program(ui);
-        self.HelperProcess1.set_program(ui, format!("{atual}!"));
+    pub fn helper_process1_output(&mut self, _ui: &mut Ui, _sender: crate::generated::HelperProcess, valor: String) {
+        println!("{valor}");
     }
 }
 ```

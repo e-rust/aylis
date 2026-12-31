@@ -261,6 +261,15 @@ struct Tiles {
     urls: HashMap<Key, String>,
     pending: HashSet<String>,
     failed: HashSet<String>,
+    /// Algum dos pedidos em andamento já chegou.
+    arrived: bool,
+    /// Os pedidos em andamento que falharam.
+    missed: Vec<String>,
+    /// Os que falharam com a rede de pé: o servidor não tem o bloco, e a falha dele não é falta
+    /// de conexão.
+    absent: HashSet<String>,
+    /// Todos os últimos pedidos falharam.
+    offline: bool,
     /// Pedidos montados na pintura, feitos logo depois (fora dela).
     wanted: Vec<Key>,
 }
@@ -303,6 +312,9 @@ pub struct MapView {
     /// No tema escuro, os blocos invertidos com as cores de volta (desligado: como o servidor
     /// manda).
     pub dark_filter: bool,
+    /// Avisa por cima do mapa quando os blocos não chegam (sem internet, o servidor fora do ar);
+    /// some quando um deles chega.
+    pub offline_notice: bool,
     /// O crédito do servidor (lido ao pedir os blocos: a pintura não tem o `Ui`).
     attribution: RefCell<String>,
     tiles: RefCell<Tiles>,
@@ -332,6 +344,7 @@ impl Default for MapView {
             provider: None,
             interactive: true,
             dark_filter: false,
+            offline_notice: false,
             attribution: RefCell::new(TileServer::default().attribution),
             tiles: RefCell::default(),
             drag: None,
@@ -481,6 +494,10 @@ impl MapView {
                 if cached_tile(&url).is_some() || t.pending.contains(&url) || t.failed.contains(&url) {
                     continue;
                 }
+                if t.pending.is_empty() {
+                    t.arrived = false;
+                    t.missed.clear();
+                }
                 t.pending.insert(url.clone());
                 fetch.push(url);
             }
@@ -514,8 +531,19 @@ impl MapView {
                                 // Um bloco chegou: a rede está de pé, e os que falharam antes
                                 // podem vir agora (na próxima pintura).
                                 t.failed.clear();
+                                t.arrived = true;
+                                t.offline = false;
                             } else {
-                                t.failed.insert(key);
+                                t.failed.insert(key.clone());
+                                t.missed.push(key);
+                            }
+                            if t.pending.is_empty() {
+                                let missed = std::mem::take(&mut t.missed);
+                                if t.arrived {
+                                    t.absent.extend(missed);
+                                } else {
+                                    t.offline |= missed.iter().any(|url| !t.absent.contains(url));
+                                }
                             }
                         }
                         ui.request_repaint();
@@ -647,7 +675,8 @@ impl Component for MapView {
         layers: String as RecordList(&MAP_LAYER) => "Data",
         provider: Option<ComponentId> => "Data",
         interactive: bool => "Behavior",
-        dark_filter: bool => "Appearance";
+        dark_filter: bool => "Appearance",
+        offline_notice: bool => "Appearance";
         events: on_move: (), on_map_click: MapPoint, on_marker_drag: MapMarkerMove, on_marker_move: MapMarkerMove
     }
 
@@ -662,7 +691,7 @@ impl Component for MapView {
                 self.apply_interactive();
                 ctx.repaint();
             }
-            "lines" | "dark_filter" | "markers" => ctx.repaint(),
+            "lines" | "dark_filter" | "markers" | "offline_notice" => ctx.repaint(),
             _ => {}
         }
     }
@@ -852,6 +881,20 @@ impl Component for MapView {
                 lt.color = ctx.theme.color("text");
                 canvas.draw_text(&marker.label, box_r, &lt);
             }
+        }
+
+        if self.offline_notice && self.tiles.borrow().offline {
+            let text = aylis_core::messages::t("Sem conexão com o servidor do mapa");
+            let mut style = ctx.text_style();
+            style.font.size = 12.0;
+            style.color = ctx.theme.color("text");
+            style.h_align = TextAlign::Center;
+            style.v_align = TextAlign::Center;
+            let w = (canvas.measure_text(&text, &style).width + 24.0).min(r.width - 16.0).max(0.0);
+            let box_r = RectF::new(r.x + (r.width - w) / 2.0, r.y + 8.0, w, 28.0);
+            canvas.fill_rect(box_r, 6.0, &Brush::Solid(ctx.theme.color("surface").with_opacity(0.95)));
+            canvas.stroke_rect(box_r, 6.0, &Stroke::new(ctx.theme.color("warning"), 1.0));
+            canvas.draw_text(&text, box_r, &style);
         }
 
         // Atribuição (a licença pede): a do servidor e a das camadas.

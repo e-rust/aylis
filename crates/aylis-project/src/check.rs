@@ -325,9 +325,19 @@ fn references_in(project: &Project, ui: &mut aylis_core::Ui, layouts: &[(&crate:
                 }
                 // O alvo de uma classe que só o Aylis do projeto tem não resolve aqui.
                 let newer = other.as_ref().is_some_and(|o| nodes(layout).iter().any(|n| name_of(n) == target && o.newer_class(class_of(n))));
-                if !newer && !matches!(ui.get_prop(id, key), Ok(PropValue::Component(Some(_)))) {
-                    out.push(Issue::error(&entry.name, name, format!("o {key} aponta para {target}, que não existe")));
+                match ui.get_prop(id, key) {
+                    Ok(PropValue::Component(Some(found))) => {
+                        if let Some(problem) = ui.wrong_provider(id, key, found) {
+                            out.push(Issue::warning(&entry.name, name, problem));
+                        }
+                    }
+                    _ if !newer => out.push(Issue::error(&entry.name, name, format!("o {key} aponta para {target}, que não existe"))),
+                    _ => {}
                 }
+            }
+            // O endereço que não vira bloco de mapa deixa o mapa vazio, sem aviso.
+            if let Some(problem) = class_of(node).eq("TileServerProvider").then(|| ui.get_prop(id, "url").ok()).flatten().and_then(|url| url.to_str().ok().and_then(aylis_core::providers::TileServer::url_problem)) {
+                out.push(Issue::warning(&entry.name, name, problem));
             }
         }
         ui.free(root);
@@ -535,26 +545,6 @@ fn icons_in(layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
                         }
                     }
                 }
-            }
-        }
-    }
-    out
-}
-
-/// As listas de textos ainda no formato antigo (`"A;B"`), que deixa de ser lido em 30/12/2026: um
-/// aviso para cada uma, no form e nas variantes dele.
-fn old_lists_in(project: &Project, layouts: &[(&crate::FormEntry, serde_json::Value)]) -> Vec<Issue> {
-    let lists = crate::lists::ListProperties::shared();
-    let mut files = crate::FormFiles::default();
-    let mut out = Vec::new();
-    for (entry, layout) in layouts {
-        let variants = project.entry_variants(entry, &mut files).into_iter().filter_map(|v| {
-            let text = std::fs::read_to_string(project.file(&crate::variant_file(&entry.file, &v))).ok()?;
-            Some((format!(" (variante {v})"), serde_json::from_str(&text).ok()?))
-        });
-        for (place, mut layout) in std::iter::once((String::new(), layout.clone())).chain(variants) {
-            for (component, property) in lists.convert(&mut layout) {
-                out.push(Issue::warning(&entry.name, &component, format!("{property}{place}: a lista está no formato antigo, com \";\", que deixa de ser lido em 30/12/2026. Use o Salvar da IDE ou o aylis-tool convert-lists")));
             }
         }
     }
@@ -873,7 +863,6 @@ pub fn project_changed(project: &Project, mut ui: Option<&mut aylis_core::Ui>, w
     found.extend(fonts_in(project, &fresh));
     found.extend(renderers(project));
     found.extend(icons_in(&fresh));
-    found.extend(old_lists_in(project, &fresh));
     // Os de antes dos que não mudaram, os novos dos conferidos e os do projeto todo.
     let mut issues: Vec<Issue> = found.iter().filter(|i| i.form.is_empty() || rechecked(&i.form)).cloned().collect();
     for entry in project.forms.iter().filter(|e| !rechecked(&e.name)) {
@@ -914,7 +903,6 @@ fn project_all(project: &Project, ui: Option<&mut aylis_core::Ui>, web: bool, la
     out.extend(fonts_in(project, layouts));
     out.extend(renderers(project));
     out.extend(icons_in(layouts));
-    out.extend(old_lists_in(project, layouts));
     out.extend(icons_project(project, &code));
     out
 }

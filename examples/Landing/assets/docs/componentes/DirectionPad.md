@@ -39,9 +39,8 @@ E o handler, um método do form (`self.DirectionPad1` já é um `DirectionPad`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn direction_pad1_press(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DirectionPad1.diagonals(ui);
-        self.DirectionPad1.set_diagonals(ui, !atual);
+    pub fn direction_pad1_press(&mut self, _ui: &mut Ui, _sender: crate::generated::DirectionPad, valor: String) {
+        println!("{valor}");
     }
 }
 ```

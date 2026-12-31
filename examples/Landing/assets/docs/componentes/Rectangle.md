@@ -38,9 +38,8 @@ E o handler, um método do form (`self.Rectangle1` já é um `Rectangle`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Rectangle1.fill_mid_at(ui);
-        self.Rectangle1.set_fill_mid_at(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Rectangle1: on_show");
     }
 }
 ```

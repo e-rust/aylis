@@ -20,8 +20,8 @@ Um prefixo de URL próprio (meuapp://) que abre o app e entrega o endereço no o
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_link` | — | — |  |
-| `on_error` | — | — |  |
+| `on_link` | um endereço do esquema do app foi aberto, com ele inteiro | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.UrlScheme1` já é um `UrlScheme`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn url_scheme1_link(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.UrlScheme1.scheme(ui);
-        self.UrlScheme1.set_scheme(ui, format!("{atual}!"));
+    pub fn url_scheme1_link(&mut self, _ui: &mut Ui, _sender: crate::generated::UrlScheme, valor: String) {
+        println!("{valor}");
     }
 }
 ```

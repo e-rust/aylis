@@ -32,7 +32,7 @@ fn alone() -> MutexGuard<'static, ()> {
 }
 
 fn driver(bank: Bank) -> &'static str {
-    bank.pick("PostgresDriver", "MySqlDriver", "SqlServerDriver")
+    bank.driver()
 }
 
 /// Quantas vezes o handler que demora rodou, somando as cópias.
@@ -147,6 +147,8 @@ fn create_table(bank: Bank) {
         SqlServer => {
             "GO\ncreate trigger t_api_tr on t_api after insert as begin set nocount on; update t set quem = cast(session_context(N'app.user') as varchar(60)), empresa = cast(session_context(N'app.empresa') as varchar(60)) from t_api t join inserted i on i.nome = t.nome; end\nGO"
         }
+        Firebird => "create trigger t_api_tr for t_api before insert as begin new.quem = rdb$get_context('USER_SESSION', 'app.user'); new.empresa = rdb$get_context('USER_SESSION', 'app.empresa'); end",
+        Oracle => "create or replace trigger t_api_tr before insert on t_api for each row begin :new.quem := aylis_session.get_value('app.user'); :new.empresa := aylis_session.get_value('app.empresa'); end;",
     })
     .unwrap();
 }
@@ -248,7 +250,7 @@ fn two_copies_share_the_locks_the_limits_and_the_repeats() {
         assert!(began.elapsed() > Duration::from_millis(590), "{bank:?}: {:?}", began.elapsed());
         drop(copies);
 
-        let (copies, ports) = pair(json!({ "lock_by": "pedido" }), &work);
+        let (copies, ports) = pair(json!({ "lock_by": ["pedido"] }), &work);
         assert_eq!(together(&ports, 4, |p, i| key(p, "POST", if i < 2 { "/pedidos/1" } else { "/pedidos/2" }, "ana", &[], "")), [201, 201, 409, 409], "{bank:?}");
         assert_eq!(together(&ports, 2, |p, i| key(p, "POST", if i == 0 { "/pedidos/a-trava" } else { "/pedidos/b-trava" }, "ana", &[], "")), [201, 409], "{bank:?}: o ctx.lock");
         drop(copies);
@@ -335,6 +337,8 @@ fn the_metrics_stay_in_the_database() {
             "select cast(abs(extract(epoch from (now() at time zone 'utc') - max(saved_at))) as bigint) from aylis_api_metrics",
             "select abs(timestampdiff(second, max(saved_at), utc_timestamp())) from aylis_api_metrics",
             "select abs(datediff(second, max(saved_at), sysutcdatetime())) from aylis_api_metrics",
+            "select abs(datediff(second from max(saved_at) to cast(current_timestamp at time zone 'GMT' as timestamp))) from aylis_api_metrics",
+            "select round(abs(cast(sys_extract_utc(systimestamp) as date) - cast(max(saved_at) as date)) * 86400) from aylis_api_metrics",
         );
         assert!(db.value::<i64>(age, &[]).unwrap() < 30, "{bank:?}");
     });
@@ -353,9 +357,9 @@ fn page(port: u16, path: &str) -> String {
 fn a_database_that_is_down_does_not_stop_the_api() {
     each_bank(|bank| {
         // SAFETY: a trava do `each_bank` garante que só este teste mexe no ambiente.
-        unsafe { std::env::set_var("AYLIS_TEST_DOWN", format!("{}://x:y@127.0.0.1:9/z", bank.pick("postgres", "mysql", "sqlserver"))) };
+        unsafe { std::env::set_var("AYLIS_TEST_DOWN", format!("{}://x:y@127.0.0.1:9/z", bank.pick("postgres", "mysql", "sqlserver", "firebird", "oracle"))) };
         let down = json!({ "url_env": "AYLIS_TEST_DOWN", "connect_timeout": 1000 });
-        let mut ui = copy(bank, json!({ "multi_instance": true, "metrics": true, "metrics_days": 1 }), down, json!({ "lock_by": "pedido" }), &Work::default());
+        let mut ui = copy(bank, json!({ "multi_instance": true, "metrics": true, "metrics_days": 1 }), down, json!({ "lock_by": ["pedido"] }), &Work::default());
         let port = start(&mut ui).unwrap();
         let r = send(port, "GET", "/quem", &[], "");
         assert!(r.status == 503 && !r.body.contains("127.0.0.1") && r.header("retry-after") == Some("1"), "{bank:?}: {} {}", r.status, r.body);

@@ -15,6 +15,7 @@ Calendário de eventos (o `v-calendar`): vista de mês, semana ou dia (`view`). 
 | `view` | Visão | um de: `month`, `week`, `day` | A vista: `month` (o mês), `week` (a semana com as horas) ou `day` (um dia). |
 | `start_hour` | Hora inicial | inteiro | A primeira hora mostrada nas vistas de semana e de dia (0 a 23). |
 | `end_hour` | Hora final | inteiro | A hora em que as vistas de semana e de dia terminam (até 24). |
+| `hover_highlight` | Destacar sob o mouse | lógico | Destaca o dia sob o mouse. Desligado (o padrão), só o cursor muda. |
 
 ### Dados
 
@@ -44,9 +45,8 @@ E o handler, um método do form (`self.EventCalendar1` já é um `EventCalendar`
 
 ```rust
 impl FrmPrincipal {
-    pub fn event_calendar1_day(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EventCalendar1.month(ui);
-        self.EventCalendar1.set_month(ui, format!("{atual}!"));
+    pub fn event_calendar1_day(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("EventCalendar1: on_day");
     }
 }
 ```

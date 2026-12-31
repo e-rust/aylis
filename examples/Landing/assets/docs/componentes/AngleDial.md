@@ -45,9 +45,8 @@ E o handler, um método do form (`self.AngleDial1` já é um `AngleDial`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn angle_dial1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.AngleDial1.snap(ui);
-        self.AngleDial1.set_snap(ui, atual + 10.0);
+    pub fn angle_dial1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::AngleDial, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

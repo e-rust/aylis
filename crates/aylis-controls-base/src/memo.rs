@@ -1724,6 +1724,7 @@ impl Memo {
     fn index_in_row(&self, ui: &aylis_core::Ui, row: Row, x: f32) -> usize {
         let style = self.text_style.borrow().clone();
         let line = self.slice(row.start, row.end).to_string();
+        let bidi = self.row_bidi(ui, row, &style);
         let width = |n: usize| ui.measure_text(&expand_tabs(&line[..byte_index(&line, n)]), &style).width;
         // Numa quebra automática, o fim da linha é o começo da de baixo: fica antes.
         let count = line.chars().count();
@@ -1732,6 +1733,9 @@ impl Memo {
         } else {
             count
         };
+        if let Some(bidi) = bidi {
+            return row.start + bidi.index_at(x).min(count);
+        }
         let (mut lo, mut hi) = (0usize, count);
         while lo < hi {
             let mid = (lo + hi) / 2;
@@ -1741,6 +1745,54 @@ impl Memo {
             lo += 1;
         }
         row.start + lo
+    }
+
+    /// Onde fica cada letra da linha visual com hebraico ou árabe; `None` no texto comum (nada é
+    /// medido) e na linha enorme, que segue pelos blocos.
+    fn row_bidi(&self, ui: &aylis_core::Ui, row: Row, style: &TextStyle) -> Option<Rc<aylis_core::bidi::BidiLine>> {
+        if row.end - row.start > LONG_ROW {
+            return None;
+        }
+        ui.bidi_line(&self.slice(row.start, row.end), style, 4)
+    }
+
+    /// O x do caractere `index` na linha visual, a partir da esquerda do texto dela.
+    fn x_in_row(&self, ui: &aylis_core::Ui, row: Row, index: usize, style: &TextStyle) -> f32 {
+        match self.row_bidi(ui, row, style) {
+            Some(line) => line.x_of(index.saturating_sub(row.start)),
+            None => ui.measure_text(&expand_tabs(&self.slice(row.start, index)), style).width,
+        }
+    }
+
+    /// Para onde a seta leva o cursor numa linha com hebraico ou árabe: para o lado dela na tela,
+    /// que no texto pode ser para trás; na ponta, para a linha vizinha. `None`: a linha comum, em
+    /// que a direita é sempre a frente.
+    fn bidi_arrow(&self, ui: &aylis_core::Ui, right: bool, word: bool, extend: bool) -> Option<usize> {
+        let style = self.text_style.borrow().clone();
+        let rows = self.rows(self.text_width.get(), &mut |s: &str| ui.measure_text(s, &style).width);
+        let row = rows.at(Self::row_of(&rows, self.caret));
+        if self.caret > row.end {
+            return None; // dentro de um bloco dobrado
+        }
+        let line = self.row_bidi(ui, row, &style)?;
+        if self.has_selection() && !extend {
+            // A ponta da seleção que está do lado da seta (em linhas diferentes, a do texto).
+            let (a, b) = self.selection();
+            if a < row.start || b > row.end {
+                return None;
+            }
+            return Some(if (line.x_of(a - row.start) <= line.x_of(b - row.start)) == right { b } else { a });
+        }
+        let at = self.caret - row.start;
+        if word {
+            return line.rtl_at(at).then(|| if right { self.prev_word(self.caret) } else { self.next_word(self.caret) });
+        }
+        Some(match line.step(at, right) {
+            aylis_core::bidi::Step::To(index) => row.start + index,
+            aylis_core::bidi::Step::Before if row.start > 0 => self.grapheme_prev(row.start),
+            aylis_core::bidi::Step::After if row.end < self.len() => row.end + usize::from(self.char_at(row.end) == Some('\n')),
+            _ => self.caret,
+        })
     }
 
     /// Caractere sob um ponto local.
@@ -1784,7 +1836,7 @@ impl Memo {
         let current = Self::row_of(&rows, self.caret);
         let style = self.text_style.borrow().clone();
         let row = rows.at(current);
-        let x = ctx.ui.measure_text(&expand_tabs(&self.slice(row.start, self.caret)), &style).width;
+        let x = self.x_in_row(ctx.ui, row, self.caret, &style);
         let goal = *self.goal_x.get_or_insert(x);
         let target = (current as isize + lines).clamp(0, rows.len() as isize - 1) as usize;
         let index = self.index_in_row(ctx.ui, rows.at(target), goal);
@@ -2325,7 +2377,7 @@ impl aylis_core::TextCaret for Memo {
         let row = rows.get(r)?;
         let in_row = match self.caret_x_cache.get() {
             Some((_, c, _, x)) if c == self.caret => x,
-            _ => measure(&self.slice(row.start, self.caret)),
+            _ => self.x_in_row(ui, row, self.caret, &style),
         };
         let leading = matches!(self.h_align, TextAlign::Leading | TextAlign::Justify);
         let row_width = if leading { 0.0 } else { measure(&self.slice(row.start, row.end)) };
@@ -2928,7 +2980,9 @@ impl Memo {
         }
         match event.key {
             Key::Left => {
-                let to = if self.has_selection() && !shift {
+                let to = if let Some(to) = self.bidi_arrow(ctx.ui, false, ctrl, shift) {
+                    to
+                } else if self.has_selection() && !shift {
                     self.selection().0
                 } else if ctrl {
                     self.prev_word(self.caret)
@@ -2938,7 +2992,9 @@ impl Memo {
                 self.move_to(to, shift);
             }
             Key::Right => {
-                let to = if self.has_selection() && !shift {
+                let to = if let Some(to) = self.bidi_arrow(ctx.ui, true, ctrl, shift) {
+                    to
+                } else if self.has_selection() && !shift {
                     self.selection().1
                 } else if ctrl {
                     self.next_word(self.caret)
@@ -3218,6 +3274,8 @@ impl Memo {
                     let line = line.as_ref();
                     let blocks = self.blocks_of(key, row.start, font_key(&style), line, &mut |s: &str| canvas.measure_text(&expand_tabs(s), &style).width);
                     x_of_char(&blocks, line, self.caret - row.start, &mut |s: &str| canvas.measure_text(&expand_tabs(s), &style).width)
+                } else if let Some(line) = self.row_bidi(ctx.ui, row, &style) {
+                    line.x_of(self.caret.min(row.end) - row.start)
                 } else {
                     width_of(canvas, row.start, self.caret)
                 };
@@ -3476,6 +3534,8 @@ impl Memo {
                 Some(b) => b.last().map_or(0.0, |b| b.2),
                 None => width_of(canvas, row.start, row.end),
             };
+            // Com hebraico ou árabe, o lugar de cada letra vem do serviço de texto.
+            let bidi = if huge { None } else { self.row_bidi(ctx.ui, row, &text_style) };
             let x = inner.x - scroll.x + self.shift(row_width);
             // O x de um caractere da linha: na enorme, pela soma dos blocos, medindo só o
             // pedaço do bloco da ponta (antes, a seleção media desde o começo da linha).
@@ -3486,42 +3546,54 @@ impl Memo {
                     None => width_of(canvas, row.start, index),
                 }
             };
+            // Os pedaços da linha que os caracteres de `a` a `b` ocupam (um só, no texto comum).
+            let row_spans = |canvas: &mut dyn Canvas, a: usize, b: usize| -> Vec<(f32, f32)> {
+                match &bidi {
+                    Some(line) => line.spans(a.max(row.start) - row.start, b.clamp(row.start, row.end) - row.start),
+                    None => vec![(row_x(canvas, a), row_x(canvas, b))],
+                }
+            };
             // O fundo dos trechos com estilo próprio (embaixo da seleção).
             let row_styled = styled.iter().any(|r| r.end > row.start && r.start < row.end);
             if row_styled {
                 for r in styled.iter().filter(|r| r.end > row.start && r.start < row.end) {
                     if let Some(fill) = r.look.fill.filter(|c| !c.is_transparent()) {
-                        let (from, to) = (row_x(canvas, r.start), row_x(canvas, r.end));
-                        canvas.fill_rect(RectF::new(x + from, y + 1.0, (to - from).max(0.0), lh - 2.0), 2.0, &Brush::Solid(fill));
+                        for (from, to) in row_spans(canvas, r.start, r.end) {
+                            canvas.fill_rect(RectF::new(x + from, y + 1.0, (to - from).max(0.0), lh - 2.0), 2.0, &Brush::Solid(fill));
+                        }
                     }
                 }
             }
-            let mut selected_rect = None;
+            let mut selected_rects: Vec<RectF> = Vec::new();
+            // A seleção de `a` a `b` nesta linha; a que continua na de baixo passa um pouco do fim.
+            let selection_spans = |canvas: &mut dyn Canvas, a: usize, b: usize| {
+                let mut spans = row_spans(canvas, a, b);
+                if b > row.end {
+                    match (&bidi, spans.last_mut()) {
+                        (None, Some(last)) => last.1 += 6.0,
+                        _ => spans.push((row_width, row_width + 6.0)),
+                    }
+                }
+                spans
+            };
             // Com o menu de texto aberto (ele tem o foco), a seleção continua à vista.
             if (focused || self.menu_open || self.keep_selection) && self.has_selection() && sel_b > row.start && sel_a <= row.end {
-                let from = row_x(canvas, sel_a);
-                let to_index = sel_b.min(row.end);
-                let mut to = row_x(canvas, to_index);
-                if sel_b > row.end {
-                    to += 6.0; // a seleção continua na linha de baixo
+                for (from, to) in selection_spans(canvas, sel_a, sel_b) {
+                    let (top, height, radius) = self.selection_band(canvas, y, lh, s.radius);
+                    let rect = RectF::new(x + from, top, (to - from).max(0.0), height);
+                    canvas.fill_rect(rect, radius, &Brush::Solid(selection));
+                    selected_rects.push(rect);
                 }
-                let (top, height, radius) = self.selection_band(canvas, y, lh, s.radius);
-                let rect = RectF::new(x + from, top, (to - from).max(0.0), height);
-                canvas.fill_rect(rect, radius, &Brush::Solid(selection));
-                selected_rect = Some(rect);
             }
             // As seleções dos outros cursores.
             if focused {
                 for &(ea, ec) in &self.extra {
                     let (a, b) = (ea.min(ec), ea.max(ec));
                     if a != b && b > row.start && a <= row.end {
-                        let from = row_x(canvas, a);
-                        let mut to = row_x(canvas, b);
-                        if b > row.end {
-                            to += 6.0;
+                        for (from, to) in selection_spans(canvas, a, b) {
+                            let (top, height, radius) = self.selection_band(canvas, y, lh, 2.0);
+                            canvas.fill_rect(RectF::new(x + from, top, (to - from).max(0.0), height), radius, &Brush::Solid(selection));
                         }
-                        let (top, height, radius) = self.selection_band(canvas, y, lh, 2.0);
-                        canvas.fill_rect(RectF::new(x + from, top, (to - from).max(0.0), height), radius, &Brush::Solid(selection));
                     }
                 }
             }
@@ -3545,7 +3617,7 @@ impl Memo {
             };
             seen = Some(seen.map_or(window, |(a, b)| (a.min(window.0), b.max(window.1))));
             let marks_line = blocks.as_ref().map(|b| (&b[..], row_text.as_ref()));
-            self.paint_row_marks(canvas, ctx, &text_style, (row.start, row.end), window, marks_line, x, y, lh, &occurrences, brackets, (&mark_look, &marked, &words));
+            self.paint_row_marks(canvas, ctx, &text_style, (row.start, row.end), window, marks_line, bidi.as_deref(), x, y, lh, &occurrences, brackets, (&mark_look, &marked, &words));
             // Sem cópia (a linha enorme tinha os megabytes copiados a cada quadro).
             let line = expand_tabs(&row_text);
             if line.is_empty() {
@@ -3558,9 +3630,9 @@ impl Memo {
                     .iter()
                     .chain(words.iter())
                     .filter(|&&(a, b)| b > row.start && a < row.end && b > window.0 && a < window.1)
-                    .map(|&(a, b)| {
+                    .flat_map(|&(a, b)| {
                         let (a, b) = (a.max(row.start), b.min(row.end));
-                        (x + row_x(canvas, a), x + row_x(canvas, b), a, b)
+                        row_spans(canvas, a, b).into_iter().map(move |(x1, x2)| (x + x1, x + x2, a, b))
                     })
                     .collect()
             } else {
@@ -3576,7 +3648,7 @@ impl Memo {
             }
             // Os trechos desenhados, quando a seleção os redesenha noutra cor e algum tem outra
             // fonte (a linha inteira no peso normal deixaria o negrito aparecendo por baixo).
-            let keep_pieces = selected_rect.is_some() && (row_styled || kind_looks.iter().chain(&token_looks).any(syntax::TokenLook::changes_font));
+            let keep_pieces = !selected_rects.is_empty() && bidi.is_none() && (row_styled || kind_looks.iter().chain(&token_looks).any(syntax::TokenLook::changes_font));
             let mut drawn: Vec<(String, RectF, TextStyle)> = Vec::new();
             // Linha sem trechos: o realce ainda não chegou nela (vai na cor do texto).
             // Sem realce, a linha com estilo próprio é um trecho comum só (na enorme, a parte à vista).
@@ -3654,7 +3726,27 @@ impl Memo {
                             look.apply(&mut ts.font);
                         }
                         let at = RectF::new(x + px, y, pw, lh);
-                        if ts.font.weight != text_style.font.weight || ts.font.italic != text_style.font.italic || ts.font.family != text_style.font.family {
+                        let restyled = ts.font.weight != text_style.font.weight || ts.font.italic != text_style.font.italic || ts.font.family != text_style.font.family;
+                        if let Some(order) = &bidi {
+                            // Na ordem da tela, a linha inteira na cor do trecho, só no lugar dele:
+                            // desenhado sozinho, o trecho sairia fora de lugar (e o árabe, solto).
+                            // Em outra fonte, o trecho sozinho, encolhido no lugar dele.
+                            let spans = order.spans(a, b);
+                            for &(from, to) in &spans {
+                                canvas.save();
+                                canvas.clip_rect(RectF::new(x + from, y, to - from, lh));
+                                if restyled && spans.len() == 1 {
+                                    draw_in_room(canvas, &piece, RectF::new(x + from, y, to - from, lh), &ts);
+                                } else {
+                                    let mut ts = ts.clone();
+                                    ts.font.family.clone_from(&text_style.font.family);
+                                    ts.font.weight = text_style.font.weight;
+                                    ts.font.italic = text_style.font.italic;
+                                    canvas.draw_text(&line, RectF::new(x, y, row_width + 8.0, lh), &ts);
+                                }
+                                canvas.restore();
+                            }
+                        } else if restyled {
                             draw_in_room(canvas, &piece, at, &ts);
                         } else {
                             canvas.draw_text(&piece, RectF::new(at.x, y, pw + 8.0, lh), &ts);
@@ -3712,14 +3804,22 @@ impl Memo {
                     let room = (x2 - x1).max(1.0);
                     canvas.save();
                     canvas.clip_rect(RectF::new(x1, y, room + 1.0, lh));
-                    draw_in_room(canvas, &piece, RectF::new(x1, y, room, lh), &ts);
+                    if bidi.as_ref().is_some_and(|l| l.spans(a - row.start, b - row.start).len() > 1) {
+                        // Um destaque em dois lugares da linha: a linha inteira, só em cada um.
+                        ts.font.weight = text_style.font.weight;
+                        canvas.draw_text(&line, RectF::new(x, y, row_width + 8.0, lh), &ts);
+                    } else {
+                        draw_in_room(canvas, &piece, RectF::new(x1, y, room, lh), &ts);
+                    }
                     canvas.restore();
                 }
             }
             // Tema com a cor do texto selecionado (o branco sobre o azul do Win32): o trecho
             // selecionado da linha de novo, nessa cor. Sem fundo, a seleção é translúcida e o
             // texto fica na cor dele (o branco sumiria numa imagem clara).
-            if let (Some(rect), Some(&color)) = (selected_rect.filter(|_| ct.is_none() && !see_through && !self.selection_color.is_some_and(crate::edit::see_through)), ctx.theme.colors.get("selection_text")) {
+            let recolor = ct.is_none() && !see_through && !self.selection_color.is_some_and(crate::edit::see_through);
+            let selected_color = ctx.theme.colors.get("selection_text").copied().filter(|_| recolor);
+            for (rect, color) in selected_rects.into_iter().filter_map(|r| Some((r, selected_color?))) {
                 canvas.save();
                 canvas.clip_rect(rect);
                 let mut ts = text_style.clone();
@@ -3727,9 +3827,10 @@ impl Memo {
                 // Na linha enorme, só a parte à vista.
                 match blocks.as_deref() {
                     _ if !drawn.is_empty() => {
-                        for (piece, at, mut ts) in drawn {
+                        for (piece, at, ts) in &drawn {
+                            let mut ts = ts.clone();
                             ts.color = color;
-                            draw_in_room(canvas, &piece, at, &ts);
+                            draw_in_room(canvas, piece, *at, &ts);
                         }
                     }
                     Some(b) => {
@@ -3753,9 +3854,9 @@ impl Memo {
                 if b <= row.start || b < wa || a > wb {
                     continue;
                 }
-                let x1 = x + row_x(canvas, a);
-                let x2 = x + row_x(canvas, b);
-                crate::edit::draw_wave(canvas, x1, x2, y + lh - 3.0, &wave);
+                for (x1, x2) in row_spans(canvas, a, b) {
+                    crate::edit::draw_wave(canvas, x + x1, x + x2, y + lh - 3.0, &wave);
+                }
             }
         }
         self.spell_view.set(seen.map(|(a, b)| (key, a, b)));
@@ -3765,7 +3866,13 @@ impl Memo {
             ghost.color = ctx.theme.color("text_muted");
             let w = canvas.measure_text(&self.completion, &ghost).width + 8.0;
             let y = inner.y + caret_y - scroll.y;
-            canvas.draw_text(&self.completion, RectF::new(inner.x - scroll.x + caret_x, y, w, lh), &ghost);
+            // No hebraico, o cursor do fim está no começo da linha: a sugestão fica depois do
+            // texto, sem cobrir as letras.
+            let after = match self.row_bidi(ctx.ui, row, &text_style) {
+                Some(line) => line.width() + self.shift(caret_row_width),
+                None => caret_x,
+            };
+            canvas.draw_text(&self.completion, RectF::new(inner.x - scroll.x + after, y, w, lh), &ghost);
         }
         if focused && !ctx.state.disabled {
             let blink = f64::from(self.caret_blink) / 1000.0;
@@ -3778,12 +3885,20 @@ impl Memo {
                 let char_w = next_char.map_or(style.font.size * 0.55, |c| canvas.measure_text(&c, &text_style).width);
                 let color = self.caret_color.or(ct.map(|t| t.cursor())).unwrap_or(style.color);
                 let halo = see_through.then(|| crate::edit::caret_halo(ctx.theme, color));
+                // O bloco e o sublinhado cobrem o caractere, que no hebraico está à esquerda.
+                let rtl = self.caret_style != crate::edit::CaretStyle::Line && self.row_bidi(ctx.ui, row, &text_style).is_some_and(|l| l.rtl_at(self.caret.min(row.end) - row.start));
+                let x = if rtl { x - char_w } else { x };
                 crate::edit::draw_caret(canvas, self.caret_style, x, y + 3.0, lh - 6.0, char_w, self.caret_width, color, halo);
                 // Os outros cursores.
                 for &(_, ec) in &self.extra {
                     let r = Self::row_of(&rows, ec);
                     let row = rows.at(r);
-                    let ex = inner.x - scroll.x + width_of(canvas, row.start, ec.max(row.start).min(row.end)) + self.shift(width_of(canvas, row.start, row.end));
+                    let at = ec.max(row.start).min(row.end);
+                    let in_row = match self.row_bidi(ctx.ui, row, &text_style) {
+                        Some(line) => line.x_of(at - row.start),
+                        None => width_of(canvas, row.start, at),
+                    };
+                    let ex = inner.x - scroll.x + in_row + self.shift(width_of(canvas, row.start, row.end));
                     let ey = inner.y + r as f32 * lh - scroll.y;
                     crate::edit::draw_caret(canvas, self.caret_style, ex, ey + 3.0, lh - 6.0, char_w, self.caret_width, color, halo);
                 }
@@ -3813,7 +3928,12 @@ impl Memo {
                         let blocks = self.blocks_of(key, row.start, font_key(&text_style), &line, &mut measure);
                         inner.x - scroll.x + x_of_char(&blocks, &line, i.clamp(row.start, row.end) - row.start, &mut measure)
                     } else {
-                        inner.x - scroll.x + width_of(canvas, row.start, i.max(row.start).min(row.end)) + self.shift(width_of(canvas, row.start, row.end))
+                        let at = i.max(row.start).min(row.end);
+                        let in_row = match self.row_bidi(ctx.ui, row, &text_style) {
+                            Some(line) => line.x_of(at - row.start),
+                            None => width_of(canvas, row.start, at),
+                        };
+                        inner.x - scroll.x + in_row + self.shift(width_of(canvas, row.start, row.end))
                     };
                     let bottom = inner.y + (r + 1) as f32 * lh - scroll.y;
                     let shown = bottom > inner.y && bottom <= inner.bottom() + 1.0 && x >= inner.x - 1.0 && x <= inner.right() + 1.0;

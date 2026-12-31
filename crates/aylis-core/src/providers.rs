@@ -48,6 +48,124 @@ pub enum Provided<'a> {
     Frames(&'a dyn FrameProvider),
 }
 
+/// O assunto de um provedor, sem o provedor: o que a propriedade `provider` de um componente
+/// espera ([`Ui::expected_provider`]) e o que um componente provê ([`Provided::kind`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProviderKind {
+    Barcode,
+    Export,
+    Pdf,
+    MapTiles,
+    MediaTags,
+    Http,
+    WebSocket,
+    DocumentConverter,
+    PagedDocument,
+    Spreadsheet,
+    TextDocument,
+    Spell,
+    Database,
+    Ocr,
+    Ml,
+    Frames,
+}
+
+impl ProviderKind {
+    /// O assunto por extenso, para os avisos.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Barcode => "código de barras",
+            Self::Export => "exportação",
+            Self::Pdf => "PDF",
+            Self::MapTiles => "blocos de mapa",
+            Self::MediaTags => "tags de mídia",
+            Self::Http => "HTTP",
+            Self::WebSocket => "WebSocket",
+            Self::DocumentConverter => "conversão de documentos",
+            Self::PagedDocument => "documentos paginados",
+            Self::Spreadsheet => "planilhas",
+            Self::TextDocument => "documentos de texto",
+            Self::Spell => "correção ortográfica",
+            Self::Database => "banco de dados",
+            Self::Ocr => "reconhecimento de texto em imagem",
+            Self::Ml => "aprendizado de máquina",
+            Self::Frames => "imagens",
+        }
+    }
+}
+
+impl Provided<'_> {
+    pub fn kind(&self) -> ProviderKind {
+        match self {
+            Self::Barcode(_) => ProviderKind::Barcode,
+            Self::Export(_) => ProviderKind::Export,
+            Self::Pdf(_) => ProviderKind::Pdf,
+            Self::MapTiles(_) => ProviderKind::MapTiles,
+            Self::MediaTags(_) => ProviderKind::MediaTags,
+            Self::Http(_) => ProviderKind::Http,
+            Self::WebSocket(_) => ProviderKind::WebSocket,
+            Self::DocumentConverter(_) => ProviderKind::DocumentConverter,
+            Self::PagedDocument(_) => ProviderKind::PagedDocument,
+            Self::Spreadsheet(_) => ProviderKind::Spreadsheet,
+            Self::TextDocument(_) => ProviderKind::TextDocument,
+            Self::Spell(_) => ProviderKind::Spell,
+            Self::Database(_) => ProviderKind::Database,
+            Self::Ocr(_) => ProviderKind::Ocr,
+            Self::Ml(_) => ProviderKind::Ml,
+            Self::Frames(_) => ProviderKind::Frames,
+        }
+    }
+}
+
+/// As propriedades que apontam um provedor, por classe, e o assunto que cada uma espera. Vale
+/// para as classes que estendem estas. Propriedade nova entra aqui (o teste
+/// `every_provider_property_has_its_kind` confere).
+const PROVIDER_PROPERTIES: &[(&str, &str, ProviderKind)] = &[
+    ("Barcode", "provider", ProviderKind::Barcode),
+    ("BarcodeScanner", "provider", ProviderKind::Ml),
+    ("CodeScanner", "provider", ProviderKind::Ml),
+    ("Database", "provider", ProviderKind::Database),
+    ("DecisionModel", "provider", ProviderKind::Ml),
+    ("DocViewer", "provider", ProviderKind::DocumentConverter),
+    ("DocViewer", "paged_provider", ProviderKind::PagedDocument),
+    ("DocViewer", "sheet_provider", ProviderKind::Spreadsheet),
+    ("DocViewer", "text_provider", ProviderKind::TextDocument),
+    ("DocumentScanner", "provider", ProviderKind::Ml),
+    ("Edit", "spell_provider", ProviderKind::Spell),
+    ("EntityExtractor", "provider", ProviderKind::Ml),
+    ("Export", "provider", ProviderKind::Export),
+    ("FaceDetector", "provider", ProviderKind::Ml),
+    ("FaceMeshDetector", "provider", ProviderKind::Ml),
+    ("HttpClient", "provider", ProviderKind::Http),
+    ("HunspellSpellChecker", "fallback", ProviderKind::Spell),
+    ("ImageDescriber", "provider", ProviderKind::Ml),
+    ("ImageLabeler", "provider", ProviderKind::Ml),
+    ("InkRecognizer", "provider", ProviderKind::Ml),
+    ("LanguageAgent", "provider", ProviderKind::Ml),
+    ("LanguageIdentifier", "provider", ProviderKind::Ml),
+    ("LanguageModel", "provider", ProviderKind::Ml),
+    ("MapView", "provider", ProviderKind::MapTiles),
+    ("MediaInfo", "provider", ProviderKind::MediaTags),
+    ("Memo", "spell_provider", ProviderKind::Spell),
+    ("ObjectDetector", "provider", ProviderKind::Ml),
+    ("PoseDetector", "provider", ProviderKind::Ml),
+    ("Report", "provider", ProviderKind::Pdf),
+    ("SelfieSegmenter", "provider", ProviderKind::Ml),
+    ("SmartReply", "provider", ProviderKind::Ml),
+    ("SpeechRecognizer", "provider", ProviderKind::Ml),
+    ("SpeechSynthesizer", "provider", ProviderKind::Ml),
+    ("SpeechTranslator", "provider", ProviderKind::Ml),
+    ("SubjectSegmenter", "provider", ProviderKind::Ml),
+    ("TextEmbedder", "provider", ProviderKind::Ml),
+    ("TextProofreader", "provider", ProviderKind::Ml),
+    ("TextRecognizer", "provider", ProviderKind::Ocr),
+    ("TextRewriter", "provider", ProviderKind::Ml),
+    ("TextSummarizer", "provider", ProviderKind::Ml),
+    ("Translator", "provider", ProviderKind::Ml),
+    ("WebSocketClient", "provider", ProviderKind::WebSocket),
+    ("WordListSpellChecker", "fallback", ProviderKind::Spell),
+];
+
 // ---------------------------------------------------------------------------
 // Corretor ortográfico
 
@@ -251,6 +369,21 @@ impl TileServer {
         let shard = ["a", "b", "c"][((x + y) % 3) as usize];
         template.replace("{z}", &z.to_string()).replace("{x}", &x.to_string()).replace("{y}", &y.to_string()).replace("{s}", shard)
     }
+
+    /// Por que o endereço não vira bloco de mapa (vazio, sem `{z}`, `{x}` ou `{y}`, ou de outro
+    /// esquema que não `http` e `https`): o mapa ficaria vazio, sem aviso. `None`: serve.
+    pub fn url_problem(template: &str) -> Option<String> {
+        let url = template.trim();
+        if url.is_empty() {
+            return Some("o `url` está vazio: o mapa fica sem blocos (use o endereço do servidor, com {z}, {x} e {y})".into());
+        }
+        let lower = url.to_ascii_lowercase();
+        if !lower.starts_with("http://") && !lower.starts_with("https://") {
+            return Some(format!("o `url` precisa começar com http:// ou https:// (está '{url}')"));
+        }
+        let missing: Vec<&str> = ["{z}", "{x}", "{y}"].into_iter().filter(|m| !url.contains(m)).collect();
+        (!missing.is_empty()).then(|| format!("falta {} no `url`: todo bloco do mapa viria igual", missing.join(" e ")))
+    }
 }
 
 impl MapTileProvider for TileServer {
@@ -269,6 +402,30 @@ impl Ui {
     /// O que o componente `id` provê (um componente provedor), se for um.
     pub fn provided(&self, id: ComponentId) -> Option<Provided<'_>> {
         self.component(id)?.provided()
+    }
+
+    /// O assunto do provedor que a propriedade `property` do componente `id` espera; `None`:
+    /// ela não aponta um provedor (ou é de uma classe do app, que o Aylis não conhece).
+    pub fn expected_provider(&self, id: ComponentId, property: &str) -> Option<ProviderKind> {
+        // Pelo nome antes: a cadeia de classes só é montada para as propriedades da tabela.
+        if !PROVIDER_PROPERTIES.iter().any(|(_, p, _)| *p == property) {
+            return None;
+        }
+        let mut chain = Vec::new();
+        self.component(id)?.class_chain(&mut chain);
+        PROVIDER_PROPERTIES.iter().find(|(class, p, _)| *p == property && chain.contains(class)).map(|(_, _, kind)| *kind)
+    }
+
+    /// Por que `target` não serve na propriedade `property` do componente `id`: ela espera um
+    /// provedor de outro assunto (um `CsvProvider` no `provider` do `Barcode`), e o componente
+    /// usaria o padrão em silêncio. `None`: serve, ou a propriedade não é de provedor.
+    pub fn wrong_provider(&self, id: ComponentId, property: &str, target: ComponentId) -> Option<String> {
+        let expected = self.expected_provider(id, property)?;
+        if self.provided(target).is_some_and(|p| p.kind() == expected) {
+            return None;
+        }
+        let class = |id| self.component(id).map_or("", |c| c.class_name());
+        Some(format!("o `{property}` do {} espera um provedor de {}, e {} é um {}: vale o padrão", class(id), expected.label(), self.name(target).unwrap_or("o componente"), class(target)))
     }
 }
 

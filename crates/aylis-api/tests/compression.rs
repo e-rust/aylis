@@ -236,11 +236,11 @@ fn who_insists_after_being_refused_is_blocked() {
     let routes = [("negada", none()), ("pequena", none()), ("texto", json!({ "access": "authenticated" }))];
     let from = |port: u16, ip: &str, path: &str| send(port, "GET", path, &[("X-Forwarded-For", ip)]);
     // Desligado, que é o padrão: ninguém.
-    let mut ui = load(json!({ "trusted_proxies": "127.0.0.1" }), none(), &routes[..2], none());
+    let mut ui = load(json!({ "trusted_proxies": ["127.0.0.1"] }), none(), &routes[..2], none());
     let port = start(&mut ui).unwrap();
     assert!((0..30).all(|_| from(port, "9.9.9.9", "/api/negada").status == 403));
 
-    let mut ui = load(json!({ "trusted_proxies": "127.0.0.1", "block_after": 3, "block_time": 1500, "health_path": "/vivo" }), none(), &routes[..2], none());
+    let mut ui = load(json!({ "trusted_proxies": ["127.0.0.1"], "block_after": 3, "block_time": 1500, "health_path": "/vivo" }), none(), &routes[..2], none());
     let blocked = Rc::new(RefCell::new(Vec::new()));
     let (log, id) = (blocked.clone(), ui.find("apiServer").unwrap());
     ui.on(id, "on_block", move |_, _, args| log.borrow_mut().push(args.text().unwrap_or_default().to_string()));

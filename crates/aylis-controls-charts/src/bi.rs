@@ -11,6 +11,7 @@ use aylis_core::{
     Stroke, TextAlign, TextStyle, WheelEvent, properties,
 };
 
+use crate::chart::ValueFormat;
 use crate::leaf_control;
 use crate::records::RecordCache;
 
@@ -24,6 +25,28 @@ pub fn format_number(v: f64, decimals: usize, locale: &LocaleInfo) -> String {
     let grouped = locale.group_digits(int);
     let sign = if v < 0.0 && text.chars().any(|c| c != '0' && c != '.') { "-" } else { "" };
     if frac.is_empty() { format!("{sign}{grouped}") } else { format!("{sign}{grouped}{}{frac}", locale.decimal_separator) }
+}
+
+/// O número abreviado, com o separador decimal do idioma: `1,2 M` (`k`, `M`, `B` e `T`). Abaixo de
+/// mil sai inteiro, com `decimals` casas; abreviado, com pelo menos uma casa, sem os zeros do fim.
+pub fn format_short(v: f64, decimals: usize, locale: &LocaleInfo) -> String {
+    const UNITS: [(f64, &str); 4] = [(1e3, "k"), (1e6, "M"), (1e9, "B"), (1e12, "T")];
+    let places = decimals.max(1);
+    let scaled = |unit: f64| format!("{:.*}", places, v.abs() / unit);
+    if !v.is_finite() {
+        return format_number(v, decimals, locale);
+    }
+    // A maior unidade que deixa pelo menos 1, já arredondado (999.990 é `1 M`, não `1.000 k`).
+    let Some((unit, name)) = UNITS.iter().rev().find(|(unit, _)| scaled(*unit).parse::<f64>().is_ok_and(|n| n >= 1.0)) else {
+        return format_number(v, decimals, locale);
+    };
+    // Entre mil arredondado e mil de verdade (999,6 com uma casa é `1 k`) fica o número inteiro.
+    if v.abs() < 1e3 {
+        return format_number(v, decimals, locale);
+    }
+    let text = format_number(v / unit, places, locale);
+    let text = text.trim_end_matches('0').trim_end_matches(locale.decimal_separator);
+    format!("{text}\u{a0}{name}")
 }
 
 fn small(ctx: &PaintCtx<'_>) -> TextStyle {
@@ -58,6 +81,8 @@ pub struct KpiCard {
     pub suffix: String,
     /// Casas decimais do valor.
     pub decimals: u32,
+    /// Como o valor aparece: `full` (1.234.567), `short` (1,2 M) ou `percent` (60%).
+    pub value_format: ValueFormat,
     /// Subir é bom (▲ verde); desligado, subir é ruim (custos, reclamações) e fica vermelho.
     pub higher_is_better: bool,
     /// A tendência, `"10,12,9,15"` (vírgula ou `;`): uma linha embaixo.
@@ -76,6 +101,7 @@ impl Default for KpiCard {
             prefix: "R$ ".into(),
             suffix: String::new(),
             decimals: 0,
+            value_format: ValueFormat::Full,
             higher_is_better: true,
             trend: "90;95;102;98;110;118;128".into(),
             subtitle: "vs. mês anterior".into(),
@@ -99,6 +125,7 @@ impl Component for KpiCard {
         prefix: String => "Appearance",
         suffix: String => "Appearance",
         decimals: u32 [max(12.0)] => "Appearance",
+        value_format: ValueFormat => "Appearance",
         higher_is_better: bool => "Behavior",
         trend: String => "Data",
         subtitle: String => "Appearance"
@@ -115,7 +142,13 @@ impl Component for KpiCard {
         big.font.size = (r.height * 0.24).clamp(18.0, 36.0);
         big.font.weight = FontWeight::Bold;
         big.h_align = TextAlign::Leading;
-        let value = format!("{}{}{}", self.prefix, format_number(self.value, self.decimals as usize, &locale), self.suffix);
+        let decimals = self.decimals as usize;
+        let number = match self.value_format {
+            ValueFormat::Full => format_number(self.value, decimals, &locale),
+            ValueFormat::Short => format_short(self.value, decimals, &locale),
+            ValueFormat::Percent => format!("{}%", format_number(self.value, decimals, &locale)),
+        };
+        let value = format!("{}{number}{}", self.prefix, self.suffix);
         canvas.draw_text(&value, RectF::new(r.x + pad, r.y + 32.0, r.width - pad * 2.0, big.font.size * 1.3), &big);
         let mut y = r.y + 32.0 + big.font.size * 1.35;
         if let Some(prev) = Some(self.previous).filter(|p| p.abs() > f64::EPSILON) {
@@ -172,6 +205,108 @@ impl PropEnum for Aggregate {
     fn index(self) -> usize {
         self as usize
     }
+}
+
+/// O que separa os campos de um registro da tabela dinâmica.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PivotSeparator {
+    /// `;`
+    #[default]
+    Semicolon,
+    /// `,`
+    Comma,
+    /// A tabulação (o que as planilhas copiam).
+    Tab,
+    /// `|`
+    Pipe,
+}
+
+impl PropEnum for PivotSeparator {
+    const NAMES: &'static [&'static str] = &["semicolon", "comma", "tab", "pipe"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Semicolon, Self::Comma, Self::Tab, Self::Pipe].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+impl PivotSeparator {
+    fn char(self) -> char {
+        match self {
+            Self::Semicolon => ';',
+            Self::Comma => ',',
+            Self::Tab => '\t',
+            Self::Pipe => '|',
+        }
+    }
+}
+
+/// O campo entre aspas que começa em `text` (na aspa): o conteúdo e onde ele termina. `None` se a
+/// aspa não fecha ou se há algo entre ela e o separador (`"a" b`): aí o texto vale como está.
+fn quoted_field(text: &str, sep: char) -> Option<(String, usize)> {
+    let mut out = String::new();
+    let mut at = 1;
+    loop {
+        let close = at + text[at..].find('"')?;
+        out.push_str(&text[at..close]);
+        at = close + 1;
+        if !text[at..].starts_with('"') {
+            break;
+        }
+        out.push('"');
+        at += 1;
+    }
+    let rest = text[at..].trim_start_matches(|c: char| c != sep && c != '\n' && c.is_whitespace());
+    (rest.is_empty() || rest.starts_with([sep, '\n'])).then(|| (out, text.len() - rest.len()))
+}
+
+/// Os registros do `data`: um por linha, os campos separados por `sep`, sem os espaços em volta e
+/// sem as linhas em branco. O campo entre aspas, como no CSV, pode ter o separador, quebras de
+/// linha e aspas (dobradas).
+fn parse_records(data: &str, sep: char) -> Vec<Vec<String>> {
+    let mut records = Vec::new();
+    let mut record: Vec<String> = Vec::new();
+    let mut blank = true;
+    let mut rest = data;
+    loop {
+        let start = rest.trim_start_matches(|c: char| c != sep && c != '\n' && c.is_whitespace());
+        let end = match start.starts_with('"').then(|| quoted_field(start, sep)).flatten() {
+            Some((field, end)) => {
+                record.push(field);
+                blank = false;
+                end
+            }
+            None => {
+                let end = start.find([sep, '\n']).unwrap_or(start.len());
+                let field = start[..end].trim();
+                blank &= field.is_empty();
+                record.push(field.to_string());
+                end
+            }
+        };
+        let last = start.len() == end;
+        if last || start[end..].starts_with('\n') {
+            // Uma linha só com separadores ainda é um registro; em branco, não.
+            if !blank || record.len() > 1 {
+                records.push(std::mem::take(&mut record));
+            }
+            record.clear();
+            blank = true;
+        }
+        if last {
+            return records;
+        }
+        rest = &start[end + 1..];
+    }
+}
+
+/// O campo como o `data` o guarda: entre aspas só quando o texto dele confundiria a leitura.
+fn write_field(field: &str, sep: char) -> String {
+    if field.contains([sep, '\n', '\r']) || field.starts_with('"') || field.trim() != field {
+        return format!("\"{}\"", field.replace('"', "\"\""));
+    }
+    field.to_string()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -239,14 +374,17 @@ pub struct PivotResult {
 }
 
 /// Tabela dinâmica (pivot): agrupa os registros de `data` (texto com cabeçalho, campos
-/// separados por `;` e registros por linha) por `rows_field` nas linhas e `columns_field`
+/// separados por `;`, ou pelo `separator`, e registros por linha) por `rows_field` nas linhas e `columns_field`
 /// nas colunas, juntando `values_field` com `aggregate`, com totais. Clique numa célula:
 /// `on_cell_click` com `"linha\tcoluna"` (o detalhamento, drill-down).
 pub struct PivotTable {
     pub base: ControlBase,
     /// Os registros: a primeira linha com os nomes dos campos e uma linha por registro, campos
-    /// separados por `;`.
+    /// separados por `;` (ou o `separator`). O campo com o separador ou uma quebra de linha vai
+    /// entre aspas, como no CSV (`"Silva; João"`; a aspa de dentro, dobrada).
     pub data: String,
+    /// O que separa os campos do `data`: `semicolon`, `comma`, `tab` ou `pipe`.
+    pub separator: PivotSeparator,
     /// O campo cujos valores viram as linhas.
     pub rows_field: String,
     /// O campo cujos valores viram as colunas.
@@ -274,6 +412,7 @@ impl Default for PivotTable {
         let mut p = Self {
             base: ControlBase::new(520.0, 260.0),
             data: "regiao;produto;valor\nSul;Café;120\nSul;Chá;80\nSudeste;Café;300\nSudeste;Chá;95\nNordeste;Café;150\nNordeste;Suco;60".into(),
+            separator: PivotSeparator::Semicolon,
             rows_field: "regiao".into(),
             columns_field: "produto".into(),
             values_field: "valor".into(),
@@ -297,10 +436,12 @@ impl Default for PivotTable {
 impl PivotTable {
     /// Os registros pelo código: o cabeçalho e as linhas.
     pub fn set_rows(&mut self, header: &[&str], rows: &[Vec<String>]) {
-        let mut text = header.join(";");
+        let sep = self.separator.char();
+        let line = |fields: &mut dyn Iterator<Item = &str>| fields.map(|f| write_field(f, sep)).collect::<Vec<_>>().join(sep.encode_utf8(&mut [0; 4]));
+        let mut text = line(&mut header.iter().copied());
         for r in rows {
             text.push('\n');
-            text.push_str(&r.join(";"));
+            text.push_str(&line(&mut r.iter().map(String::as_str)));
         }
         self.data = text;
         self.sync("data");
@@ -310,23 +451,29 @@ impl PivotTable {
         &self.result
     }
 
-    /// Calcula a tabela.
+    /// Calcula a tabela de um texto com os campos separados por `;`.
     pub fn compute(data: &str, rows_field: &str, columns_field: &str, values_field: &str, how: Aggregate) -> PivotResult {
-        let mut lines = data.lines().filter(|l| !l.trim().is_empty());
-        let Some(header) = lines.next() else { return PivotResult::default() };
-        let header: Vec<String> = header.split(';').map(|h| h.trim().to_lowercase()).collect();
+        Self::compute_with(data, PivotSeparator::Semicolon, (rows_field, columns_field, values_field), how)
+    }
+
+    /// Calcula a tabela: o texto, o separador, os campos (linhas, colunas e valores) e como juntar.
+    pub fn compute_with(data: &str, separator: PivotSeparator, (rows_field, columns_field, values_field): (&str, &str, &str), how: Aggregate) -> PivotResult {
+        let mut records = parse_records(data, separator.char());
+        if records.is_empty() {
+            return PivotResult::default();
+        }
+        let header: Vec<String> = records.remove(0).iter().map(|h| h.trim().to_lowercase()).collect();
         let col = |name: &str| header.iter().position(|h| *h == name.trim().to_lowercase());
         let (ri, ci, vi) = (col(rows_field), col(columns_field), col(values_field));
         let mut cells: BTreeMap<(String, String), Acc> = BTreeMap::new();
         let mut rows: BTreeMap<String, Acc> = BTreeMap::new();
         let mut cols: BTreeMap<String, Acc> = BTreeMap::new();
         let mut all = Acc::default();
-        let records: Vec<Vec<&str>> = lines.map(|line| line.split(';').map(str::trim).collect()).collect();
-        let decimal = decimal_separator_of(records.iter().filter_map(|f| vi.and_then(|i| f.get(i)).copied()));
+        let decimal = decimal_separator_of(records.iter().filter_map(|f| vi.and_then(|i| f.get(i)).map(String::as_str)));
         let mut invalid = 0usize;
         for f in &records {
-            let r = ri.and_then(|i| f.get(i)).copied().unwrap_or("").to_string();
-            let c = ci.and_then(|i| f.get(i)).copied().unwrap_or("").to_string();
+            let r = ri.and_then(|i| f.get(i)).cloned().unwrap_or_default();
+            let c = ci.and_then(|i| f.get(i)).cloned().unwrap_or_default();
             let v = match vi.and_then(|i| f.get(i)) {
                 None if vi.is_none() => 1.0,
                 None => 0.0,
@@ -356,8 +503,8 @@ impl PivotTable {
     }
 
     fn sync(&mut self, name: &str) {
-        if matches!(name, "data" | "rows_field" | "columns_field" | "values_field" | "aggregate") {
-            self.result = Self::compute(&self.data, &self.rows_field, &self.columns_field, &self.values_field, self.aggregate);
+        if matches!(name, "data" | "separator" | "rows_field" | "columns_field" | "values_field" | "aggregate") {
+            self.result = Self::compute_with(&self.data, self.separator, (&self.rows_field, &self.columns_field, &self.values_field), self.aggregate);
         }
     }
 
@@ -407,6 +554,7 @@ impl Component for PivotTable {
 
     properties! {
         data: String => "Data",
+        separator: PivotSeparator => "Data",
         rows_field: String => "Data",
         columns_field: String => "Data",
         values_field: String => "Data",

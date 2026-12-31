@@ -678,7 +678,7 @@ Os números ficam num arquivo SQLite, sem precisar de um `Database`:
 ## O banco de dados
 
 Ponha um `Database` no DataModule, com o provedor do seu banco (`PostgresDriver`, `MySqlDriver`, que
-vale também para o MariaDB, `SqlServerDriver` ou `SqliteDriver`, que só precisa do arquivo), o endereço e o usuário. A senha vem da variável de
+vale também para o MariaDB, `SqlServerDriver`, `FirebirdDriver`, `OracleDriver` ou `SqliteDriver`, que só precisa do arquivo), o endereço e o usuário. A senha vem da variável de
 ambiente do `password_env`; o `url_env` aceita o endereço inteiro numa variável só.
 
 O banco vê o programa pelo nome do executável. Se uma regra de logon ou o monitor do banco espera outro
@@ -776,6 +776,12 @@ lista: `app.user=@user`, `app.empresa=@user.empresa`, `app.ip=@address`. A trigg
 | PostgreSQL | `current_setting('app.user', true)` |
 | MySQL e MariaDB | `` @`app.user` `` |
 | SQL Server | `SESSION_CONTEXT(N'app.user')` |
+| Firebird | `rdb$get_context('USER_SESSION', 'app.user')` |
+| Oracle | `aylis_session.get_value('app.user')` |
+
+No Oracle, o `aylis_session` é um pacote pequeno que o Aylis cria no usuário da conexão na primeira vez que o
+`session_variables` é usado (ou antes, quando você quiser criar a trigger: ligue a API uma vez). Esse usuário
+precisa do `create procedure`.
 
 A conexão volta limpa ao pool: o usuário de um pedido nunca aparece no seguinte.
 
@@ -797,9 +803,38 @@ parâmetros nunca aparecem.
 
 - O PgBouncer em modo transação não serve: ele troca a conexão no meio, e a variável do usuário se
   perde. Use o modo sessão.
-- No MySQL e no MariaDB, criar ou alterar uma tabela confirma a transação aberta.
+- No MySQL, no MariaDB e no Oracle, criar ou alterar uma tabela confirma a transação aberta. No Firebird, a
+  tabela criada numa transação só pode ser usada depois do `commit`.
 - Para fora deste computador, a conexão é cifrada e o certificado é conferido (`tls: auto`). Com um
   certificado próprio, aponte o `ca_file`.
+
+### Firebird
+
+- Vale do Firebird 3 em diante; o conferido é o 5. As tabelas prontas da API (várias cópias, métricas) pedem o 4 ou mais novo.
+- O `database` é o caminho do arquivo **no servidor** ou o apelido dele no `databases.conf`. Num endereço, o
+  caminho do Linux leva duas barras: `firebird://usuario@servidor:3050//var/dados/loja.fdb`.
+- Não há certificado: a conexão é cifrada com uma chave que nasce da senha, e o `tls` exige essa cifra. O
+  `ca_file` é recusado. Quem conecta não confirma a identidade do servidor: pela internet, use uma VPN.
+- Um texto que vai para uma coluna de data pode vir como no JSON (`2026-12-16T10:20:30`).
+- Um script aceita o `SET TERM`, mas não precisa dele: os corpos das triggers e das procedures são
+  reconhecidos.
+- As colunas do tipo array não são lidas.
+
+### Oracle
+
+- Vale do Oracle 12.2 em diante; o conferido é o 26ai.
+- O driver usa o **Instant Client** da Oracle, que não vai no seu programa: instale o pacote Basic ou o Basic
+  Light no servidor (é grátis), numa pasta do `PATH` no Windows ou do `LD_LIBRARY_PATH` no Linux. Sem ele, a
+  conexão falha com uma mensagem que diz isso.
+- O `database` é o nome do serviço (`FREEPDB1`). Um SID vai com `sid:` na frente.
+- Fora deste computador, a conexão usa o TCPS (porta 2484, se o `port` ficar vazio), e o `ca_file` é a pasta da
+  carteira (wallet). Um servidor sem o TCPS pede `tls: off`, só numa rede fechada.
+- **O texto vazio é nulo:** grave `""` e leia com `Option<String>`. Numa coluna `not null`, ele é recusado.
+- O `date` tem hora, e não há um tipo só de hora: use o `interval day to second`.
+- Uma coluna `JSON` sai pelo `json_serialize(coluna)`.
+- O `insert ... returning id` funciona como nos outros, sem o `into`.
+- Um script aceita a `/` sozinha na linha depois de um bloco. Ela só é obrigatória num bloco com
+  procedures dentro dele.
 
 ## A documentação da API
 

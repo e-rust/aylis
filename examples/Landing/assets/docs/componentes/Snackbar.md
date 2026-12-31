@@ -109,7 +109,7 @@ impl FrmSnackbarUndo {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_action` | a ação foi apertada e solta (ou Enter e Espaço com o foco); o aviso fecha em seguida | — |  |
-| `on_close` | cada mensagem sumiu (pelo prazo, pela ação ou pelo Esc) | — |  |
+| `on_close` | cada mensagem sumiu (pelo prazo, pela ação ou pelo Esc) | Ao fechar |  |
 
 ## Em código
 

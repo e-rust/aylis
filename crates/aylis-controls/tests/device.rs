@@ -135,7 +135,7 @@ impl LinkService for FakeLinks {
     }
 }
 
-/// A Lixeira pelo nome: os caminhos pela lista (`;`) ou em JSON (o caminho que tem `;`), na hora;
+/// A Lixeira pelo nome: um caminho só ou a lista em JSON (o `;` é do nome do arquivo), na hora;
 /// o erro diz qual falhou e para nele.
 #[test]
 fn app_link_moves_files_to_the_trash() {
@@ -146,9 +146,9 @@ fn app_link_moves_files_to_the_trash() {
     assert!(ui.invoke(link, "move_to_trash", &[PropValue::from("a.txt")]).unwrap_err().contains("Lixeira"), "sem serviço");
     let calls = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     ui.services_mut().links = Some(Box::new(FakeLinks(calls.clone())));
-    ui.invoke(link, "move_to_trash", &[PropValue::from("a.txt;pasta/b.txt")]).unwrap();
+    ui.invoke(link, "move_to_trash", &[PropValue::from(r#"["a.txt", "pasta/b.txt"]"#)]).unwrap();
     ui.invoke(link, "move_to_trash", &[PropValue::from(r#"["c;d.txt"]"#)]).unwrap();
-    let error = ui.invoke(link, "move_to_trash", &[PropValue::from("e.txt;preso.txt;f.txt")]).unwrap_err();
+    let error = ui.invoke(link, "move_to_trash", &[PropValue::from(r#"["e.txt", "preso.txt", "f.txt"]"#)]).unwrap_err();
     assert!(error.contains("preso.txt"), "{error}");
     assert_eq!(*calls.lock().unwrap(), ["trash a.txt", "trash pasta/b.txt", "trash c;d.txt", "trash e.txt"]);
     // Lista vazia: nada a fazer.
@@ -169,7 +169,7 @@ fn app_link_asks_the_platform_and_delivers_what_arrives() {
     ui.services_mut().links = Some(Box::new(FakeLinks(calls.clone())));
     ui.invoke(link, "open_url", &[PropValue::from("https://aylis.dev")]).unwrap();
     ui.invoke(link, "open_url", &[PropValue::from("ruim:x")]).unwrap();
-    ui.invoke(link, "share", &[PropValue::from("olá"), PropValue::from("a.png;b.txt")]).unwrap();
+    ui.invoke(link, "share", &[PropValue::from("olá"), PropValue::from(r#"["a.png", "b.txt"]"#)]).unwrap();
     ui.invoke(link, "request", &[PropValue::from("PICK"), PropValue::from("content://x")]).unwrap();
     ui.invoke(link, "open_app", &[PropValue::from("com.whatsapp")]).unwrap();
     ui.process_posted();

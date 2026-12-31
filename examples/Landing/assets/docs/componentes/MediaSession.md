@@ -20,8 +20,8 @@ Os controles de mídia do sistema para um player. Não visual.
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_command` | — | — |  |
-| `on_seek` | — | — |  |
+| `on_command` | um botão dos controles do sistema (o fone, a tela de bloqueio, as teclas de mídia), com o nome do comando | — |  |
+| `on_seek` | o usuário arrastou a posição nos controles do sistema, com os segundos | — |  |
 
 ## Em código
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.MediaSession1` já é um `MediaSession`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn media_session1_command(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.MediaSession1.active(ui);
-        self.MediaSession1.set_active(ui, !atual);
+    pub fn media_session1_command(&mut self, _ui: &mut Ui, _sender: crate::generated::MediaSession, valor: String) {
+        println!("{valor}");
     }
 }
 ```

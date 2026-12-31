@@ -68,7 +68,7 @@ impl Tools {
     }
 }
 
-fn visual_studio_ninja() -> Option<PathBuf> {
+pub(crate) fn visual_studio_ninja() -> Option<PathBuf> {
     let roots = ["C:/Program Files/Microsoft Visual Studio", "C:/Program Files (x86)/Microsoft Visual Studio"];
     for root in roots {
         let Ok(years) = std::fs::read_dir(root) else { continue };
@@ -91,9 +91,16 @@ pub struct Built {
     pub size: u64,
 }
 
-/// Compila o Skia para o `armeabi-v7a` em `work` (o fonte fica lá para a próxima vez), monta o
-/// arquivo e o guarda no cache de downloads do Aylis, de onde o `packages pack` o leva.
-pub fn build(work: &Path, tools: &Tools, control: &Control, sink: Sink) -> Result<Built, String> {
+/// O fonte do Skia, com o que a compilação dele pede.
+pub(crate) struct Source {
+    pub dir: PathBuf,
+    pub gn: PathBuf,
+    /// O PATH da compilação.
+    pub path: std::ffi::OsString,
+}
+
+/// O fonte do Skia da versão em uso, em `work` (baixado só na primeira vez).
+pub(crate) fn fetch_source(work: &Path, python: &Path, control: &Control, sink: Sink) -> Result<Source, String> {
     std::fs::create_dir_all(work).map_err(|e| format!("{}: {e}", work.display()))?;
     let source = work.join("skia");
     // Sem links simbólicos: o Windows sem o modo de desenvolvedor não deixa criar (o fonte
@@ -108,7 +115,7 @@ pub fn build(work: &Path, tools: &Tools, control: &Control, sink: Sink) -> Resul
     let gn = source.join("bin").join(if cfg!(windows) { "gn.exe" } else { "gn" });
     if !gn.is_file() {
         sink(Event::Step("Baixando as dependências do Skia (git-sync-deps)…".into()));
-        let mut sync = Command::new(&tools.python);
+        let mut sync = Command::new(python);
         sync.arg("tools/git-sync-deps").current_dir(&source).envs(git_config).env("GIT_SYNC_DEPS_SKIP_EMSDK", "1").env("GIT_SYNC_DEPS_PATH", "DEPS");
         run_tool(&mut sync, control, sink, LineKind::Tool)?;
     }
@@ -117,14 +124,31 @@ pub fn build(work: &Path, tools: &Tools, control: &Control, sink: Sink) -> Resul
     let mut path = std::env::var_os("PATH").unwrap_or_default();
     if cfg!(windows) {
         std::fs::create_dir_all(&shim).map_err(|e| e.to_string())?;
-        std::fs::write(shim.join("python3.bat"), format!("@\"{}\" %*\r\n", tools.python.display())).map_err(|e| e.to_string())?;
+        std::fs::write(shim.join("python3.bat"), format!("@\"{}\" %*\r\n", python.display())).map_err(|e| e.to_string())?;
         path = std::env::join_paths(std::iter::once(shim.clone()).chain(std::env::split_paths(&path))).map_err(|e| e.to_string())?;
     }
+    Ok(Source { dir: source, gn, path })
+}
+
+/// O LLVM do NDK.
+pub(crate) fn ndk_llvm(ndk: &Path) -> PathBuf {
+    let host = if cfg!(windows) { "windows-x86_64" } else if cfg!(target_os = "macos") { "darwin-x86_64" } else { "linux-x86_64" };
+    ndk.join("toolchains/llvm/prebuilt").join(host)
+}
+
+/// Os cabeçalhos internos do clang de um LLVM (`lib/clang/18`).
+pub(crate) fn clang_headers(llvm: &Path) -> Result<PathBuf, String> {
+    let dir = llvm.join("lib/clang");
+    std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|e| e.path()).max().ok_or_else(|| format!("{} está vazia", dir.display()))
+}
+
+/// Compila o Skia para o `armeabi-v7a` em `work` (o fonte fica lá para a próxima vez), monta o
+/// arquivo e o guarda no cache de downloads do Aylis, de onde o `packages pack` o leva.
+pub fn build(work: &Path, tools: &Tools, control: &Control, sink: Sink) -> Result<Built, String> {
+    let Source { dir: source, gn, path } = fetch_source(work, &tools.python, control, sink)?;
     // O libclang do PyPI não traz os cabeçalhos internos do clang: os do clang do NDK. A variável
     // com o alvo vence a que o cargo-ndk define.
-    let host = if cfg!(windows) { "windows-x86_64" } else if cfg!(target_os = "macos") { "darwin-x86_64" } else { "linux-x86_64" };
-    let clang_lib = tools.ndk.join("toolchains/llvm/prebuilt").join(host).join("lib/clang");
-    let resource_dir = std::fs::read_dir(&clang_lib).map_err(|e| format!("{}: {e}", clang_lib.display()))?.flatten().map(|e| e.path()).max().ok_or("o NDK não tem lib/clang")?;
+    let resource_dir = clang_headers(&ndk_llvm(&tools.ndk))?;
     sink(Event::Step(format!("Compilando o Skia para {TRIPLE} (demora: ~1700 passos)…")));
     let root = crate::aylis_root();
     let mut cargo = Command::new("cargo");
@@ -146,10 +170,16 @@ pub fn build(work: &Path, tools: &Tools, control: &Control, sink: Sink) -> Resul
     let cache = crate::toolpacks::Paths::user().ok_or("sem pasta do usuário")?.cache;
     std::fs::create_dir_all(&cache).map_err(|e| format!("{}: {e}", cache.display()))?;
     let archive = cache.join(archive_name());
-    pack(&out, &source.join("LICENSE"), &archive)?;
-    let sha256 = crate::toolpacks::sha256_file(&archive)?;
-    let size = std::fs::metadata(&archive).map_err(|e| e.to_string())?.len();
-    Ok(Built { archive, sha256, size })
+    pack(&out, &FILES, &key(), &source.join("LICENSE"), &archive)?;
+    Built::of(archive)
+}
+
+impl Built {
+    pub(crate) fn of(archive: PathBuf) -> Result<Built, String> {
+        let sha256 = crate::toolpacks::sha256_file(&archive)?;
+        let size = std::fs::metadata(&archive).map_err(|e| e.to_string())?.len();
+        Ok(Built { archive, sha256, size })
+    }
 }
 
 /// A pasta `out/skia` da última compilação do `skia-bindings` (há uma por conjunto de opções).
@@ -167,7 +197,8 @@ fn newest_output(build: &Path) -> Option<PathBuf> {
 /// HarfBuzz, o FreeType, o ICU...).
 pub const FILES: [&str; 7] = ["libskia.a", "libskparagraph.a", "libskshaper.a", "libskunicode_core.a", "libskunicode_icu.a", "libskia-bindings.a", "bindings.rs"];
 
-fn pack(out: &Path, license: &Path, archive: &Path) -> Result<(), String> {
+/// Monta em `archive` o pacote com os `files` de `out`, como o oficial do `skia-bindings`.
+pub(crate) fn pack(out: &Path, files: &[&str], key: &str, license: &Path, archive: &Path) -> Result<(), String> {
     let partial = archive.with_extension("part");
     let file = std::fs::File::create(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
     let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(file, flate2::Compression::default()));
@@ -178,27 +209,37 @@ fn pack(out: &Path, license: &Path, archive: &Path) -> Result<(), String> {
         header.set_cksum();
         tar.append_data(&mut header, format!("skia-binaries/{name}"), bytes).map_err(|e| e.to_string())
     };
-    for name in FILES {
+    for name in files {
         let path = out.join(name);
         tar.append_path_with_name(&path, format!("skia-binaries/{name}")).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     add_bytes(&mut tar, "LICENSE_SKIA", &std::fs::read(license).map_err(|e| format!("{}: {e}", license.display()))?)?;
     add_bytes(&mut tar, "tag.txt", SKIA_BINDINGS_VERSION.as_bytes())?;
-    add_bytes(&mut tar, "key.txt", key().as_bytes())?;
+    add_bytes(&mut tar, "key.txt", key.as_bytes())?;
     tar.into_inner().and_then(|gz| gz.finish()).map_err(|e| e.to_string())?;
     std::fs::rename(&partial, archive).map_err(|e| format!("{}: {e}", archive.display()))
 }
 
 /// Grava o SHA-256 e o tamanho do arquivo no `resources/packages.lock.json` de `root`.
 pub fn update_lock(root: &Path, built: &Built) -> Result<(), String> {
+    update_package(root, PACKAGE, "any", built)
+}
+
+/// As releases do Aylis no GitHub, de onde vem o que o Aylis monta.
+const RELEASES: &str = "https://github.com/e-rust/aylis/releases/download";
+
+/// O mesmo para o pacote `package`, na `platform` do manifesto.
+pub(crate) fn update_package(root: &Path, package: &str, platform: &str, built: &Built) -> Result<(), String> {
     let path = root.join("resources/packages.lock.json");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut lock: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let name = archive_name();
-    let files = lock["packages"][PACKAGE]["platforms"]["any"]["files"].as_array_mut().ok_or_else(|| format!("o manifesto não tem o pacote {PACKAGE}"))?;
-    let file = files.iter_mut().find(|f| f["name"] == name.as_str()).ok_or_else(|| format!("o pacote {PACKAGE} não tem {name}"))?;
+    let name = built.archive.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let files = lock["packages"][package]["platforms"][platform]["files"].as_array_mut().ok_or_else(|| format!("o manifesto não tem o pacote {package}"))?;
+    let file = files.iter_mut().find(|f| f["name"] == name.as_str()).ok_or_else(|| format!("o pacote {package} não tem {name}"))?;
     file["sha256"] = built.sha256.clone().into();
     file["size"] = built.size.into();
+    // O arquivo novo sai com a release desta versão do `aylis-tool`.
+    file["url"] = format!("{RELEASES}/tool-v{}/{name}", env!("CARGO_PKG_VERSION")).into();
     let text = serde_json::to_string_pretty(&lock).map_err(|e| e.to_string())? + "\n";
     crate::toolpacks::Manifest::parse(&text)?;
     std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))

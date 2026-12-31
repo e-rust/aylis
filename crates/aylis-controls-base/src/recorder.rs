@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use aylis_core::activity::{Activity, ObserverId};
 use aylis_core::{Component, ComponentId, EventCtx, Key, Modifiers, PointerButton, PropValue, Ui, properties};
@@ -842,6 +842,10 @@ struct Metrics {
     session_start: Instant,
     last_save: Instant,
     dirty: bool,
+    /// A última gravação pedida e, no cadeado, a última feita: uma thread atrasada não grava por
+    /// cima de uma mais nova.
+    writes: u64,
+    written: Arc<Mutex<u64>>,
     /// O profiler foi ligado por estas métricas (o `performance`): só então elas tiram os blocos.
     profiling: bool,
     /// Quando os blocos do profiler foram tirados pela última vez.
@@ -887,7 +891,9 @@ impl Metrics {
         self.dirty = true;
     }
 
-    fn save(&mut self) {
+    /// Grava. Com `wait`, só volta depois de gravar (ao parar e ao fechar o app); sem, grava em outra
+    /// thread, para o disco não segurar a tela.
+    fn save(&mut self, wait: bool) {
         self.take_profile();
         let elapsed = self.session_start.elapsed().as_secs_f64();
         let mut data = self.data.clone();
@@ -899,12 +905,33 @@ impl Metrics {
             *t = json!((t.as_f64().unwrap_or(0.0) + since.elapsed().as_secs_f64()).round());
         }
         data["last_ms"] = json!(unix_ms());
-        if let Some(dir) = self.file.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        self.writes += 1;
+        let (number, written, file) = (self.writes, self.written.clone(), self.file.clone());
+        let write = move || {
+            let mut last = written.lock().unwrap_or_else(|e| e.into_inner());
+            if *last < number {
+                *last = number;
+                write_whole(&file, &serde_json::to_string_pretty(&data).unwrap_or_default());
+            }
+        };
+        if wait || cfg!(target_arch = "wasm32") {
+            write();
+        } else {
+            std::thread::spawn(write);
         }
-        let _ = std::fs::write(&self.file, serde_json::to_string_pretty(&data).unwrap_or_default());
         self.last_save = Instant::now();
         self.dirty = false;
+    }
+}
+
+/// Grava num arquivo ao lado e troca: o app encerrado no meio não deixa o JSON pela metade.
+fn write_whole(file: &std::path::Path, text: &str) {
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let beside = file.with_extension("json.tmp");
+    if std::fs::write(&beside, text).is_ok() && std::fs::rename(&beside, file).is_err() {
+        let _ = std::fs::remove_file(&beside);
     }
 }
 
@@ -978,7 +1005,7 @@ impl Analytics {
                     }
                     m.dirty = true;
                     if Some(*form) == main {
-                        m.save();
+                        m.save(true);
                     }
                 }
                 Activity::Error { message } => {
@@ -987,7 +1014,11 @@ impl Analytics {
                     list.push(json!({ "ms": unix_ms(), "message": message }));
                     let extra = list.len().saturating_sub(10);
                     list.drain(..extra);
-                    m.save();
+                    m.dirty = true;
+                    // Uma rajada de erros não vira uma gravação por erro.
+                    if m.last_save.elapsed().as_secs() >= 1 {
+                        m.save(false);
+                    }
                 }
                 Activity::Custom { name, value } => {
                     let entry = &mut m.data["metrics"][*name];
@@ -1005,15 +1036,15 @@ impl Analytics {
                 m.take_profile();
             }
             if m.dirty && m.last_save.elapsed().as_secs() >= 30 {
-                m.save();
+                m.save(false);
             }
         });
         let open: HashMap<ComponentId, (String, Instant)> = ui.open_forms().into_iter().map(|f| (f, (ui.name(f).unwrap_or_default().to_string(), Instant::now()))).collect();
-        let mut m = Metrics { observer, file, data, open, session_start: Instant::now(), last_save: Instant::now(), dirty: true, profiling: false, last_take: Instant::now() };
+        let mut m = Metrics { observer, file, data, open, session_start: Instant::now(), last_save: Instant::now(), dirty: true, writes: 0, written: Arc::default(), profiling: false, last_take: Instant::now() };
         if performance {
             m.start_profiling();
         }
-        m.save();
+        m.save(false);
         *state.borrow_mut() = Some(m);
     }
 
@@ -1022,7 +1053,7 @@ impl Analytics {
         ui.remove_observer(m.observer);
         let mut m = m;
         m.stop_profiling();
-        m.save();
+        m.save(true);
     }
 
     /// Uma métrica do app (`"order_placed"`, `"1250.00"`): conta, guarda o último
@@ -1042,7 +1073,7 @@ impl Analytics {
     pub fn flush(ui: &Ui, id: ComponentId) {
         if let Some(a) = ui.get::<Analytics>(id) {
             if let Some(m) = a.state.borrow_mut().as_mut() {
-                m.save();
+                m.save(true);
             }
         }
     }

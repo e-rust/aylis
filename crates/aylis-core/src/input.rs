@@ -150,6 +150,11 @@ pub(crate) struct InputState {
     pinch: Option<Pinch>,
     /// Um gesto de dois dedos acabou e ainda há dedo na tela: ele não vira toque.
     after_pinch: bool,
+    /// Os dedos que tocaram outro controle com o primeiro ainda na tela (o botão de tiro com o
+    /// polegar no `Joystick`): cada um com o controle que apertou.
+    side_touches: Vec<(u64, ComponentId)>,
+    /// O Alt foi apertado e nada mais aconteceu: solto assim, leva ao menu do topo.
+    alt_alone: bool,
     /// Arrasto entre controles em andamento.
     pub(crate) drag: Option<Drag>,
     /// Onde o mouse está no form (`None`: fora dele, ou o toque): a luz do Reveal Highlight.
@@ -198,6 +203,9 @@ pub enum FocusReason {
     Enter,
     /// A volta a quem tinha o foco antes (o menu ou o modal que fecha: [`Ui::return_focus`]).
     Return,
+    /// O Shift+Tab: o foco vem do controle seguinte, e quem tem mais de uma parada dentro (as
+    /// duas pontas do `RangeSlider`) entra pela última.
+    Backward,
 }
 
 /// Como acabou um arrasto (para o [`Component::drag_ended`](crate::Component::drag_ended) da
@@ -601,7 +609,8 @@ impl Ui {
         if cb.clip_children() && !inside {
             return None;
         }
-        if let Some(hit) = self.children(id).iter().rev().find_map(|&c| self.hit_node(c, local)) {
+        let over = inside && cb.hit_test() && self.component(id).and_then(|c| c.layout_hooks()).is_some_and(|h| h.over_children(local));
+        if let Some(hit) = self.children(id).iter().rev().filter(|_| !over).find_map(|&c| self.hit_node(c, local)) {
             return Some(hit);
         }
         let shape = || self.component(id).is_none_or(|c| c.contains_point(local, SizeF::new(b.width, b.height)));
@@ -891,7 +900,7 @@ impl Ui {
             return; // há um form modal aberto por cima
         }
         self.update_layout();
-        if event.kind == PointerKind::Touch && (self.finger_move(root, event) || self.touch_pan(root, event)) {
+        if event.kind == PointerKind::Touch && (self.side_touch_move(root, event) || self.finger_move(root, event) || self.touch_pan(root, event)) {
             return;
         }
         if event.kind != PointerKind::Touch && self.middle_scroll_move(root, event.position) {
@@ -904,9 +913,12 @@ impl Ui {
         if state.press.is_some_and(|p| !p.fired && ((p.position.x - event.position.x).abs() > TOUCH_SLOP || (p.position.y - event.position.y).abs() > TOUCH_SLOP)) {
             state.press = None;
         }
-        let hit = self.enabled_hit(root, event.position);
+        // O desligado não recebe o mouse, mas mostra a dica dele: é onde o app diz por que o
+        // botão está apagado.
+        let over = self.hit_test(root, event.position);
+        let hit = over.filter(|&id| self.is_effectively_enabled(id));
         self.set_hover(root, hit);
-        self.update_hint(root, hit, event.position, event.kind == PointerKind::Touch);
+        self.update_hint(root, over, event.position, event.kind == PointerKind::Touch);
         let at = (event.kind != PointerKind::Touch).then_some(event.position);
         let before = std::mem::replace(&mut self.input_state(root).pointer, at);
         self.reveal_moved(root, before, at);
@@ -1012,11 +1024,12 @@ impl Ui {
         }
         self.hide_hint(root);
         self.update_layout();
+        self.input_state(root).alt_alone = false;
         let hit = self.enabled_hit(root, event.position);
         self.dismiss_popups(root, hit);
         let touch = event.kind == PointerKind::Touch;
         if touch {
-            if self.finger_down(root, event) {
+            if self.side_touch_down(root, event, hit) || self.finger_down(root, event) {
                 return;
             }
             let now = self.time;
@@ -1230,7 +1243,7 @@ impl Ui {
             return;
         }
         self.update_layout();
-        if event.kind == PointerKind::Touch && self.finger_up(root, event) {
+        if event.kind == PointerKind::Touch && (self.side_touch_up(root, event) || self.finger_up(root, event)) {
             return;
         }
         if event.kind == PointerKind::Touch {
@@ -1851,6 +1864,12 @@ impl Ui {
         state.fingers.clear();
         state.after_pinch = false;
         state.touch = None;
+        for (_, id) in std::mem::take(&mut state.side_touches) {
+            if self.contains(id) {
+                self.set_state_flag(id, Trigger::Pressed, false);
+                self.deliver(id, |c, ctx| c.pointer_cancel(ctx));
+            }
+        }
         if let Some(captured) = self.input_state(root).captured.take() {
             self.set_state_flag(captured, Trigger::Pressed, false);
             // Não vem `pointer_up`: o dono termina o arraste que guardava (N2 da auditoria).
@@ -1871,6 +1890,7 @@ impl Ui {
         self.report(&crate::activity::Activity::Wheel { form: root, event });
         // Um dente da roda termina a rolagem pelo botão do meio e rola como sempre.
         self.middle_scroll_end(root);
+        self.cancel_alt_tap(root);
         if self.input_blocked(root) {
             return; // há um form modal aberto por cima
         }
@@ -1954,6 +1974,81 @@ impl Ui {
     // =====================================================================
     // Pinça e giro (dois dedos)
     // =====================================================================
+
+    /// Outro dedo tocou um controle diferente do que o primeiro segura, e um dos dois fica com o
+    /// arrasto do dedo (`pan_on_touch` desligado: o `Joystick`, o `DirectionPad`, um `Slider`):
+    /// não é pinça, são dois controles usados juntos. Este dedo aperta o dele e segue com ele até
+    /// sair; o primeiro nem percebe. `true` se foi assim.
+    fn side_touch_down(&mut self, root: ComponentId, event: PointerEvent, hit: Option<ComponentId>) -> bool {
+        let state = self.input_state(root);
+        if state.pinch.is_some() || state.after_pinch || state.fingers.iter().all(|(id, _)| *id == event.pointer_id) {
+            return false;
+        }
+        let (Some(first), Some(hit)) = (state.captured, hit) else { return false };
+        let busy = state.side_touches.iter().any(|&(_, c)| c == hit);
+        if busy || first == hit || self.is_ancestor(first, hit) || self.is_ancestor(hit, first) || (self.pans_on_touch(first) && self.pans_on_touch(hit)) {
+            return false;
+        }
+        self.input_state(root).side_touches.push((event.pointer_id, hit));
+        self.set_state_flag(hit, Trigger::Pressed, true);
+        let e = PointerEvent { position: self.local_point(hit, event.position), click_count: 1, ..event };
+        self.fire(hit, "on_pointer_down", &EventArgs::Pointer(e));
+        self.deliver(hit, |c, ctx| c.pointer_down(ctx, &e));
+        true
+    }
+
+    /// O apertar que está em `layer` (o véu da folha que fechou nele) acaba aqui: o soltar não
+    /// chega ao que ficou embaixo, que levaria um clique.
+    pub(crate) fn forget_press_in(&mut self, layer: ComponentId) {
+        let root = self.root_of(layer);
+        let Some(captured) = self.input_state(root).captured else { return };
+        if captured == layer || self.is_ancestor(layer, captured) {
+            let state = self.input_state(root);
+            (state.captured, state.press, state.touch) = (None, None, None);
+            state.refused_press = true;
+        }
+    }
+
+    /// O controle apertado pelo dedo `pointer_id` ao lado do primeiro ([`Self::side_touch_down`]).
+    fn side_touch(&mut self, root: ComponentId, pointer_id: u64) -> Option<ComponentId> {
+        self.input_state(root).side_touches.iter().find(|(id, _)| *id == pointer_id).map(|&(_, c)| c)
+    }
+
+    fn side_touch_move(&mut self, root: ComponentId, event: PointerEvent) -> bool {
+        let Some(target) = self.side_touch(root, event.pointer_id) else { return false };
+        if self.contains(target) {
+            let e = PointerEvent { position: self.local_point(target, event.position), ..event };
+            self.fire(target, "on_pointer_move", &EventArgs::Pointer(e));
+            self.deliver(target, |c, ctx| c.pointer_move(ctx, &e));
+        }
+        true
+    }
+
+    fn side_touch_up(&mut self, root: ComponentId, event: PointerEvent) -> bool {
+        let Some(target) = self.side_touch(root, event.pointer_id) else { return false };
+        self.input_state(root).side_touches.retain(|(id, _)| *id != event.pointer_id);
+        if !self.contains(target) {
+            return true;
+        }
+        self.set_state_flag(target, Trigger::Pressed, false);
+        let e = PointerEvent { position: self.local_point(target, event.position), click_count: 1, ..event };
+        self.fire(target, "on_pointer_up", &EventArgs::Pointer(e));
+        let pointer = crate::ClickPointer {
+            position: e.position,
+            form_position: event.position,
+            button: event.button,
+            modifiers: event.modifiers,
+            kind: event.kind,
+            click_count: 1,
+        };
+        let outer = self.click_source.replace((target, pointer));
+        self.deliver(target, |c, ctx| c.pointer_up(ctx, &e));
+        if self.enabled_hit(root, event.position) == Some(target) {
+            self.with_component(target, |c, ctx| c.click(ctx));
+        }
+        self.click_source = outer;
+        true
+    }
 
     /// Um dedo tocou. Com o segundo dedo começa a pinça: o toque do primeiro (rolagem,
     /// clique, toque longo) é cancelado. Devolve `true` se o dedo não segue como toque.
@@ -2439,7 +2534,11 @@ impl Ui {
             (Some(i), true) => (i + 1) % order.len(),
             (Some(i), false) => (i + order.len() - 1) % order.len(),
         };
-        self.set_focus(order[next])
+        let reason = if forward { FocusReason::Enter } else { FocusReason::Backward };
+        let saved = std::mem::replace(&mut self.focus_reason, reason);
+        let done = self.set_focus(order[next]);
+        self.focus_reason = saved;
+        done
     }
 
     /// A ordem do Tab no form: a lista `tab_order` do form (nomes, de
@@ -2505,6 +2604,11 @@ impl Ui {
         }
         if self.focus_went_unusable(root) {
             return;
+        }
+        // O Alt sozinho (a repetição dele não conta como outra tecla).
+        let alt = event.key == Key::Alt && !event.modifiers.ctrl && !event.modifiers.shift && !event.modifiers.meta;
+        if !(alt && event.repeat) {
+            self.input_state(root).alt_alone = alt;
         }
         if event.key == Key::Escape && self.cancel_drag(root) {
             return;
@@ -2841,7 +2945,28 @@ impl Ui {
         if self.focus_went_unusable(root) {
             return;
         }
-        self.bubble_key(root, |c, ctx| c.key_up(ctx, &event), "on_key_up", event);
+        let alt_alone = std::mem::take(&mut self.input_state(root).alt_alone) && event.key == Key::Alt;
+        let used = self.bubble_key(root, |c, ctx| c.key_up(ctx, &event), "on_key_up", event);
+        // O Alt apertado e solto sem mais nada: vai aos atalhos (o `MainMenu` abre), que sabem
+        // dele pelo `is_alt_tap`.
+        if alt_alone && !used {
+            self.alt_tap = true;
+            self.dispatch_shortcut(root, event);
+            self.alt_tap = false;
+        }
+    }
+
+    /// O atalho que está sendo entregue é o Alt apertado e solto sozinho
+    /// ([`Component::shortcut`](crate::Component::shortcut) com [`Key::Alt`]), e não o apertar
+    /// dele.
+    pub fn is_alt_tap(&self) -> bool {
+        self.alt_tap
+    }
+
+    /// O Alt que está apertado não conta mais como sozinho: a janela perdeu o foco (Alt+Tab, e a
+    /// plataforma manda soltar as teclas) ou a roda girou com ele.
+    pub fn cancel_alt_tap(&mut self, root: ComponentId) {
+        self.input_state(root).alt_alone = false;
     }
 
     fn bubble_key(

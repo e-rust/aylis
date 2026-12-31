@@ -19,8 +19,8 @@ A malha do rosto: 468 pontos com profundidade e os triângulos, para efeitos e m
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_detected` | — | — |  |
-| `on_error` | — | — |  |
+| `on_detected` | a análise da imagem terminou, com as malhas dos rostos | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -34,9 +34,8 @@ E o handler, um método do form (`self.FaceMeshDetector1` já é um `FaceMeshDet
 
 ```rust
 impl FrmPrincipal {
-    pub fn face_mesh_detector1_detected(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FaceMeshDetector1.live(ui);
-        self.FaceMeshDetector1.set_live(ui, !atual);
+    pub fn face_mesh_detector1_detected(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FaceMeshDetector1: on_detected");
     }
 }
 ```

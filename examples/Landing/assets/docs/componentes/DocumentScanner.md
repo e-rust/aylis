@@ -20,8 +20,8 @@ A tela do Google para digitalizar documentos com a câmera: acha as bordas, cort
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_scanned` | — | — |  |
-| `on_error` | — | — |  |
+| `on_scanned` | o usuário terminou de digitalizar, com as páginas | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.DocumentScanner1` já é um `DocumentScan
 
 ```rust
 impl FrmPrincipal {
-    pub fn document_scanner1_scanned(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DocumentScanner1.gallery(ui);
-        self.DocumentScanner1.set_gallery(ui, !atual);
+    pub fn document_scanner1_scanned(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DocumentScanner1: on_scanned");
     }
 }
 ```

@@ -101,3 +101,49 @@ fn rotated_text_is_drawn_down_the_page() {
     assert!(top >= 19 && bottom - top > 30, "de pé: {top}..{bottom}");
     assert!((48..=52).contains(&left) && right < 66, "as letras à direita da linha de base: {left}..{right}");
 }
+
+/// Um SVG que não abre (o arquivo sumiu, não é SVG) dizia nada: agora avisa uma vez, com o motivo,
+/// e `loaded` conta se há imagem.
+#[test]
+fn an_svg_that_does_not_open_says_why() {
+    use aylis_core::{EventArgs, PropValue, Ui};
+    let mut ui = Ui::new();
+    aylis_vector::register(&mut ui);
+    let f = ui.add_root(aylis_controls::Form::new("svg", 200.0, 200.0));
+    let s = ui.create("Svg", Some(f)).unwrap();
+    ui.control_mut(s).unwrap().set_rect(0.0, 0.0, 100.0, 100.0);
+    let errors: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let seen = errors.clone();
+    ui.on(s, "on_error", move |_, _, args| {
+        if let EventArgs::Text(text) = args {
+            seen.borrow_mut().push(text.clone());
+        }
+    });
+    ui.put_resource("assets/quebrado.svg", b"<svg".to_vec());
+    ui.put_resource("assets/bom.svg", br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>"#.to_vec());
+    let paint = |ui: &mut Ui| {
+        ui.update_layout();
+        ui.paint(f, &mut aylis_core::pages::RecordingCanvas::new(None));
+        ui.process_posted();
+    };
+    let loaded = |ui: &Ui| ui.get_prop(s, "loaded").unwrap() == PropValue::Bool(true);
+    for (i, source) in ["assets/quebrado.svg", "assets/nao-existe.svg"].into_iter().enumerate() {
+        ui.set_prop(s, "source", source).unwrap();
+        paint(&mut ui);
+        paint(&mut ui);
+        assert_eq!(errors.borrow().len(), i + 1, "uma vez por arquivo: {:?}", errors.borrow());
+        assert!(errors.borrow()[i].contains(source), "{:?}", errors.borrow());
+        assert!(!loaded(&ui));
+    }
+    ui.set_prop(s, "source", "assets/bom.svg").unwrap();
+    assert!(!loaded(&ui), "ainda não leu");
+    paint(&mut ui);
+    assert!(loaded(&ui));
+    assert_eq!(errors.borrow().len(), 2);
+    assert!(ui.set_prop(s, "loaded", true).is_err(), "só de leitura");
+    // Pelo método, com a recusa na hora.
+    assert!(ui.invoke(s, "set_svg", &["isto não é svg".into()]).is_err());
+    ui.set_prop(s, "source", "").unwrap();
+    assert!(ui.invoke(s, "set_svg", &[r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>"#.into()]).is_ok());
+    assert!(loaded(&ui));
+}

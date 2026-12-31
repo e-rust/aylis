@@ -33,9 +33,8 @@ E o handler, um método do form (`self.DepthChart1` já é um `DepthChart`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DepthChart1.decimals(ui);
-        self.DepthChart1.set_decimals(ui, atual + 1);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DepthChart1: on_show");
     }
 }
 ```

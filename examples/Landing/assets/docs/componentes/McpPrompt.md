@@ -36,8 +36,8 @@ E o handler, um método do form (`self.McpPrompt1` já é um `McpPrompt`):
 ```rust
 impl FrmPrincipal {
     pub fn mcp_prompt1_get(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.McpPrompt1.prompt_name(ui);
-        self.McpPrompt1.set_prompt_name(ui, format!("{atual}!"));
+        let atual = self.McpPrompt1.text(ui);
+        self.McpPrompt1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

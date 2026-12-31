@@ -26,6 +26,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use aylis_core::bidi::CharBox;
 use aylis_core::text::{Trimming, layout_lines, layout_lines_marked};
 use aylis_core::{
     Brush, Canvas, Color, FontSpec, FontWeight, GpuDevice, GpuSurface, Image, ImageSource, LineCap, LineJoin, Path, PathCmd,
@@ -616,6 +617,31 @@ impl TextService for D2dTextService {
 
     fn has_glyphs(&self, text: &str, style: &TextStyle) -> Option<bool> {
         Some(self.text.has_glyphs(text, &FontKey::of_style(style)))
+    }
+
+    fn grapheme_boxes(&self, text: &str, style: &TextStyle, ranges: &[std::ops::Range<usize>]) -> Option<Vec<CharBox>> {
+        let (layout, _) = self.text.layout(text, &FontKey::of_style(style))?;
+        let mut boxes: Vec<CharBox> = Vec::with_capacity(ranges.len());
+        let mut hits = [DWRITE_HIT_TEST_METRICS::default(); 16];
+        let mut at = 0u32;
+        for range in ranges {
+            let length = text[range.clone()].encode_utf16().count() as u32;
+            let mut count = 0u32;
+            // SAFETY: `layout` é um layout válido e o método só escreve nas `hits` e no `count`
+            // que recebe (com mais trechos que o lugar deles, devolve erro).
+            unsafe { layout.HitTestTextRange(at, length, 0.0, 0.0, Some(&mut hits), &mut count).ok()? };
+            at += length;
+            let found = &hits[..(count as usize).min(hits.len())];
+            boxes.push(match found.first() {
+                Some(first) => CharBox {
+                    left: found.iter().map(|h| h.left).fold(f32::MAX, f32::min),
+                    right: found.iter().map(|h| h.left + h.width).fold(f32::MIN, f32::max),
+                    rtl: first.bidiLevel % 2 == 1,
+                },
+                None => CharBox::after(boxes.last()),
+            });
+        }
+        Some(boxes)
     }
 }
 

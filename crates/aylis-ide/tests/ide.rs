@@ -1005,6 +1005,45 @@ fn the_wheel_scrolls_the_designer_only_when_the_form_does_not_fit() {
     assert_eq!(origin(&ide.ui).y, low, "parou na borda");
 }
 
+/// O endereço de mapa que não vira bloco é avisado (aviso, e não erro: o projeto compila).
+#[test]
+fn a_map_address_without_the_block_is_a_warning() {
+    let dir = std::env::temp_dir().join(format!("aylis-ide-tiles-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = aylis_project::create(&dir, "Mapa").unwrap();
+    let form = project.dir().join(&project.forms[0].file);
+    let mut layout: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&form).unwrap()).unwrap();
+    layout["root"]["children"] = serde_json::json!([
+        { "class": "TileServerProvider", "name": "tilBom", "url": "https://mapa.exemplo/{z}/{x}/{y}.png" },
+        { "class": "TileServerProvider", "name": "tilRuim", "url": "https://mapa.exemplo/{z}/{x}.png" }
+    ]);
+    std::fs::write(&form, serde_json::to_string_pretty(&layout).unwrap()).unwrap();
+    let issues = aylis_project::check::project(&project, Some(&mut Document::new().ui), false);
+    let warnings: Vec<_> = issues.iter().filter(|i| !i.error && i.message.contains("no `url`")).collect();
+    assert_eq!(warnings.len(), 1, "{issues:#?}");
+    assert!(warnings[0].message.contains("{y}"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// O provedor de outro assunto não aparece na lista do Object Inspector, e ligado mesmo assim (no
+/// JSON, pelo MCP) tem o motivo na barra de status.
+#[test]
+fn the_wrong_provider_is_not_offered_and_has_a_warning() {
+    let mut doc = Document::new();
+    let map = doc.add("MapView", Some(PointF::new(20.0, 20.0))).unwrap();
+    let tiles = doc.add("TileServerProvider", None).unwrap();
+    let csv = doc.add("CsvProvider", None).unwrap();
+    let name = |doc: &Document, id| doc.ui.name(id).unwrap().to_string();
+    assert_eq!(doc.reference_candidates_for(map, "provider"), vec![name(&doc, tiles)]);
+    doc.set_prop(map, "provider", &name(&doc, tiles).into()).unwrap();
+    assert_eq!(doc.prop_warning(map, "provider"), None);
+    doc.set_prop(map, "provider", &name(&doc, csv).into()).unwrap();
+    assert!(doc.prop_warning(map, "provider").is_some());
+    doc.set_prop(tiles, "url", &"https://mapa.exemplo/{z}".into()).unwrap();
+    assert!(doc.prop_warning(tiles, "url").unwrap().contains("{x}"));
+}
+
 #[test]
 fn references_list_only_the_right_type_and_field_stays_off_the_palette() {
     let state = shared(Document::new());
@@ -1577,7 +1616,7 @@ fn the_home_screen_hides_the_panels_and_project_menus() {
     }
     // ("Executar" também é um item dentro do menu: os de cima são Editar e Projeto.)
     assert!(!menu_shown(&ide.ui, "Editar") && !menu_shown(&ide.ui, "Projeto") && !menu_shown(&ide.ui, "Salvar"));
-    assert!(menu_shown(&ide.ui, "Abrir projeto…") && menu_shown(&ide.ui, "Sair") && menu_shown(&ide.ui, "Opções da IDE…"));
+    assert!(menu_shown(&ide.ui, "Abrir projeto ou grupo…") && menu_shown(&ide.ui, "Sair") && menu_shown(&ide.ui, "Opções da IDE…"));
 
     state.borrow_mut().home = false;
     app::refresh(&mut ide.ui, &state, &ide.ids);

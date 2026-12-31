@@ -17,9 +17,9 @@ A biometria do aparelho: a digital ou o rosto no celular, o Windows Hello, o aut
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_success` | — | — |  |
-| `on_fail` | — | — |  |
-| `on_cancel` | — | — |  |
+| `on_success` | a digital, o rosto ou a senha do aparelho conferiu | — |  |
+| `on_fail` | não deu para conferir, com o motivo | — |  |
+| `on_cancel` | o usuário desistiu | — |  |
 
 ## Em código
 
@@ -33,9 +33,8 @@ E o handler, um método do form (`self.Biometrics1` já é um `Biometrics`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn biometrics1_success(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Biometrics1.reason(ui);
-        self.Biometrics1.set_reason(ui, format!("{atual}!"));
+    pub fn biometrics1_success(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Biometrics1: on_success");
     }
 }
 ```

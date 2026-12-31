@@ -14,6 +14,14 @@ Avisa quando um programa abre (`on_start`) ou fecha (`on_exit`), com o `ProcessI
 | `interval` | Intervalo | inteiro | De quanto em quanto tempo olha a lista, em milissegundos (no mínimo 100). |
 | `enabled` | Habilitado | lógico | Vigiando; desligado, a thread para. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `active` | lógico | Está vigiando de verdade. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -34,8 +42,8 @@ E o handler, um método do form (`self.ProcessWatcher1` já é um `ProcessWatche
 ```rust
 impl FrmPrincipal {
     pub fn process_watcher1_start(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ProcessWatcher1.interval(ui);
-        self.ProcessWatcher1.set_interval(ui, atual + 1);
+        let active = self.ProcessWatcher1.active(ui);
+        println!("active: {active}");
     }
 }
 ```

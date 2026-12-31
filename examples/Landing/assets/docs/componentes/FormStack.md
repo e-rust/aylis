@@ -33,9 +33,8 @@ E o handler, um método do form (`self.FormStack1` já é um `FormStack`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_stack1_navigate(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FormStack1.tab_index(ui);
-        self.FormStack1.set_tab_index(ui, atual + 1);
+    pub fn form_stack1_navigate(&mut self, _ui: &mut Ui, _sender: crate::generated::FormStack, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

@@ -2,7 +2,7 @@
 
 ![UpDown](img/UpDown.png)
 
-Os botões − e + (o "stepper" do iOS): `value` entre `min` e `max`, de `step` em `step`; segurar repete. `on_change` com o valor.
+Os botões − e + (o "stepper" do iOS): `value` entre `min` e `max`, de `step` em `step`; segurar repete. `on_change` com o valor. Com o foco, as setas e a roda andam um passo, e Home/End vão ao `min` e ao `max`.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.UpDown1` já é um `UpDown`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn up_down1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.UpDown1.value(ui);
-        self.UpDown1.set_value(ui, atual + 10.0);
+    pub fn up_down1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::UpDown, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

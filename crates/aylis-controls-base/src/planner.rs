@@ -164,6 +164,10 @@ mod iso_date {
 /// (vazio = hoje); os botões ‹ › do título andam um mês, uma semana ou um dia.
 /// Eventos: `on_day` (a data), `on_event` (o [`CalendarEventClick`]: posição, dia e título) e
 /// `on_slot` (o dia e a hora do horário vazio clicado na semana ou no dia).
+///
+/// Teclado, com o foco: as setas andam pelos dias (mudam o `date`; ↑/↓ de semana em semana),
+/// Home/End vão às pontas da semana, PageUp/PageDown trocam o mês, a semana ou o dia, e Enter ou
+/// Espaço dá o `on_day` do dia marcado.
 pub struct EventCalendar {
     pub base: ControlBase,
     /// A vista: `month` (o mês), `week` (a semana com as horas) ou `day` (um dia).
@@ -179,6 +183,10 @@ pub struct EventCalendar {
     pub start_hour: u32,
     /// A hora em que as vistas de semana e de dia terminam (até 24).
     pub end_hour: u32,
+    /// Destaca o dia sob o mouse. Desligado (o padrão), só o cursor muda.
+    pub hover_highlight: bool,
+    /// O dia sob o mouse (ISO), com `hover_highlight`.
+    hovered: Option<String>,
     /// Os eventos lidos do `events` (refeitos só quando ele muda).
     parsed: Vec<CalendarEvent>,
     hits: RefCell<Vec<(RectF, String, &'static str)>>,
@@ -189,9 +197,11 @@ pub struct EventCalendar {
 impl Default for EventCalendar {
     fn default() -> Self {
         let mut base = ControlBase::new(560.0, 420.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
+            hover_highlight: false,
+            hovered: None,
             view: CalendarView::Month,
             date: String::new(),
             month: String::new(),
@@ -238,8 +248,23 @@ impl EventCalendar {
             CalendarView::Week => a.add_days(7 * n as i64),
             CalendarView::Day => a.add_days(n as i64),
         };
+        self.show_day(d);
+    }
+
+    /// O dia de referência passa a ser `d`.
+    fn show_day(&mut self, d: Day) {
         self.date = d.iso();
         self.month = format!("{:04}-{:02}", d.year, d.month);
+    }
+
+    /// O destaque do mouse e o anel do teclado na área `cell` do dia `iso`.
+    fn paint_marks(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, cell: RectF, iso: &str) {
+        if self.hovered.as_deref() == Some(iso) {
+            canvas.fill_rect(cell.inflate(-1.0), 4.0, &Brush::Solid(ctx.theme.color("text").with_opacity(0.06)));
+        }
+        if ctx.state.focused && self.anchor().iso() == iso {
+            canvas.stroke_rect(cell.inflate(-2.0), 4.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
+        }
     }
 
     fn sync(&mut self, name: &str) {
@@ -287,6 +312,8 @@ impl EventCalendar {
             if cell % 7 > 0 {
                 canvas.draw_line(PointF::new(cr.x, cr.y), PointF::new(cr.x, cr.bottom()), &Stroke::new(line, 0.5));
             }
+            let iso = day.iso();
+            self.paint_marks(canvas, ctx, cr, &iso);
             let mut num = ctx.text_style();
             num.h_align = TextAlign::Center;
             num.font.size = (num.font.size - 1.0).max(9.0);
@@ -298,7 +325,6 @@ impl EventCalendar {
                 num.color = theme.color("text_muted").with_opacity(0.6);
             }
             canvas.draw_text(&day.day.to_string(), badge, &num);
-            let iso = day.iso();
             let todays: Vec<&CalendarEvent> = events.iter().filter(|e| e.date == iso).collect();
             let chip_h = 18.0;
             let room = ((ch - 28.0) / (chip_h + 2.0)).floor().max(0.0) as usize;
@@ -368,6 +394,7 @@ impl EventCalendar {
             let x = head.x + i as f32 * cw;
             canvas.draw_line(PointF::new(x, head.y), PointF::new(x, grid.bottom()), &Stroke::new(line, 0.5));
             let iso = day.iso();
+            self.paint_marks(canvas, ctx, RectF::new(x, head.y, cw, head.height), &iso);
             // Nome e número do dia.
             let mut name = small.clone();
             name.h_align = TextAlign::Center;
@@ -495,9 +522,55 @@ impl Component for EventCalendar {
         month: String => "Data",
         events: String as RecordList(&CALENDAR_EVENT) => "Data",
         start_hour: u32 => "Appearance",
-        end_hour: u32 => "Appearance";
+        end_hour: u32 => "Appearance",
+        hover_highlight: bool => "Appearance";
         events: on_day: Option<aylis_core::Date>, on_event: CalendarEventClick, on_slot: Option<aylis_core::DateTime>;
         on_set: sync
+    }
+
+    fn captures_key(&self, event: &KeyEvent) -> bool {
+        event.key == Key::Enter
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let m = event.modifiers;
+        if m.ctrl || m.alt || m.meta {
+            return;
+        }
+        let a = self.anchor();
+        let from_start = (a.weekday() as i64 - ctx.ui.locale().first_day_of_week as i64).rem_euclid(7);
+        match event.key {
+            Key::Left => self.show_day(a.add_days(-1)),
+            Key::Right => self.show_day(a.add_days(1)),
+            Key::Up => self.show_day(a.add_days(-7)),
+            Key::Down => self.show_day(a.add_days(7)),
+            Key::Home => self.show_day(a.add_days(-from_start)),
+            Key::End => self.show_day(a.add_days(6 - from_start)),
+            Key::PageUp => self.go(-1),
+            Key::PageDown => self.go(1),
+            Key::Enter | Key::Space => {
+                if !event.repeat {
+                    ctx.fire("on_day", EventArgs::Text(a.iso()));
+                }
+            }
+            _ => return,
+        }
+        ctx.repaint();
+        ctx.set_handled();
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let over = if self.hover_highlight { self.hits.borrow().iter().find(|(r, _, k)| *k == "on_day" && r.contains(event.position)).map(|(_, v, _)| v.clone()) } else { None };
+        if over != self.hovered {
+            self.hovered = over;
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.hovered.take().is_some() {
+            ctx.repaint();
+        }
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -579,10 +652,15 @@ impl EventCalendar {
     }
 }
 
-/// Minutos do dia agora (no mesmo relógio do `Day::today`).
+/// Minutos do dia agora, no fuso do aparelho (como o `Day::today`).
 fn now_minutes() -> u32 {
-    let secs = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    (secs % 86_400 / 60) as u32
+    let secs = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
+    minutes_of_day(secs, aylis_core::platform::local_offset(secs))
+}
+
+/// Os minutos do dia do instante `utc` (segundos desde 1970) num fuso a `offset` segundos do UTC.
+fn minutes_of_day(utc: i64, offset: i64) -> u32 {
+    ((utc + offset).rem_euclid(86_400) / 60) as u32
 }
 
 // ===========================================================================
@@ -629,6 +707,10 @@ pub struct CommandPalette {
     /// Os `id` dos recentes, do mais novo ao mais velho (o app grava e
     /// devolve; o `on_recent_change` avisa quando muda).
     pub recent: Vec<String>,
+    /// Destaca a linha sob o mouse. Desligado (o padrão), só o cursor muda.
+    pub hover_highlight: bool,
+    /// O comando sob o mouse, com `hover_highlight`.
+    hovered: Option<usize>,
     /// Os comandos lidos do `items` (refeitos só quando ele muda).
     commands: Vec<PaletteCommandRecord>,
     /// Os comandos que combinam com a busca, na ordem da tela (refeitos quando a busca, os
@@ -704,13 +786,16 @@ impl Default for CommandPalette {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         let mut p = Self {
             base,
-            items: r#"[{"name":"Abrir arquivo","shortcut":"Ctrl+O","icon":"folder"},{"name":"Salvar","shortcut":"Ctrl+S","icon":"download"},{"name":"Procurar","shortcut":"Ctrl+F","icon":"search"},{"name":"Configurações","shortcut":"Ctrl+,","icon":"settings"},{"name":"Sair","shortcut":"Alt+F4","icon":"logout"}]"#.into(),
+            // Vazia: os comandos de exemplo são do designer e da galeria, e não do app.
+            items: String::new(),
             query: String::new(),
             placeholder: "Digite um comando…".into(),
             filter: true,
             query_delay: 200,
             max_recent: 5,
             recent: Vec::new(),
+            hover_highlight: false,
+            hovered: None,
             commands: Vec::new(),
             shown: Vec::new(),
             active: 0,
@@ -982,7 +1067,8 @@ impl Component for CommandPalette {
         filter: bool => "Behavior",
         query_delay: u32 => "Behavior",
         max_recent: u32 => "Behavior",
-        recent: Vec<String> => "Data";
+        recent: Vec<String> => "Data",
+        hover_highlight: bool => "Appearance";
         events: on_select: PaletteSelection, on_query_change: String, on_recent_change: Vec<String>;
         on_set: sync
     }
@@ -1095,6 +1181,20 @@ impl Component for CommandPalette {
         self.pressed = self.rows.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
     }
 
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let over = if self.hover_highlight { self.rows.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i) } else { None };
+        if over != self.hovered {
+            self.hovered = over;
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.hovered.take().is_some() {
+            ctx.repaint();
+        }
+    }
+
     // Escolhe o comando apertado e solto na mesma linha.
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         ctx.request_focus(ctx.id);
@@ -1190,6 +1290,8 @@ impl Component for CommandPalette {
                     let row = RectF::new(r.x + 6.0, y, r.width - 12.0, h);
                     if i == self.active {
                         canvas.fill_rect(row, 6.0, &Brush::Solid(theme.color("primary").with_opacity(0.14)));
+                    } else if self.hovered == Some(i) {
+                        canvas.fill_rect(row, 6.0, &Brush::Solid(theme.color("text").with_opacity(0.06)));
                     }
                     if !command.icon.is_empty() {
                         ctx.draw_icon(canvas, &command.icon, RectF::new(row.x + 10.0, row.y + (h - 18.0) / 2.0, 18.0, 18.0), theme.color("text_muted"));
@@ -1292,5 +1394,21 @@ impl aylis_core::AccessibleItems for CommandPalette {
         }
         ctx.repaint();
         true
+    }
+}
+
+#[cfg(test)]
+mod now_tests {
+    use super::minutes_of_day;
+
+    #[test]
+    fn the_time_line_follows_the_local_time_zone() {
+        // 2026-10-24 01:30 em UTC.
+        let utc = 20_750 * 86_400 + 90 * 60;
+        assert_eq!(minutes_of_day(utc, 0), 90);
+        // Brasília (a véspera, 22:30), Índia (+5:30) e Auckland (+13).
+        assert_eq!(minutes_of_day(utc, -3 * 3600), 22 * 60 + 30);
+        assert_eq!(minutes_of_day(utc, 5 * 3600 + 1800), 7 * 60);
+        assert_eq!(minutes_of_day(utc, 13 * 3600), 14 * 60 + 30);
     }
 }

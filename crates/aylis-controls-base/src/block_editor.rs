@@ -466,6 +466,44 @@ impl BlockEditor {
             .collect()
     }
 
+    /// Troca o documento inteiro pelo que o [`BlockEditor::document`] devolveu (o texto salvo).
+    /// Os cartões das partes `object` precisam existir (`insert_object` antes): chave que o
+    /// editor não conhece é recusada. É abrir outro documento: o desfazer recomeça e o
+    /// `on_change` não dispara.
+    pub fn set_document(&mut self, ctx: &mut EventCtx<'_>, parts: &[BlockPart]) -> Result<(), String> {
+        let mut new = Vec::with_capacity(parts.len());
+        for part in parts {
+            new.push(match part.kind.as_str() {
+                "text" => Part::Text(part.text.clone()),
+                "object" if new.contains(&Part::Object(part.key.clone())) => return Err(format!("o cartão '{}' aparece duas vezes no documento", part.key)),
+                "object" if self.objects.contains_key(&part.key) => Part::Object(part.key.clone()),
+                "object" => return Err(format!("não há um cartão com a chave '{}': use o insert_object antes", part.key)),
+                other => return Err(format!("'{other}' não é um tipo de parte do documento (text ou object)")),
+            });
+        }
+        self.reset(ctx, new);
+        Ok(())
+    }
+
+    /// Esvazia o documento: o texto e os cartões (os componentes deles são liberados). O
+    /// desfazer recomeça e o `on_change` não dispara.
+    pub fn clear(&mut self, ctx: &mut EventCtx<'_>) {
+        let cards: Vec<ComponentId> = self.objects.drain().map(|(_, (card, _))| card).collect();
+        self.reset(ctx, Vec::new());
+        for card in cards {
+            ctx.ui.free(card);
+        }
+    }
+
+    /// Outro documento, sem o desfazer do anterior.
+    fn reset(&mut self, ctx: &mut EventCtx<'_>, parts: Vec<Part>) {
+        self.apply(ctx, parts, Pos::default(), false);
+        self.undo.clear();
+        self.redo.clear();
+        self.current = Some(self.snapshot(ctx.ui, ctx.id));
+        self.last_typing = f64::NEG_INFINITY;
+    }
+
     /// Insere texto no cursor (troca a seleção de dentro do trecho).
     pub fn insert_text(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
         self.ensure(ctx);
@@ -858,6 +896,11 @@ impl BlockEditor {
             "remove_object" => return Ok(self.remove_object(ctx, &text(0)).into()),
             "object_keys" => return Ok(PropValue::List(self.object_keys())),
             "document" => return Ok(PropValue::String(crate::records::to_json(&self.document(ctx.ui)))),
+            "set_document" => {
+                let parts: Vec<BlockPart> = serde_json::from_str(&text(0)).map_err(|e| format!("set_document: {e}"))?;
+                self.set_document(ctx, &parts)?;
+            }
+            "clear" => self.clear(ctx),
             "insert_text" => self.insert_text(ctx, &text(0)),
             "undo" => return Ok(self.step(ctx, true).into()),
             "redo" => return Ok(self.step(ctx, false).into()),
@@ -911,6 +954,8 @@ impl Component for BlockEditor {
             MethodInfo::new("remove_object", &[PropKind::String], Some(PropKind::Bool)).params(&["key"]),
             MethodInfo::new("object_keys", &[], Some(PropKind::List)),
             MethodInfo::new("document", &[], Some(PropKind::RecordList(&BLOCK_PART))),
+            MethodInfo::new("set_document", &[PropKind::RecordList(&BLOCK_PART)], None).params(&["parts"]),
+            MethodInfo::new("clear", &[], None),
             MethodInfo::new("insert_text", &[PropKind::String], None).params(&["text"]),
             MethodInfo::new("undo", &[], Some(PropKind::Bool)),
             MethodInfo::new("redo", &[], Some(PropKind::Bool)),

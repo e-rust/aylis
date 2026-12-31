@@ -130,6 +130,14 @@ impl FrmVirtualListLog {
 | `item_aspect_ratio` | Proporção do item | número | A altura de cada item pela largura dele (0 = desligada, vale o `item_height`): a largura dividida pela altura, como o `aspect_ratio` (`1.7778` = 16:9). Só na vertical; um tamanho próprio (`sizes`, o sizer, o medido) vence. |
 | `item_extra_height` | Altura extra do item | número | Com `item_aspect_ratio`, a altura fixa somada à da proporção: o rodapé com o nome. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `scroll_offset` | número | Quanto a lista está rolada, em pontos. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -156,9 +164,8 @@ E o handler, um método do form (`self.VirtualList1` já é um `VirtualList`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn virtual_list1_bind(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.VirtualList1.item_count(ui);
-        self.VirtualList1.set_item_count(ui, atual + 1);
+    pub fn virtual_list1_bind(&mut self, _ui: &mut Ui, _sender: crate::generated::VirtualList, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

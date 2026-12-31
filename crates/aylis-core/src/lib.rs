@@ -24,10 +24,12 @@
 //! | Ligar um evento | [`Ui::on_click`] / [`Ui::on`] ou por nome via [`Ui::register_handler`] |
 
 pub mod activity;
+pub mod autofill;
 pub mod automation;
 pub mod background;
 pub mod align;
 pub mod anim;
+pub mod bidi;
 pub mod canvas;
 pub mod clipboard;
 pub mod color;
@@ -78,7 +80,7 @@ mod input;
 mod intercept;
 mod keyflow;
 mod layout;
-pub use layout::is_right_to_left_language;
+pub use layout::{is_right_to_left_language, BidiMode};
 pub mod overscroll;
 pub mod orientation;
 pub mod system_bars;
@@ -124,6 +126,7 @@ pub mod views;
 pub mod window;
 
 pub use align::{Align, Anchors, SelfAlign};
+pub use autofill::ContentType;
 pub use i18n::{tr, tr_plural, tr_plural_with, tr_with};
 pub use anim::{AnimationOptions, ColorAnimation, Easing, FloatAnimation, PropertyAnimation, Trigger};
 pub use canvas::{

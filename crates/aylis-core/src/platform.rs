@@ -1632,7 +1632,7 @@ impl SystemCallEvent {
 /// `owner` é o caminho do componente que avisou a chamada: os eventos voltam a ele. Os eventos
 /// do sistema (também os de quando o app estava fechado) ficam guardados até o [`Self::poll`].
 pub trait SystemCallService {
-    /// O aparelho tem as chamadas integradas (o Android 8+ com o Telecom).
+    /// O aparelho tem as chamadas integradas (o Android 8+ com o Telecom, o iOS).
     fn supported(&self) -> bool;
     /// Registra (ou atualiza) a conta de chamadas do app.
     fn configure(&mut self, account: &SystemCallAccount) -> Result<(), String>;
@@ -2189,6 +2189,9 @@ pub struct Services {
     pub cursor: Option<Box<dyn CursorService>>,
     pub screen: Option<Box<dyn ScreenService>>,
     pub text_input: Option<Box<dyn TextInputService>>,
+    /// O gerenciador de senhas do sistema (o `content_type` do `Edit`) e o que ele já sabe.
+    pub autofill: Option<Box<dyn crate::autofill::AutofillService>>,
+    pub autofill_tracker: crate::autofill::AutofillTracker,
     pub locale: Option<Box<dyn LocaleService>>,
     pub text: Option<Box<dyn TextService>>,
     pub resources: Option<Box<dyn ResourceService>>,
@@ -2410,6 +2413,12 @@ pub enum PushEvent {
     Message(PushMessage),
     /// O usuário tocou na notificação (o app abriu ou voltou para a frente por ela).
     Opened(PushMessage),
+    /// O endereço deste aparelho para o push de chamada (o PushKit do iOS): é outro, além do
+    /// [`Token`](Self::Token); vazio quando deixa de valer.
+    CallToken(String),
+    /// Uma regra que a plataforma executou no próprio push (a chamada do iOS com o app fechado) e
+    /// o que voltou da ação.
+    Action(ActionEvent),
     Error(String),
 }
 
@@ -2456,6 +2465,25 @@ pub trait PushService {
     /// O que aconteceu desde a última consulta (as plataformas que guardam numa fila).
     fn poll(&mut self) -> Vec<PushEvent> {
         Vec::new()
+    }
+    /// Os eventos ficam numa fila da plataforma e alguém tem de consultar o
+    /// [`poll`](Self::poll). `false`: tudo chega por [`push_event`], que acorda o componente, e
+    /// o timer dele para.
+    fn needs_polling(&self) -> bool {
+        true
+    }
+    /// O serviço grava as regras dos `PushTrigger` para executá-las com o app fechado (o push de
+    /// chamada do iOS); o Android as recebe pelo [`ActionService`].
+    fn keeps_rules(&self) -> bool {
+        false
+    }
+    /// As regras dos `PushTrigger` (uma lista JSON), quando mudam.
+    fn set_push_rules(&mut self, rules: &str) {
+        let _ = rules;
+    }
+    /// Para o que uma regra mostrou pelo componente (a chamada de um `WakeAppAction`).
+    fn stop_action(&mut self, component: &str) {
+        let _ = component;
     }
 }
 
@@ -2575,11 +2603,41 @@ pub trait AudioFocusService {
 
 static PUSH_EVENTS: std::sync::Mutex<Vec<PushEvent>> = std::sync::Mutex::new(Vec::new());
 
+/// Quem acordar quando chega um evento de push ([`watch_push_events`]).
+type PushWatcher = (std::sync::Weak<()>, crate::Poster, crate::ComponentId);
+static PUSH_WATCHERS: std::sync::Mutex<Vec<PushWatcher>> = std::sync::Mutex::new(Vec::new());
+
+/// A mensagem ([`Component::message`](crate::Component::message)) de que há eventos de push na
+/// fila ([`take_push_events`]).
+#[derive(Clone, Copy, Debug)]
+pub struct PushArrived;
+
+/// O componente `id` recebe um [`PushArrived`] a cada evento de push, em vez de consultar a fila
+/// num timer. Vale enquanto a guarda devolvida viver.
+pub fn watch_push_events(poster: crate::Poster, id: crate::ComponentId) -> std::sync::Arc<()> {
+    let guard = std::sync::Arc::new(());
+    if let Ok(mut list) = PUSH_WATCHERS.lock() {
+        list.retain(|(g, _, _)| g.strong_count() > 0);
+        list.push((std::sync::Arc::downgrade(&guard), poster, id));
+    }
+    guard
+}
+
 /// A plataforma entrega um evento de push (de qualquer thread). Fica guardado até o
 /// `PushNotifications` pegar: o toque que abriu o app chega antes de o form existir.
 pub fn push_event(event: PushEvent) {
     if let Ok(mut list) = PUSH_EVENTS.lock() {
         list.push(event);
+    }
+    let Ok(mut watchers) = PUSH_WATCHERS.lock() else { return };
+    watchers.retain(|(g, _, _)| g.strong_count() > 0);
+    for (_, poster, id) in watchers.iter() {
+        let id = *id;
+        poster.post(move |ui| {
+            if ui.contains(id) {
+                ui.send_message(id, &PushArrived);
+            }
+        });
     }
 }
 

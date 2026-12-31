@@ -60,7 +60,7 @@ impl FrmCalculadora {
         for botao in [&self.btnMC, &self.btnMR] {
             botao.set_enabled(ui, !erro && !calc.memoria.is_empty());
         }
-        let item = |title: String, detail: String| ListViewItem { title, detail };
+        let item = |title: String, detail: String| ListViewItem { title, detail, ..Default::default() };
         let historico: Vec<ListViewItem> = if calc.historico.is_empty() {
             vec![item("Ainda não há histórico".into(), String::new())]
         } else {

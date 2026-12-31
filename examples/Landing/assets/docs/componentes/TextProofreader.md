@@ -18,12 +18,12 @@ Corrige a gramática e a ortografia de um texto curto digitado ou ditado (inglê
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_text` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_text` | o texto corrigido ficou pronto | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -37,9 +37,8 @@ E o handler, um método do form (`self.TextProofreader1` já é um `TextProofrea
 
 ```rust
 impl FrmPrincipal {
-    pub fn text_proofreader1_text(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TextProofreader1.language(ui);
-        self.TextProofreader1.set_language(ui, format!("{atual}!"));
+    pub fn text_proofreader1_text(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TextProofreader1: on_text");
     }
 }
 ```

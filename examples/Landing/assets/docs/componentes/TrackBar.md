@@ -104,9 +104,8 @@ E o handler, um método do form (`self.TrackBar1` já é um `TrackBar`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn track_bar1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TrackBar1.value(ui);
-        self.TrackBar1.set_value(ui, atual + 10.0);
+    pub fn track_bar1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::TrackBar, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

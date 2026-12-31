@@ -151,7 +151,7 @@ impl EventValue for Vec<String> {
         match args {
             EventArgs::List(items) => Some(items.clone()),
             EventArgs::Value(value) => value.to_list().ok(),
-            _ => text_of(args).map(crate::list_from_text),
+            _ => text_of(args).and_then(crate::list_from_text),
         }
     }
 }

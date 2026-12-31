@@ -13,7 +13,7 @@ use crate::leaf_control;
 // GridLayout
 // ===========================================================================
 
-/// Grade: os filhos em colunas de mesma largura, linha a linha. Com `columns` = 0 a
+/// Grade: os filhos em colunas de mesma largura (ou nas do `column_widths`), linha a linha. Com `columns` = 0 a
 /// quantidade de colunas acompanha a largura (cada uma com pelo menos
 /// `min_column_width`): a grade responsiva dos cartões. A altura da linha é a do filho
 /// mais alto dela (ou `row_height`, se > 0), nunca menos que `min_row_height`; com
@@ -24,6 +24,10 @@ pub struct GridLayout {
     pub columns: u32,
     /// A menor largura de uma coluna quando `columns` é 0.
     pub min_column_width: f32,
+    /// A largura de cada coluna, em pontos, separadas por `;`; 0 (ou coluna sem número) divide
+    /// com as outras o que sobra: `120;0` é uma coluna de 120 e outra com o resto. Vazio: todas
+    /// iguais. Com `columns` 0, há uma coluna por número.
+    pub column_widths: String,
     /// Espaço entre as colunas e entre as linhas.
     pub gap: f32,
     /// Altura fixa de cada linha; 0: a do filho mais alto dela.
@@ -38,7 +42,7 @@ pub struct GridLayout {
 
 impl Default for GridLayout {
     fn default() -> Self {
-        Self { base: ControlBase::new(480.0, 320.0), columns: 0, min_column_width: 200.0, gap: 12.0, row_height: 0.0, fill_rows: false, min_row_height: 0.0 }
+        Self { base: ControlBase::new(480.0, 320.0), columns: 0, min_column_width: 200.0, column_widths: String::new(), gap: 12.0, row_height: 0.0, fill_rows: false, min_row_height: 0.0 }
     }
 }
 
@@ -53,7 +57,37 @@ impl GridLayout {
         if self.columns > 0 {
             return self.columns as usize;
         }
+        if !self.column_widths.trim().is_empty() {
+            return self.column_widths.split(';').count();
+        }
         (((width + gap) / (self.min_column_width.max(1.0) + gap)).floor() as usize).max(1)
+    }
+
+    /// O começo e a largura de cada uma das `cols` colunas em `width`.
+    fn column_spans(&self, width: f32, gap: f32, cols: usize) -> Vec<(f32, f32)> {
+        let free = width - gap * (cols as f32 - 1.0);
+        if self.column_widths.trim().is_empty() {
+            let w = (free / cols as f32).max(0.0);
+            return (0..cols).map(|c| (c as f32 * (w + gap), w)).collect();
+        }
+        let mut widths: Vec<f32> = self
+            .column_widths
+            .split(';')
+            .map(|s| s.trim().replace(',', ".").parse::<f32>().ok().filter(|w| w.is_finite()).unwrap_or(0.0).max(0.0))
+            .collect();
+        widths.resize(cols, 0.0);
+        let open = widths.iter().filter(|w| **w == 0.0).count();
+        let rest = ((free - widths.iter().sum::<f32>()) / open.max(1) as f32).max(0.0);
+        let mut x = 0.0;
+        widths
+            .into_iter()
+            .map(|w| {
+                let w = if w == 0.0 { rest } else { w };
+                let at = x;
+                x += w + gap;
+                (at, w)
+            })
+            .collect()
     }
 }
 
@@ -72,6 +106,7 @@ impl Component for GridLayout {
     properties! {
         columns: u32 => "Layout",
         min_column_width: f32 => "Layout",
+        column_widths: String as NumberList => "Layout",
         gap: f32 => "Layout",
         row_height: f32 => "Layout",
         fill_rows: bool => "Layout",
@@ -89,7 +124,8 @@ impl aylis_core::LayoutHooks for GridLayout {
     fn arrange(&self, area: RectF, children: &[ArrangeItem]) -> Option<Vec<RectF>> {
         let gap = self.gap * children.first().map_or(1.0, |c| c.spacing);
         let cols = self.columns_with_gap(area.width, gap);
-        let w = ((area.width - gap * (cols as f32 - 1.0)) / cols as f32).max(0.0);
+        // Onde cada coluna começa, contando do lado esquerdo da área, e a largura dela.
+        let columns = self.column_spans(area.width, gap, cols);
         // Cada filho na linha e coluna dele. Os de lugar fixo (`grid_row`/`grid_column`;
         // G12 do Tabernáculo) ocupam as células deles primeiro; os outros seguem a
         // ordem nas que sobram. O que ocupa várias colunas (`column_span`) e não cabe no que
@@ -169,8 +205,9 @@ impl aylis_core::LayoutHooks for GridLayout {
             .iter()
             .zip(&cells)
             .map(|(c, &(r, col, span, rs))| {
-                let x = area.x + col as f32 * (w + gap);
-                let cw = w * span as f32 + gap * (span as f32 - 1.0);
+                let x = area.x + columns[col].0;
+                let last = columns[col + span - 1];
+                let cw = last.0 + last.1 - columns[col].0;
                 // Várias linhas: as alturas delas e os vãos entre elas.
                 let h = heights[r..r + rs].iter().sum::<f32>() + gap * (rs as f32 - 1.0);
                 let m = c.margins;
@@ -204,11 +241,20 @@ pub struct FlowLayout {
     /// Alinha os textos da linha pela linha de base (o `align-items: baseline`): o selo menor
     /// fica na mesma base do título. Os sem texto ficam pelo fundo. Vence o `v_align` (L12).
     pub baseline: bool,
+    /// O sentido da fila e dos filhos: `right_to_left` começa pela direita, só neste trecho da
+    /// tela; o padrão segue o form.
+    pub bidi_mode: aylis_core::BidiMode,
+}
+
+impl FlowLayout {
+    fn apply_bidi(&mut self, _name: &str) {
+        self.base.set_bidi_mode(self.bidi_mode);
+    }
 }
 
 impl Default for FlowLayout {
     fn default() -> Self {
-        Self { base: ControlBase::new(320.0, 120.0), gap: 8.0, line_gap: 8.0, h_align: TextAlign::Leading, v_align: TextAlign::Leading, baseline: false }
+        Self { base: ControlBase::new(320.0, 120.0), gap: 8.0, line_gap: 8.0, h_align: TextAlign::Leading, v_align: TextAlign::Leading, baseline: false, bidi_mode: Default::default() }
     }
 }
 
@@ -230,6 +276,8 @@ impl Component for FlowLayout {
         h_align: TextAlign => "Layout",
         v_align: TextAlign => "Layout",
         baseline: bool => "Layout",
+        bidi_mode: aylis_core::BidiMode => "Layout";
+        on_set: apply_bidi
     }
 
 }

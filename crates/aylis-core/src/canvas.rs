@@ -1057,6 +1057,16 @@ pub trait TextService {
     fn has_glyphs(&self, _text: &str, _style: &TextStyle) -> Option<bool> {
         None
     }
+
+    /// Onde cada caractere de `text` (uma linha) fica no desenho: uma caixa por faixa de
+    /// `ranges` (em bytes, um caractere visto cada, na ordem do texto), a partir da esquerda do
+    /// texto. Só é perguntado para o texto com hebraico ou árabe ([`Ui::bidi_line`](crate::Ui::bidi_line)),
+    /// em que a largura do começo da linha não diz o lugar do cursor. Os caracteres de uma
+    /// ligadura podem dar todos a caixa dela. `None` (o padrão): não dá para saber, e o cursor
+    /// conta da esquerda.
+    fn grapheme_boxes(&self, _text: &str, _style: &TextStyle, _ranges: &[std::ops::Range<usize>]) -> Option<Vec<crate::bidi::CharBox>> {
+        None
+    }
 }
 
 /// O texto sem o que não é desenhado sozinho numa sequência de emoji (ZWJ, seletores de

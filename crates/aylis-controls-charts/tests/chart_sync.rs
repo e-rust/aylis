@@ -12,7 +12,7 @@ fn chart(ui: &mut Ui, kind: ChartKind, labels: &str, values: &str) -> ComponentI
     let c = ui.add_root(Chart::default());
     ui.control_mut(c).unwrap().set_rect(0.0, 0.0, 600.0, 400.0);
     ui.set_prop(c, "kind", PropValue::enum_value(kind)).unwrap();
-    ui.set_prop(c, "labels", labels).unwrap();
+    ui.set_prop(c, "labels", PropValue::List(labels.split(';').map(String::from).collect())).unwrap();
     ui.set_prop(c, "series", format!(r#"[{{"name": "A", "values": [{values}]}}]"#)).unwrap();
     ui.set_prop(c, "animate", false).unwrap();
     ui.set_prop(c, "legend", false).unwrap();

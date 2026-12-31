@@ -40,7 +40,7 @@ E o handler, um método do form (`self.Manometer1` já é um `Manometer`):
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Manometer1.value(ui);
-        self.Manometer1.set_value(ui, atual + 10.0);
+        self.Manometer1.set_value(ui, atual + 1.0);
     }
 }
 ```

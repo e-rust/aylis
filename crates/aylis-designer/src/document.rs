@@ -960,7 +960,9 @@ impl Document {
                 "report" => is_a(id, "Report"),
                 "active_control" => self.ui.control(id).is_some_and(|c| c.can_focus()),
                 "target" => self.is_visual(id),
-                _ => true,
+                // Os provedores: só os do assunto que ela espera (o `provider` do `Barcode` não
+                // lista o `CsvProvider`).
+                _ => self.ui.wrong_provider(from, prop, id).is_none(),
             }
         };
         self.reference_candidates(from).into_iter().filter(|name| self.ui.find_path(name).is_some_and(accepts)).collect()
@@ -1433,6 +1435,18 @@ impl Document {
                 }
             }
         }
+        // As que nascem vazias e não mostrariam nada: um exemplo no idioma da IDE, gravado no form.
+        let sample = match class {
+            "WheelPicker" => Some(PropValue::from(aylis_core::texts(self.ui.locale().month_names))),
+            "CommandPalette" => {
+                let items = [("copy", "Copiar"), ("paste", "Colar"), ("undo", "Desfazer")].map(|(id, name)| json!({ "id": id, "name": aylis_core::messages::t(name) }));
+                Some(PropValue::String(Value::from(items.to_vec()).to_string()))
+            }
+            _ => None,
+        };
+        if let Some(items) = sample {
+            self.ui.set_prop(id, "items", items).map_err(|e| e.to_string())?;
+        }
         if let (true, Some(p)) = (visual, at) {
             let origin = self.rect_of(parent).map_or(PointF::ZERO, |r| r.origin());
             if let Some(cb) = self.ui.control_mut(id) {
@@ -1503,6 +1517,16 @@ impl Document {
 
     pub fn set_prop(&mut self, id: ComponentId, name: &str, value: &Value) -> Result<(), String> {
         self.set_prop_many(&[id], name, value)
+    }
+
+    /// O valor gravado vale, mas não faz o que parece (um provedor de outro assunto, o endereço
+    /// de blocos sem `{z}`): o aviso para quem edita. A verificação do projeto acusa o mesmo.
+    pub fn prop_warning(&self, id: ComponentId, name: &str) -> Option<String> {
+        match self.ui.get_prop(id, name).ok()? {
+            PropValue::Component(Some(target)) => self.ui.wrong_provider(id, name, target),
+            PropValue::String(url) if name == "url" && self.ui.class_name(id) == Some("TileServerProvider") => aylis_core::providers::TileServer::url_problem(&url),
+            _ => None,
+        }
     }
 
     /// Grava a mesma propriedade em vários componentes (seleção múltipla), num passo só

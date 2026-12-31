@@ -144,10 +144,11 @@ padrão, a publicação copia essas DLLs ao lado do `.exe`. Com `publish.windows
   `VCRUNTIME140.dll` nem os `api-ms-win-crt-*` (conferido com um app com Direct2D e WebView);
 - a primeira compilação com a opção refaz as dependências (as flags mudam); as das duas formas
   convivem na pasta de compilação, e trocar a opção refaz só o executável;
-- **com o Skia** no Windows, o rust-skia não publica o Skia já compilado com o runtime estático,
-  e o `skia-bindings` compila o Skia do código-fonte, o que pede o LLVM (`clang-cl`) e demora
-  muito na primeira vez. Sem o LLVM, a publicação para antes de compilar e diz isso. Com o
-  Direct2D (o padrão no Windows), nada disso.
+- **com o Skia** no Windows, o rust-skia não publica o Skia já compilado com o runtime estático: a
+  publicação instala o pacote `skia-windows-static`, compilado pelo Aylis (x64). Sem o pacote (as
+  origens não o têm), o `skia-bindings` compila o Skia do código-fonte, o que pede o LLVM
+  (`clang-cl`) e demora na primeira vez; sem o LLVM, a publicação para antes de compilar e diz
+  isso. Com o Direct2D (o padrão no Windows), nada disso.
 
 ### O WebView2
 

@@ -20,8 +20,12 @@ pub(crate) enum Edit {
     Text { before: usize, after: usize, text: String },
     /// Código de tecla do Android (`KeyEvent.KEYCODE_*`) e os modificadores (`getMetaState()`).
     Key(i32, i32),
+    /// O teclado mudou a seleção: do começo ao fim, em UTF-16, no texto do [`sync_input`].
+    Select(i32, i32),
     /// Uma imagem do teclado (a figurinha, o GIF), já gravada no cache do app: o caminho.
     Image(String),
+    /// O gerenciador de senhas preencheu o campo (o número do [`aylis_core::autofill`]).
+    Fill(i32, String),
     /// O gesto ou o botão Voltar do Android 13 em diante.
     Back,
 }
@@ -71,7 +75,9 @@ fn register(env: &mut JNIEnv, activity: &JObject) -> jni::errors::Result<()> {
         &[
             NativeMethod { name: "nativeEdit".into(), sig: "(IILjava/lang/String;)V".into(), fn_ptr: native_edit as *mut _ },
             NativeMethod { name: "nativeKey".into(), sig: "(II)V".into(), fn_ptr: native_key as *mut _ },
+            NativeMethod { name: "nativeSelect".into(), sig: "(II)V".into(), fn_ptr: native_select as *mut _ },
             NativeMethod { name: "nativeKeyboardImage".into(), sig: "(Ljava/lang/String;)V".into(), fn_ptr: native_keyboard_image as *mut _ },
+            NativeMethod { name: "nativeAutofill".into(), sig: "(ILjava/lang/String;)V".into(), fn_ptr: native_autofill as *mut _ },
             NativeMethod { name: "nativeBack".into(), sig: "()V".into(), fn_ptr: native_back as *mut _ },
             NativeMethod { name: "nativeWebEvent".into(), sig: "(JILjava/lang/String;)V".into(), fn_ptr: native_web_event as *mut _ },
             NativeMethod {
@@ -111,6 +117,10 @@ extern "system" fn native_edit(mut env: JNIEnv, _class: JClass, before: jint, af
     push(Edit::Text { before: before.max(0) as usize, after: after.max(0) as usize, text });
 }
 
+extern "system" fn native_select(_env: JNIEnv, _class: JClass, start: jint, end: jint) {
+    push(Edit::Select(start, end));
+}
+
 extern "system" fn native_key(_env: JNIEnv, _class: JClass, code: jint, meta: jint) {
     push(Edit::Key(code, meta));
 }
@@ -118,6 +128,12 @@ extern "system" fn native_key(_env: JNIEnv, _class: JClass, code: jint, meta: ji
 extern "system" fn native_keyboard_image(mut env: JNIEnv, _class: JClass, path: JString) {
     if let Ok(path) = env.get_string(&path) {
         push(Edit::Image(path.into()));
+    }
+}
+
+extern "system" fn native_autofill(mut env: JNIEnv, _class: JClass, number: jint, text: JString) {
+    if let Ok(text) = env.get_string(&text) {
+        push(Edit::Fill(number, text.into()));
     }
 }
 
@@ -305,7 +321,10 @@ pub(crate) fn web_command(id: u64, cmd: i32, text: &str) {
 
 /// As edições que chegaram desde a última vez.
 pub(crate) fn take() -> Vec<Edit> {
-    QUEUE.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default()
+    let edits: Vec<Edit> = QUEUE.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
+    let counted = edits.iter().filter(|e| matches!(e, Edit::Text { .. } | Edit::Select(..)) || matches!(e, Edit::Key(code, _) if *code != RESYNC_KEY)).count();
+    TAKEN.fetch_add(counted as i32, std::sync::atomic::Ordering::Relaxed);
+    edits
 }
 
 pub(crate) fn with_env<R>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::errors::Result<R>) -> Option<R> {
@@ -331,6 +350,52 @@ pub(crate) fn show_keyboard(show: bool, kind: i32, images: &[String]) -> bool {
         env.call_method(activity, "showKeyboard", "(ZI[Ljava/lang/String;)V", &[JValue::Bool(show.into()), JValue::Int(kind), (&images).into()]).map(|_| ())
     })
     .is_some()
+}
+
+/// A tecla que não é tecla: a `AylisActivity` não aplicou a seleção mandada, porque o teclado já
+/// tinha escrito mais (`nativeKey` com este código).
+pub(crate) const RESYNC_KEY: i32 = -1;
+
+/// Quantas edições do teclado já saíram da fila: a seleção mandada vale para esse ponto, e a
+/// `AylisActivity` a recusa se já houver outra ([`RESYNC_KEY`]).
+static TAKEN: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// O texto em volta do cursor e a seleção do campo com foco, para o teclado do sistema.
+pub(crate) fn sync_input(text: &str, start: i32, end: i32) {
+    if !STATE.get().is_some_and(|s| s.aylis_activity) {
+        return;
+    }
+    let taken = TAKEN.load(std::sync::atomic::Ordering::Relaxed);
+    with_env(|env, a| {
+        let text = env.new_string(text)?;
+        env.call_method(a, "syncInput", "(ILjava/lang/String;II)V", &[JValue::Int(taken), (&text).into(), JValue::Int(start), JValue::Int(end)]).map(|_| ())
+    });
+}
+
+/// O gerenciador de senhas do Android: os campos vão para a `InputView`, a vista que tem o foco e o
+/// teclado (é nela que a sugestão aparece na faixa do teclado, do Android 11 em diante).
+pub(crate) struct Autofill;
+
+impl aylis_core::autofill::AutofillService for Autofill {
+    fn update(&mut self, state: &aylis_core::autofill::AutofillState) {
+        let scale = crate::window_input::autofill_scale();
+        let px = |v: f32| (f64::from(v) * scale).round() as i32;
+        let data: Vec<i32> = state
+            .fields
+            .iter()
+            .flat_map(|f| [f.number, f.content as i32, i32::from(f.secret), px(f.rect.x), px(f.rect.y), px(f.rect.width), px(f.rect.height)])
+            .collect();
+        with_env(|env, a| {
+            let numbers = env.new_int_array(data.len() as i32)?;
+            env.set_int_array_region(&numbers, 0, &data)?;
+            let values = string_array(env, state.fields.iter().map(|f| f.text.as_str()))?;
+            env.call_method(a, "autofillFields", "([I[Ljava/lang/String;I)V", &[(&numbers).into(), (&values).into(), JValue::Int(state.focused.unwrap_or(-1))]).map(|_| ())
+        });
+    }
+
+    fn finish(&mut self, save: bool) {
+        with_env(|env, a| env.call_method(a, "finishAutofill", "(Z)V", &[JValue::Bool(save.into())]).map(|_| ()));
+    }
 }
 
 /// As faixas das barras do sistema são do núcleo com a `AylisActivity`: a `NativeActivity` toma

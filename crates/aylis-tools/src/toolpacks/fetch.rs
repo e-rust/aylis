@@ -348,8 +348,8 @@ pub(crate) fn obtain(file: &FileSpec, sources: &Sources, cache: &Path, control: 
             }
         }
     }
-    // O que o Aylis monta (sem fabricante): o espelho do Aylis.
-    if let Some(mirror) = sources.aylis_mirror.as_deref().filter(|_| file.url.is_none()) {
+    // O que o Aylis monta (sem fabricante): o espelho do Aylis, a reserva da release no GitHub.
+    if let Some(mirror) = sources.aylis_mirror.as_deref().filter(|_| file.url.is_none() || file.built.is_some()) {
         control.check()?;
         match from_mirror(mirror, file, sources, &dest, control, progress) {
             Ok(()) => return Ok(dest),

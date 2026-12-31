@@ -18,6 +18,12 @@ Barra de título própria da janela, desenhada pelo Aylis: o título, os botões
 | `show_maximize` | Mostra o maximizar | lógico | Mostra o botão maximizar/restaurar. |
 | `show_close` | Mostra o fechar | lógico | Mostra o botão fechar. |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `window_menu` | Menu da janela | lógico | O menu da janela do sistema (restaurar, mover, tamanho, minimizar, maximizar, fechar) no botão direito da barra e no Alt+Espaço, como na barra do Windows. Vale no Windows e no Wayland; o X11 e o macOS não deixam o app abri-lo. |
+
 ## Em código
 
 No form, o `TitleBar1` com o evento ligado (no Object Inspector, na aba Eventos):

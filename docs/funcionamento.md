@@ -240,6 +240,35 @@ o mesmo vale para um form maior que a janela no desktop (a roda do mouse rola o 
 Um `ScrollBox` com `align = client` em volta dos campos continua sendo o jeito de ter uma
 área rolável fixa, com barra.
 
+### Senhas guardadas no celular
+
+O `content_type` de um `Edit` diz ao gerenciador de senhas do celular o que o campo guarda: o do Google,
+o Samsung Pass, o do iPhone ou outro que o usuário escolheu.
+
+| Valor | Campo |
+|---|---|
+| `none` | nada é oferecido (o padrão), nem num campo de senha |
+| `username` | o usuário ou o e-mail do login |
+| `password` | a senha atual |
+| `new_password` | a senha nova, no cadastro e na troca |
+| `one_time_code` | o código que chega por mensagem |
+
+Ao focar um campo desses, o celular oferece as contas guardadas, e a escolha preenche o usuário e a
+senha, com o `on_change` de cada campo. Quando o servidor aceitar o login, avise com o `finish_autofill`
+do `Ui`, antes de limpar a senha: é ele que deixa o celular perguntar se guarda.
+
+```rust
+ui.finish_autofill(self.edtSenha.id, accepted);
+```
+
+Com `false`, o celular não pergunta nada. No Android, funciona a partir do 8. No iPhone, guardar também pede
+o domínio do servidor em Projeto → Opções do projeto → iPhone (`webcredentials:empresa.com`), a capacidade
+Associated Domains no perfil e o arquivo `apple-app-site-association` no site. No desktop e no navegador a
+propriedade não faz nada.
+
+O Aylis entrega ao sistema o texto desses campos, e só deles. Um PIN ou um segredo que não deve ser
+guardado fica com o `none`.
+
 ### Orientação da tela
 
 No celular (Android e iOS), a tela pode ficar em pé, deitada ou girar com o aparelho, em três
@@ -1510,6 +1539,24 @@ Vendas/
 
 O visual (forms, temas, assets, traduções) fica na raiz do projeto, e o código dos eventos, na
 pasta `rust/` (`Project::code_dir`).
+
+**Grupo de projetos.** Um `.aylisgroup` guarda a lista dos projetos que se trabalham juntos, como o app e a
+API dele, e a ordem. O que é de cada projeto continua no `.aylisproj` dele.
+
+- **Criar:** Arquivo → Novo grupo de projetos. O projeto aberto já entra, e o botão direito no grupo
+  acrescenta os outros.
+- **O projeto ativo** aparece em negrito e recebe o Executar, o Publicar e as Opções. Ele muda pelo "Tornar
+  ativo" ou ao ir para a aba de um form ou de um código de outro projeto. A aba diz de que projeto é.
+- **Compilar todos e Verificar todos** seguem a ordem da lista. O erro de um não para os outros.
+- **Tirar do grupo** não apaga nada.
+- **Sem a IDE:** `aylis-tool group Loja.aylisgroup add App/App.aylisproj` muda a lista, e
+  `aylis-tool build Loja.aylisgroup` e `aylis-tool check Loja.aylisgroup` passam por todos. No MCP, é a
+  ferramenta `group`.
+
+**Projeto que veio de outra máquina.** Compilar roda código do projeto, então o Aylis pergunta uma vez se você
+confia nele. A resposta vale para a IDE, o `aylis-tool` e o MCP. Quando um agente trabalha sem a IDE aberta,
+o MCP abre só a janela da pergunta; no terminal, `aylis-tool trust App.aylisproj` faz a mesma pergunta. O
+agente não responde por você.
 
 **Forms em subpastas.** A subpasta do form se repete no código, para o código ficar junto do
 form: `forms/painel/inicio.json` (form `frmInicio`) tem o fonte em

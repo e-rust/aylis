@@ -112,7 +112,7 @@ fn combo_groups_and_disabled_items() {
     let (mut ui, form) = setup();
     let combo = ui.add(ComboBox::new(&["Monitor 1", "Monitor 2", "Janela"]), form);
     ui.set_prop(combo, "groups", ["Monitores", "Monitores", "Outros"]).unwrap();
-    ui.set_prop(combo, "disabled_items", "1").unwrap();
+    ui.set_prop(combo, "disabled_items", r#"["1"]"#).unwrap();
     ui.set_prop(combo, "item_index", 0).unwrap();
     ui.set_focus(combo);
     ui.key_down(form, key(Key::Down));

@@ -17,7 +17,7 @@ O form sobre a tela de bloqueio (`show_when_locked`), acendendo a tela ao abrir 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -31,9 +31,8 @@ E o handler, um método do form (`self.LockScreen1` já é um `LockScreen`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn lock_screen1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LockScreen1.show_when_locked(ui);
-        self.LockScreen1.set_show_when_locked(ui, !atual);
+    pub fn lock_screen1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::LockScreen, valor: String) {
+        println!("{valor}");
     }
 }
 ```

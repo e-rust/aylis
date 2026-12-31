@@ -261,8 +261,17 @@ impl Transform {
                 self.texture = Some(gpu.and_then(TexturePath::new).ok_or("Media Foundation: a placa não converte o quadro")?);
             }
             let Some(path) = &mut self.texture else { unreachable!("criado acima") };
+            let size = scaled(visible, self.target.size);
+            let card = o.color(visible.1);
+            // O HDR fica com o conversor, que mapeia os tons.
+            if card.hdr.is_none() {
+                let (texture, index) = sample_texture(sample)?;
+                if let Some(frame) = path.convert_exact(&texture, index, o.source, size, card, time)? {
+                    return Ok(frame);
+                }
+            }
             let color = color_bits(o.matrix, o.range, visible.1);
-            let key = (o.coded, o.source, scaled(visible, self.target.size), color, Transfer::from_mf(o.transfer), false);
+            let key = (o.coded, o.source, size, color, Transfer::from_mf(o.transfer), false);
             return path.convert(sample, key, 30.0, time);
         }
         // SAFETY: o buffer fica travado enquanto os pixels são lidos, e `size` é o tamanho dele.

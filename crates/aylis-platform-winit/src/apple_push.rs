@@ -49,7 +49,7 @@ unsafe fn application() -> Object {
 }
 
 /// Os dados do app num `userInfo` do APNs (tudo menos o `aps`), em JSON.
-unsafe fn data_json(user_info: Object) -> String {
+pub(crate) unsafe fn data_json(user_info: Object) -> String {
     if user_info.is_null() {
         return "{}".into();
     }
@@ -232,11 +232,34 @@ impl ApplePush {
     /// Instala os delegados já na partida: o toque que abriu o app chega cedo.
     pub(crate) fn new() -> Self {
         install();
+        // O push de chamada que abriu o app só é entregue depois do registro.
+        #[cfg(target_os = "ios")]
+        crate::ios_call::start_push();
         ApplePush
     }
 }
 
 impl PushService for ApplePush {
+    fn needs_polling(&self) -> bool {
+        false
+    }
+
+    /// No iOS, as regras valem no push de chamada, com o app fechado.
+    #[cfg(target_os = "ios")]
+    fn keeps_rules(&self) -> bool {
+        true
+    }
+
+    #[cfg(target_os = "ios")]
+    fn set_push_rules(&mut self, rules: &str) {
+        crate::ios_call::set_rules(rules);
+    }
+
+    #[cfg(target_os = "ios")]
+    fn stop_action(&mut self, component: &str) {
+        crate::ios_call::stop_wake(component);
+    }
+
     fn available(&self) -> bool {
         has_bundle()
     }

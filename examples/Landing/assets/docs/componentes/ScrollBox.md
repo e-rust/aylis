@@ -22,6 +22,7 @@
 |---|---|---|---|
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
 | `horizontal` | Horizontal | lógico | Rola para os lados em vez de para baixo (filhos com `align: left`, lado a lado). |
+| `both` | Nos dois eixos | lógico | Rola nos dois eixos (o `horizontal` não conta). O `on_scroll` avisa nos dois, com a posição vertical; a dos lados está no `scroll_x`. |
 | `pull_to_refresh` | Puxar para atualizar | lógico | Puxar para baixo no topo atualiza (o `v-pull-to-refresh`): dispara `on_refresh` e mostra o indicador enquanto `refreshing` estiver ligado (quem atualiza desliga). |
 | `refreshing` | Atualizando | lógico | Mostra o indicador de atualização no topo; quem atualiza desliga ao terminar. |
 | `wheel_step` | Passo da roda | número | Pontos por dente da roda (0 = o do app, `Ui::scroll_options`(aylis_core::Ui::scroll_options)). |
@@ -37,12 +38,21 @@
 | `chars_override` | Força os caracteres | lógico | O filtro de caracteres da caixa manda nos campos de dentro (sem ele, o do campo decide primeiro). |
 | `char_map` | Trocas de caracteres | texto | Trocas do que o teclado produz nos campos de dentro (`",."`: vírgula por ponto), com a mesma herança dos filtros. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `scroll_position` | número | Quanto o conteúdo está rolado, em pontos. |
+| `scroll_x` | número | Quanto está rolado para os lados. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_end_reached` | — | — |  |
-| `on_refresh` | — | — |  |
+| `on_refresh` | — | Ao atualizar |  |
 | `on_scroll` | — | — |  |
 
 ## Em código
@@ -58,8 +68,9 @@ E o handler, um método do form (`self.ScrollBox1` já é um `ScrollBox`):
 ```rust
 impl FrmPrincipal {
     pub fn scroll_box1_end_reached(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ScrollBox1.horizontal(ui);
-        self.ScrollBox1.set_horizontal(ui, !atual);
+        let scroll_position = self.ScrollBox1.scroll_position(ui);
+        let scroll_x = self.ScrollBox1.scroll_x(ui);
+        println!("scroll_position: {scroll_position}, scroll_x: {scroll_x}");
     }
 }
 ```

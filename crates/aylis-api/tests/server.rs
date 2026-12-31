@@ -48,9 +48,9 @@ fn layout(server: Value) -> Value {
     json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dmApi", "children": [
         props,
         { "class": "ApiModule", "name": "modClientes", "title": "Clientes", "path": "/clientes", "children": [
-            { "class": "ApiRoute", "name": "rotObter", "path": "/{id}", "handler": "obter", "permission": "clientes.ler",
+            { "class": "ApiRoute", "name": "rotObter", "path": "/{id}", "handler": "obter", "permission": ["clientes.ler"],
               "params": [{ "name": "id", "kind": "integer", "min": "1" }, { "name": "detalhe", "kind": "boolean", "default": "false" }] },
-            { "class": "ApiRoute", "name": "rotCriar", "methods": "post", "handler": "criar", "permission": "clientes.gravar",
+            { "class": "ApiRoute", "name": "rotCriar", "methods": "post", "handler": "criar", "permission": ["clientes.gravar"],
               "params": [{ "name": "nome", "place": "body", "required": true, "min": "3" }, { "name": "tipo", "place": "body", "values": "pf;pj" }, { "name": "nascimento", "place": "body", "kind": "date" }] },
             { "class": "ApiRoute", "name": "rotOff", "path": "/desligada", "handler": "erro", "access": "public", "enabled": false } ] },
         { "class": "ApiModule", "name": "modAcesso", "title": "Acesso", "children": [
@@ -190,7 +190,7 @@ fn limits() {
 
 #[test]
 fn cors_only_for_the_listed_sites() {
-    let (mut ui, _) = app(json!({ "cors_origins": "https://loja.com" }));
+    let (mut ui, _) = app(json!({ "cors_origins": ["https://loja.com"] }));
     let port = start(&mut ui);
     let ask = |origin| send(port, "OPTIONS", "/api/clientes/1", &[("Origin", origin), ("Access-Control-Request-Method", "GET")], "");
     let r = ask("https://loja.com");
@@ -204,7 +204,7 @@ fn cors_only_for_the_listed_sites() {
 /// Os cabeçalhos que a página de outro site lê, e o cache que não mistura as origens.
 #[test]
 fn another_site_reads_the_headers_of_the_reply() {
-    let (mut ui, _) = app(json!({ "cors_origins": "HTTPS://Loja.com:443/" }));
+    let (mut ui, _) = app(json!({ "cors_origins": ["HTTPS://Loja.com:443/"] }));
     let port = start(&mut ui);
     let ask = |headers: &[(&str, &str)]| send(port, "GET", "/api/clientes/1", headers, "").head.to_lowercase();
     let head = ask(&[("Origin", "https://loja.com")]);
@@ -222,7 +222,7 @@ fn another_site_reads_the_headers_of_the_reply() {
 #[test]
 fn the_headers_another_site_may_send() {
     let asked = |headers: &str, origin: &str| {
-        let (mut ui, _) = app(json!({ "cors_origins": "https://loja.com", "cors_headers": headers }));
+        let (mut ui, _) = app(json!({ "cors_origins": ["https://loja.com"], "cors_headers": headers.split(';').map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>() }));
         let port = start(&mut ui);
         let head = send(port, "OPTIONS", "/api/clientes/7", &[("Origin", origin), ("Access-Control-Request-Method", "GET"), ("Access-Control-Request-Headers", "authorization, x-outro, com espaco, *")], "").head;
         let allowed = head.lines().find_map(|l| l.strip_prefix("access-control-allow-headers: ")).map(|l| l.trim().to_string());
@@ -372,7 +372,7 @@ fn the_model_finds_the_mistakes() {
         (json!({ "params": [{ "name": "x", "place": "path" }] }), "não tem {x}"),
         (json!({ "params": [{ "name": "x", "kind": "integer", "default": "y" }] }), "valor padrão"),
         (json!({ "params": [{ "name": "x" }, { "name": "X" }] }), "repetido"),
-        (json!({ "access": "public", "permission": "p" }), "pública"),
+        (json!({ "access": "public", "permission": ["p"] }), "pública"),
     ] {
         let found = check(json!([route(extra)]));
         assert!(found.contains(text), "esperado '{text}', veio '{found}'");

@@ -8,6 +8,15 @@ Liga gráficos pelo eixo X: o cursor e a janela (veja o módulo).
 
 Só as comuns.
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `cursor` | texto | O ponto do eixo X (`None`: nenhum). |
+| `range` | registro `SyncRange` | A janela do eixo X (`None`: o eixo todo). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -27,7 +36,8 @@ E o handler, um método do form (`self.ChartSync1` já é um `ChartSync`):
 ```rust
 impl FrmPrincipal {
     pub fn chart_sync1_sync(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.ChartSync1;
+        let cursor = self.ChartSync1.cursor(ui);
+        println!("cursor: {cursor}");
     }
 }
 ```

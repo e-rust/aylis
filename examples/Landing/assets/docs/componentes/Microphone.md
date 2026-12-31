@@ -22,13 +22,22 @@ Microfone com medidor de nível (a barra acende com o som). `active` liga; `Micr
 | `watch_devices` | Vigiar os aparelhos | lógico | Avisa no `on_devices_changed` quando uma entrada entra ou sai, ou a padrão muda (como o `watch` do `AudioOutput`), e a lista `devices` passa a ser a nova. |
 | `watch_others` | Vigiar outros programas | lógico | Avisa quando outro programa começa ou para de usar um microfone (`on_others_change`), com a lista em `others`: a gravação automática quando uma reunião abre o microfone. Não liga o microfone deste app. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `devices` | lista de `InputDevice` | A lista das entradas, lida na primeira vez que alguém pede (`devices`). |
+| `others` | lista de `MicrophoneUser` | Os outros programas usando o microfone agora (JSON, no formato `MicrophoneUser`). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
-| `on_devices_changed` | — | — |  |
-| `on_others_change` | — | — |  |
+| `on_error` | o microfone não abriu (a permissão, o aparelho saiu), com o motivo | Ao falhar |  |
+| `on_devices_changed` | um microfone entrou ou saiu, ou o padrão mudou | — |  |
+| `on_others_change` | mudaram os outros apps que usam o microfone, em JSON | — |  |
 
 ## Em código
 
@@ -42,9 +51,8 @@ E o handler, um método do form (`self.Microphone1` já é um `Microphone`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn microphone1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Microphone1.device(ui);
-        self.Microphone1.set_device(ui, format!("{atual}!"));
+    pub fn microphone1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::Microphone, valor: String) {
+        println!("{valor}");
     }
 }
 ```

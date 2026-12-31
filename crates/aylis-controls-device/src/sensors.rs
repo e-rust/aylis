@@ -11,7 +11,7 @@
 //! | Linux | bateria e rede (`/sys`) |
 //! | macOS, iOS, navegador | ainda não (`available` falso) |
 
-use aylis_core::platform::Sensor;
+use aylis_core::platform::{Permission, PermissionState, Sensor};
 use aylis_core::prop::PropKind;
 use aylis_core::{Component, EventArgs, EventCtx, MethodInfo, PropValue, Ui, properties};
 
@@ -91,6 +91,11 @@ fn at(values: &[f64], i: usize) -> f64 {
 /// A localização (GPS, rede): latitude, longitude, precisão (m), altitude e velocidade (m/s).
 /// Liga com `active`; a primeira vez pede a permissão (no Android, declare `location` no
 /// `Permissions` ou ela é declarada pela publicação ao achar este componente).
+///
+/// Com `active`, `permission` diz a situação da permissão: `granted`, `denied`, `prompt` (ainda
+/// não respondida) ou `unavailable` (o sistema não tem essa permissão ou não diz), e o
+/// `on_permission_change` dispara quando ela muda. É como o app separa "o usuário negou" de "o
+/// aparelho não tem localização" (nos dois, `available` é falso).
 pub struct Location {
     /// Mede a localização (a primeira vez pede a permissão); desligado, para.
     pub active: bool,
@@ -99,33 +104,45 @@ pub struct Location {
     values: Vec<f64>,
     available: bool,
     started: bool,
+    permission: PermissionState,
 }
 
 impl Default for Location {
     fn default() -> Self {
-        Self { active: false, interval: 1.0, values: Vec::new(), available: false, started: false }
+        Self { active: false, interval: 1.0, values: Vec::new(), available: false, started: false, permission: PermissionState::Prompt }
     }
 }
 
 impl Location {
+    /// A latitude da última medida, em graus (sul negativo).
     pub fn latitude(&self) -> f64 {
         at(&self.values, 0)
     }
+    /// A longitude da última medida, em graus (oeste negativo).
     pub fn longitude(&self) -> f64 {
         at(&self.values, 1)
     }
+    /// A precisão da última medida, em metros (o raio em volta do ponto).
     pub fn accuracy(&self) -> f64 {
         at(&self.values, 2)
     }
+    /// A altitude da última medida, em metros.
     pub fn altitude(&self) -> f64 {
         at(&self.values, 3)
     }
+    /// A velocidade na última medida, em metros por segundo.
     pub fn speed(&self) -> f64 {
         at(&self.values, 4)
     }
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
+    /// A situação da permissão, lida a cada medida (com `active`).
+    pub fn permission(&self) -> PermissionState {
+        self.permission
+    }
+    fn set_permission(&mut self, _: PermissionState) {}
     fn set_f(&mut self, _: f64) {}
     fn set_b(&mut self, _: bool) {}
 }
@@ -138,15 +155,39 @@ impl Component for Location {
     properties! {
         active: bool => "Behavior",
         interval: f32 => "Behavior";
-        events: on_change: ();
+        events: on_change: (), on_permission_change: ();
         computed: latitude: f64 => latitude / set_f, longitude: f64 => longitude / set_f, accuracy: f64 => accuracy / set_f,
-            altitude: f64 => altitude / set_f, speed: f64 => speed / set_f, available: bool => available / set_b
+            altitude: f64 => altitude / set_f, speed: f64 => speed / set_f, available: bool => available / set_b,
+            permission: PermissionState => permission / set_permission
     }
 
     sensor_common!(Sensor::Location, false);
 }
 
-sensor_timed!(Location, Sensor::Location, false);
+impl aylis_core::Timed for Location {
+    fn timer_interval(&self) -> Option<f64> {
+        self.active.then_some(f64::from(self.interval.max(0.05)))
+    }
+
+    fn timer(&mut self, ctx: &mut EventCtx<'_>) {
+        if ctx.ui.design_mode() {
+            return;
+        }
+        if !self.started {
+            self.started = true;
+            set_active(ctx.ui, Sensor::Location, true);
+        }
+        let moved = poll(ctx.ui, Sensor::Location, &mut self.values, &mut self.available);
+        let permission = ctx.ui.services().permissions.as_ref().map_or(PermissionState::Unavailable, |s| s.state(Permission::Location));
+        if permission != self.permission {
+            self.permission = permission;
+            ctx.fire("on_permission_change", EventArgs::None);
+        }
+        if moved {
+            ctx.fire("on_change", EventArgs::None);
+        }
+    }
+}
 
 /// A bateria: `level` (0 a 100) e `charging`. Sempre medindo (a cada `interval`, 5 s).
 pub struct Battery {
@@ -165,12 +206,15 @@ impl Default for Battery {
 }
 
 impl Battery {
+    /// A carga, de 0 a 100.
     pub fn level(&self) -> f64 {
         (at(&self.values, 0) * 100.0).round()
     }
+    /// Está na tomada, carregando.
     pub fn charging(&self) -> bool {
         at(&self.values, 1) > 0.5
     }
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
@@ -216,6 +260,7 @@ impl Default for Network {
 }
 
 impl Network {
+    /// Há uma rede ligada.
     pub fn connected(&self) -> bool {
         at(&self.values, 0) > 0.5
     }
@@ -224,6 +269,7 @@ impl Network {
         self.notified.unwrap_or(if self.connected() { aylis_core::NetworkState::Internet } else { aylis_core::NetworkState::None })
     }
     fn set_state(&mut self, _: aylis_core::NetworkState) {}
+    /// O tipo da rede.
     pub fn kind(&self) -> aylis_core::NetworkKind {
         use aylis_core::NetworkKind;
         match at(&self.values, 1) as i64 {
@@ -235,6 +281,7 @@ impl Network {
         }
     }
     fn set_kind(&mut self, _: aylis_core::NetworkKind) {}
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
@@ -305,15 +352,19 @@ impl Default for MotionSensor {
 }
 
 impl MotionSensor {
+    /// A aceleração no eixo da largura do aparelho, em m/s².
     pub fn x(&self) -> f64 {
         at(&self.values, 0)
     }
+    /// A aceleração no eixo da altura do aparelho, em m/s².
     pub fn y(&self) -> f64 {
         at(&self.values, 1)
     }
+    /// A aceleração no eixo que sai da tela, em m/s².
     pub fn z(&self) -> f64 {
         at(&self.values, 2)
     }
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
@@ -361,6 +412,7 @@ impl Compass {
         let h = at(&self.values, 0).rem_euclid(360.0);
         if h.is_finite() { h } else { 0.0 }
     }
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
@@ -403,12 +455,15 @@ impl Default for ProximitySensor {
 }
 
 impl ProximitySensor {
+    /// Algo está perto da tela (o rosto, numa ligação).
     pub fn near(&self) -> bool {
         at(&self.values, 1) > 0.5
     }
+    /// A distância até o que está na frente, em centímetros (muitos aparelhos só dizem perto ou longe).
     pub fn distance(&self) -> f64 {
         at(&self.values, 0)
     }
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
@@ -451,9 +506,11 @@ impl Default for LightSensor {
 }
 
 impl LightSensor {
+    /// A luz do ambiente, em lux.
     pub fn lux(&self) -> f64 {
         at(&self.values, 0)
     }
+    /// O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero.
     pub fn available(&self) -> bool {
         self.available
     }
@@ -906,9 +963,11 @@ pub struct Phone {
 }
 
 impl Phone {
+    /// O estado da ligação do aparelho.
     pub fn state(&self) -> String {
         if self.state.is_empty() { "idle".into() } else { self.state.clone() }
     }
+    /// O número da ligação, com a permissão de lê-lo; vazio sem ela.
     pub fn number(&self) -> String {
         self.number.clone()
     }
@@ -1093,13 +1152,53 @@ impl aylis_core::Timed for LockScreen {
     }
 }
 
+/// O registro do [`GamepadDevice`].
+pub const GAMEPAD_DEVICE: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "GamepadDevice", fields: &[("index", PropKind::Int), ("name", PropKind::String), ("connected", PropKind::Bool)] };
+
+/// Um controle que entrou ou saiu (o `on_device_change` do `Gamepad`): a posição dele na lista
+/// (a do `index`; de quem saiu, a que ele tinha), o nome e se está conectado.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct GamepadDevice {
+    pub index: u32,
+    pub name: String,
+    pub connected: bool,
+}
+
+crate::records::record_event!(GamepadDevice, GAMEPAD_DEVICE);
+
+/// O que mudou entre as duas listas de controles, pelos nomes: quem saiu (com a posição de
+/// antes) e quem entrou (com a de agora).
+fn pad_changes(before: &[String], now: &[String]) -> Vec<GamepadDevice> {
+    let unmatched = |list: &[String], other: &[String]| -> Vec<(u32, String)> {
+        let mut left: Vec<&String> = other.iter().collect();
+        list.iter()
+            .enumerate()
+            .filter(|(_, name)| match left.iter().position(|o| o == name) {
+                Some(i) => {
+                    left.remove(i);
+                    false
+                }
+                None => true,
+            })
+            .map(|(i, name)| (i as u32, name.clone()))
+            .collect()
+    };
+    let gone = unmatched(before, now).into_iter().map(|(index, name)| GamepadDevice { index, name, connected: false });
+    let came = unmatched(now, before).into_iter().map(|(index, name)| GamepadDevice { index, name, connected: true });
+    gone.chain(came).collect()
+}
+
 /// Um controle de jogo (Xbox, PlayStation, genérico): o `index` (0 = o primeiro conectado),
 /// os analógicos (`left_x`, `left_y`, `right_x`, `right_y`, de -1 a 1, y positivo para baixo)
 /// e os gatilhos (`left_trigger`, `right_trigger`, de 0 a 1), lidos a cada quadro com a
 /// `dead_zone` aplicada. `on_button_down`/`on_button_up` trazem o nome do botão (`a`, `b`,
 /// `x`, `y`, `lb`, `rb`, `lt`, `rt`, `back`, `start`, `l3`, `r3`, `up`, `down`, `left`,
 /// `right`, `guide`; no PlayStation, `a` = ✕); `on_change`, os analógicos mexeram;
-/// `on_connect`/`on_disconnect` (`device_name`, o nome do controle). Métodos:
+/// `on_connect`/`on_disconnect`, o controle do `index` (`device_name`, o nome dele);
+/// `on_device_change`, qualquer controle que entrou ou saiu ([`GamepadDevice`]: a posição, o
+/// nome e se conectou), para mostrar a lista ou deixar o jogador escolher. Métodos:
 /// `pressed(nome)`, `rumble(força, ms)` e `axis(n)`.
 ///
 /// Um joystick, um volante, uma pedaleira ou um painel de botões (o que não é um controle
@@ -1125,6 +1224,8 @@ pub struct Gamepad {
     /// Os eixos fora do controle padrão (o joystick), com a zona morta.
     other_axes: Vec<f32>,
     count: u32,
+    /// Os nomes dos controles conectados na última leitura.
+    names: Vec<String>,
     /// O nome do controle que acabou de sair: o `device_name` durante o `on_disconnect`.
     departed: Option<String>,
     /// A plataforma não tem controles (`Services::gamepads`): o timer para.
@@ -1133,7 +1234,7 @@ pub struct Gamepad {
 
 impl Default for Gamepad {
     fn default() -> Self {
-        Self { index: 0, active: true, dead_zone: 0.15, state: None, axes: [0.0; 6], other_axes: Vec::new(), count: 0, departed: None, no_service: false }
+        Self { index: 0, active: true, dead_zone: 0.15, state: None, axes: [0.0; 6], other_axes: Vec::new(), count: 0, names: Vec::new(), departed: None, no_service: false }
     }
 }
 
@@ -1148,6 +1249,7 @@ fn dead(x: f32, y: f32, zone: f32) -> (f32, f32) {
 }
 
 impl Gamepad {
+    /// Há um controle na posição `index`.
     pub fn connected(&self) -> bool {
         self.state.is_some()
     }
@@ -1160,21 +1262,27 @@ impl Gamepad {
     pub fn count(&self) -> u32 {
         self.count
     }
+    /// O analógico esquerdo na horizontal, de -1 (esquerda) a 1.
     pub fn left_x(&self) -> f64 {
         f64::from(self.axes[0])
     }
+    /// O analógico esquerdo na vertical, de -1 (cima) a 1 (baixo).
     pub fn left_y(&self) -> f64 {
         f64::from(self.axes[1])
     }
+    /// O analógico direito na horizontal, de -1 (esquerda) a 1.
     pub fn right_x(&self) -> f64 {
         f64::from(self.axes[2])
     }
+    /// O analógico direito na vertical, de -1 (cima) a 1 (baixo).
     pub fn right_y(&self) -> f64 {
         f64::from(self.axes[3])
     }
+    /// O gatilho esquerdo, de 0 a 1.
     pub fn left_trigger(&self) -> f64 {
         f64::from(self.axes[4])
     }
+    /// O gatilho direito, de 0 a 1.
     pub fn right_trigger(&self) -> f64 {
         f64::from(self.axes[5])
     }
@@ -1216,6 +1324,13 @@ impl Gamepad {
         let pads = service.pads();
         self.count = pads.len() as u32;
         self.departed = None;
+        // Sem alocar no quadro comum (a leitura é a 60 por segundo).
+        let changes = if pads.len() == self.names.len() && pads.iter().zip(&self.names).all(|(p, n)| p.name == *n) {
+            Vec::new()
+        } else {
+            let now: Vec<String> = pads.iter().map(|p| p.name.clone()).collect();
+            pad_changes(&std::mem::replace(&mut self.names, now.clone()), &now)
+        };
         let now = pads.into_iter().nth(self.index as usize);
         let before = std::mem::replace(&mut self.state, now);
         match (&before, &self.state) {
@@ -1225,6 +1340,9 @@ impl Gamepad {
                 ctx.fire("on_disconnect", EventArgs::None);
             }
             _ => {}
+        }
+        for change in changes {
+            ctx.fire("on_device_change", EventArgs::Text(serde_json::to_string(&change).unwrap_or_default()));
         }
         let (old, new) = (before.as_ref().map_or(0, |s| s.buttons), self.state.as_ref().map_or(0, |s| s.buttons));
         for (i, name) in aylis_core::platform::GAMEPAD_BUTTONS.iter().enumerate() {
@@ -1276,7 +1394,7 @@ impl Component for Gamepad {
         index: u32 => "Behavior",
         active: bool => "Behavior",
         dead_zone: f32 => "Behavior";
-        events: on_button_down: String, on_button_up: String, on_change: (), on_connect: (), on_disconnect: ();
+        events: on_button_down: String, on_button_up: String, on_change: (), on_connect: (), on_disconnect: (), on_device_change: GamepadDevice;
         computed: connected: bool => connected / set_b, device_name: String => device_name / set_s, count: u32 => count / set_u,
             left_x: f64 => left_x / set_f, left_y: f64 => left_y / set_f, right_x: f64 => right_x / set_f,
             right_y: f64 => right_y / set_f, left_trigger: f64 => left_trigger / set_f, right_trigger: f64 => right_trigger / set_f,

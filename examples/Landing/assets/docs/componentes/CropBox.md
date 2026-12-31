@@ -39,8 +39,8 @@ O recorte de uma imagem de `source_width` × `source_height` (pixels da origem; 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
-| `on_end` | — | — |  |
-| `on_tap` | — | — |  |
+| `on_end` | o arraste da seleção terminou, ou uma tecla a mudou, com a seleção | — |  |
+| `on_tap` | um clique no miolo da seleção, sem arrastar | — |  |
 
 ## Em código
 
@@ -55,8 +55,8 @@ E o handler, um método do form (`self.CropBox1` já é um `CropBox`):
 ```rust
 impl FrmPrincipal {
     pub fn crop_box1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CropBox1.source_width(ui);
-        self.CropBox1.set_source_width(ui, atual + 10.0);
+        let atual = self.CropBox1.caption(ui);
+        println!("{atual}");
     }
 }
 ```

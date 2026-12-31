@@ -13,11 +13,20 @@ A bússola: `heading` em graus (0 = norte, 90 = leste).
 | `active` | Ativo | lógico | Lê a bússola; desligado, para. |
 | `interval` | Intervalo | número | De quanto em quanto tempo lê, em segundos. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `heading` | número | Sempre em 0..360 (a plataforma pode mandar 370 ou -10). |
+| `available` | lógico | O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_change` | o rumo mudou, ou o `available` mudou | — |  |
 
 ## Em código
 
@@ -32,8 +41,9 @@ E o handler, um método do form (`self.Compass1` já é um `Compass`):
 ```rust
 impl FrmPrincipal {
     pub fn compass1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Compass1.active(ui);
-        self.Compass1.set_active(ui, !atual);
+        let heading = self.Compass1.heading(ui);
+        let available = self.Compass1.available(ui);
+        println!("heading: {heading}, available: {available}");
     }
 }
 ```

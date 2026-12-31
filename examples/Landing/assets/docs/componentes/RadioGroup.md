@@ -2,7 +2,7 @@
 
 ![RadioGroup](img/RadioGroup.png)
 
-Grupo de opções exclusivas com título e moldura. `items` são as opções, `item_index` a escolhida, `columns` colunas. `on_change` traz o texto.
+Grupo de opções exclusivas com título e moldura. `items` são as opções, `item_index` a escolhida, `columns` colunas. `on_change` traz o texto. As de `disabled_items` ficam apagadas: o clique não as escolhe e as setas passam por cima.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -83,6 +83,7 @@ impl FrmRadioGroupShipping {
 |---|---|---|---|
 | `items` | Itens | lista de textos (`["a", "b"]`) | As opções. |
 | `item_index` | Item escolhido | inteiro | A opção escolhida, a partir de 0; -1: nenhuma. |
+| `disabled_items` | Opções desligadas | lista de textos (`["a", "b"]`) | Os índices das opções desligadas (`["1", "3"]`): aparecem apagadas e não são escolhidas. |
 
 ## Eventos
 
@@ -102,9 +103,8 @@ E o handler, um método do form (`self.RadioGroup1` já é um `RadioGroup`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn radio_group1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.RadioGroup1.caption(ui);
-        self.RadioGroup1.set_caption(ui, format!("{atual}!"));
+    pub fn radio_group1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::RadioGroup, valor: String) {
+        println!("{valor}");
     }
 }
 ```

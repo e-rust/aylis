@@ -15,7 +15,8 @@ use aylis_core::{
     TextService, TextStyle,
 };
 use skia_safe as sk;
-use skia_safe::textlayout::{FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, TypefaceFontProvider};
+use aylis_core::bidi::CharBox;
+use skia_safe::textlayout::{FontCollection, Paragraph, ParagraphBuilder, ParagraphStyle, RectHeightStyle, RectWidthStyle, TextDirection, TypefaceFontProvider};
 
 /// Dono dos recursos compartilhados do Skia (fontes, imagens decodificadas). Crie um por
 /// aplicativo.
@@ -1221,6 +1222,135 @@ impl TextService for SkiaTextService {
     fn has_glyphs(&self, text: &str, style: &TextStyle) -> Option<bool> {
         sync_fonts(&self.fonts, &self.font_sync);
         Some(has_glyphs(&self.fonts, text, style))
+    }
+
+    fn grapheme_boxes(&self, text: &str, style: &TextStyle, ranges: &[std::ops::Range<usize>]) -> Option<Vec<CharBox>> {
+        // A linha longa demais não vira um parágrafo a cada tecla (veja o `LONG_TEXT`): o cursor
+        // dela continua contado da esquerda.
+        if text.len() > 2 * LONG_TEXT {
+            return None;
+        }
+        sync_fonts(&self.fonts, &self.font_sync);
+        let shift = spacing_shift(style);
+        if let Some(boxes) = boxes_by_glyphs(&self.fonts, text, style, ranges, shift) {
+            return Some(boxes);
+        }
+        self.boxes_by_rects(text, style, ranges)
+    }
+}
+
+/// As caixas pelas posições das letras já montadas, numa passada só. Perguntar ao Skia caixa por
+/// caixa percorre a linha toda a cada vez: 2520 letras custavam 251 ms por tecla.
+/// `None` quando uma letra não aparece no desenho (quem chama pergunta caixa por caixa).
+fn boxes_by_glyphs(fonts: &FontCollection, text: &str, style: &TextStyle, ranges: &[std::ops::Range<usize>], shift: f32) -> Option<Vec<CharBox>> {
+    struct Cluster {
+        start: usize,
+        end: usize,
+        left: f32,
+        right: f32,
+        run: usize,
+    }
+    let mut paragraph = build_paragraph(fonts, text, style);
+    paragraph.layout(1.0e6);
+    let mut clusters: Vec<Cluster> = Vec::new();
+    let mut runs = 0;
+    // Com espaçamento, o Skia empurra os sinais e a letra de jeitos diferentes: só ele sabe a conta.
+    let mut spaced_marks = false;
+    // (O `advance_x` é a borda direita do trecho, contada do começo da linha.)
+    paragraph.visit(|_, info| {
+        let Some(info) = info else { return };
+        let mut widths = vec![0.0; info.count()];
+        info.font().get_widths(info.glyphs(), &mut widths);
+        let (starts, positions, origin) = (info.utf8_starts(), info.positions(), info.origin().x);
+        let first = clusters.len();
+        let mut i = 0;
+        while i < info.count() {
+            // Os sinais de um mesmo caractere (as vogais do hebraico) têm o mesmo começo.
+            let mut next = i + 1;
+            while next < info.count() && starts[next] == starts[i] {
+                next += 1;
+            }
+            // A posição do sinal traz o deslocamento dele por cima da letra; a da letra, não.
+            let base = (i..next).find(|&g| widths[g] > 0.0).unwrap_or(i);
+            let left = origin + positions[base].x;
+            if clusters.len() > first {
+                clusters.last_mut().unwrap().right = left;
+            }
+            clusters.push(Cluster { start: starts[i] as usize, end: 0, left, right: info.advance_x(), run: runs });
+            spaced_marks |= next > i + 1 && style.letter_spacing != 0.0;
+            i = next;
+        }
+        if clusters.len() > first {
+            runs += 1;
+        }
+    });
+    if clusters.is_empty() || spaced_marks {
+        return None;
+    }
+    clusters.sort_by_key(|c| c.start);
+    for i in 0..clusters.len() {
+        clusters[i].end = clusters.get(i + 1).map_or(text.len(), |c| c.start);
+    }
+    // O sentido é o do trecho: uma pergunta por trecho, e não por letra.
+    let mut directions: Vec<Option<bool>> = vec![None; runs];
+    let mut utf16 = 0;
+    let mut at_byte = 0;
+    for cluster in &clusters {
+        utf16 += text.get(at_byte..cluster.start)?.encode_utf16().count();
+        at_byte = cluster.start;
+        if directions[cluster.run].is_none() {
+            let length = text.get(cluster.start..cluster.end)?.encode_utf16().count();
+            let found = paragraph.get_rects_for_range(utf16..utf16 + length, RectHeightStyle::Tight, RectWidthStyle::Tight);
+            directions[cluster.run] = found.first().map(|b| b.direct == TextDirection::RTL);
+        }
+    }
+    let mut boxes: Vec<Option<CharBox>> = vec![None; ranges.len()];
+    let mut first = 0;
+    for cluster in &clusters {
+        // Os caracteres deste desenho: mais de um só na ligadura, que se divide por igual.
+        while first < ranges.len() && ranges[first].start < cluster.start {
+            first += 1;
+        }
+        let count = ranges[first..].iter().take_while(|r| r.start < cluster.end).count();
+        let rtl = directions[cluster.run]?;
+        let part = (cluster.right - cluster.left) / count.max(1) as f32;
+        for k in 0..count {
+            let left = cluster.left + part * if rtl { count - 1 - k } else { k } as f32;
+            boxes[first + k] = Some(CharBox { left: left + shift, right: left + part + shift, rtl });
+        }
+        // O caractere com vários desenhos (a tabulação, que são quatro espaços) vai de ponta a ponta.
+        if count == 0 && let Some(b) = first.checked_sub(1).and_then(|i| boxes[i].as_mut()) {
+            b.left = b.left.min(cluster.left + shift);
+            b.right = b.right.max(cluster.right + shift);
+        }
+        first += count;
+    }
+    boxes.into_iter().collect()
+}
+
+impl SkiaTextService {
+    /// As caixas perguntadas ao Skia uma a uma: a reserva do [`boxes_by_glyphs`], e a referência
+    /// do teste que compara as duas.
+    #[doc(hidden)]
+    pub fn boxes_by_rects(&self, text: &str, style: &TextStyle, ranges: &[std::ops::Range<usize>]) -> Option<Vec<CharBox>> {
+        let paragraph = line_paragraph(&self.fonts, text, style);
+        let shift = spacing_shift(style);
+        let mut boxes: Vec<CharBox> = Vec::with_capacity(ranges.len());
+        let mut at = 0;
+        for range in ranges {
+            let length = text[range.clone()].encode_utf16().count();
+            let found = paragraph.get_rects_for_range(at..at + length, RectHeightStyle::Tight, RectWidthStyle::Tight);
+            at += length;
+            boxes.push(match found.first() {
+                Some(first) => CharBox {
+                    left: found.iter().map(|b| b.rect.left).fold(f32::MAX, f32::min) + shift,
+                    right: found.iter().map(|b| b.rect.right).fold(f32::MIN, f32::max) + shift,
+                    rtl: first.direct == TextDirection::RTL,
+                },
+                None => CharBox::after(boxes.last()),
+            });
+        }
+        Some(boxes)
     }
 }
 

@@ -153,6 +153,11 @@ pub struct Markdown {
     pub spans: Vec<String>,
     /// O texto pode ser selecionado e copiado (o padrão). Desligado: sem seleção e sem foco.
     pub selectable: bool,
+    /// O Tab passa pelos links do texto antes de sair do controle, e o Enter abre o que está
+    /// com o foco. Desligado (o padrão): o Tab vai direto para o próximo controle.
+    pub tab_to_links: bool,
+    /// O link com o foco do teclado, contado do primeiro do texto.
+    focused_link: Cell<Option<usize>>,
     /// Como o `highlight` acha o texto: a frase inteira ou cada termo.
     pub highlight_mode: HighlightMode,
     /// O título para onde rolar: o identificador (`gravar-no-banco`, com ou sem `#`) ou o texto
@@ -230,6 +235,9 @@ const BAR_HIT: f32 = 12.0;
 /// O menu do botão direito: largura e altura.
 const MENU: SizeF = SizeF { width: 132.0, height: 32.0 };
 
+/// Quanto cada seta do teclado rola a página.
+const SCROLL_STEP: f32 = 40.0;
+
 /// Quanto tempo o "Copiado!" da faixa do bloco fica, em segundos.
 const COPIED_FOR: f64 = 2.0;
 
@@ -262,6 +270,8 @@ impl Default for Markdown {
             visited_links: Vec::new(),
             spans: Vec::new(),
             selectable: true,
+            tab_to_links: false,
+            focused_link: Cell::new(None),
             highlight_mode: HighlightMode::Phrase,
             anchor: String::new(),
             anchored: RefCell::default(),
@@ -417,6 +427,9 @@ impl Markdown {
         if name == "source" {
             self.text_mark.set((0, 0));
         }
+        if matches!(name, "source" | "selectable" | "tab_to_links") {
+            self.focused_link.set(None);
+        }
         if name == "images_folder" {
             self.images.borrow_mut().clear();
             self.image_sizes.borrow_mut().clear();
@@ -470,6 +483,7 @@ impl Markdown {
         if matches!(name, "text" | "source") {
             self.hscroll.clear();
             self.hovered_link = None;
+            self.focused_link.set(None);
         }
     }
 
@@ -829,6 +843,7 @@ impl Component for Markdown {
         highlight: String => "Data",
         highlight_mode: HighlightMode => "Behavior",
         selectable: bool => "Behavior",
+        tab_to_links: bool => "Behavior",
         spans: Vec<String> => "Behavior",
         font_size: f32 => "Appearance",
         line_height: f32 => "Appearance",
@@ -907,8 +922,18 @@ impl Component for Markdown {
     /// O foco saiu: a seleção (e o menu Copiar) sai junto, como num campo de texto.
     fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
         self.selecting = false;
-        if self.selection.take().is_some() || self.menu.take().is_some() {
+        let link = self.focused_link.take().is_some();
+        if self.selection.take().is_some() || self.menu.take().is_some() || link {
             ctx.repaint();
+        }
+    }
+
+    /// O Tab só é daqui enquanto há um link para onde ir, e o Enter, com um link no foco.
+    fn captures_key(&self, event: &KeyEvent) -> bool {
+        match event.key {
+            Key::Tab => self.next_link(event).is_some(),
+            Key::Enter => self.focused_link.get().is_some(),
+            _ => false,
         }
     }
 
@@ -1037,6 +1062,12 @@ impl Component for Markdown {
             self.paint_item(canvas, ctx, n, item, &look, copied_now);
             if part.is_some() {
                 canvas.restore();
+            }
+        }
+        // O link com o foco do teclado: o anel em cada pedaço dele (o que quebrou de linha).
+        if let Some(link) = self.focused_link.get().and_then(|n| links_of(layout).into_iter().nth(n)) {
+            for rect in link.rects {
+                canvas.stroke_rect(rect.inflate(2.0), 3.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
             }
         }
         // A barra de lado dos blocos que rolam.
@@ -1271,7 +1302,20 @@ impl Component for Markdown {
                 ctx.repaint();
                 ctx.set_handled();
             }
-            _ => {}
+            Key::Tab => {
+                if let Some(n) = self.next_link(event) {
+                    self.focus_link(ctx, n);
+                    ctx.set_handled();
+                }
+            }
+            Key::Enter => {
+                let link = self.focused_link.get().and_then(|n| self.link(n));
+                if let Some(link) = link {
+                    self.open_link(ctx, link.url, link.preview);
+                    ctx.set_handled();
+                }
+            }
+            _ => self.scroll_key(ctx, event),
         }
     }
 
@@ -1319,27 +1363,125 @@ impl Component for Markdown {
             return;
         }
         if let Some(url) = self.link_at(event.position) {
-            // O trecho com estilo (`mention:42`): o esquema e o valor, no `on_span_click`. Na
-            // prévia de um bloco `md`, link comum (`on_link`).
             let at = self.content_point(event.position);
             let preview = self.cache.borrow().as_ref().is_some_and(|(_, _, l)| l.in_markdown_preview(at));
-            let span = names(&self.spans).into_iter().filter(|_| !preview).find_map(|s| {
-                let (scheme, value) = url.split_once(':')?;
-                scheme.eq_ignore_ascii_case(&s).then(|| (s, value.to_string()))
-            });
-            match span {
-                Some((scheme, value)) => ctx.fire("on_span_click", EventArgs::List(vec![scheme, value])),
-                None => {
-                    // O link aberto entra nos visitados (`Markdown.link_visited`).
-                    if !names(&self.visited_links).contains(&url) {
-                        let mut list = names(&self.visited_links);
-                        list.push(url.clone());
-                        self.visited_links = list;
-                        ctx.repaint();
-                    }
-                    ctx.fire("on_link", EventArgs::Text(url))
+            self.open_link(ctx, url, preview);
+        }
+    }
+}
+
+/// Um link do texto, para o teclado.
+struct LinkStop {
+    url: String,
+    /// Os pedaços dele no conteúdo (mais de um quando quebra de linha ou muda de estilo).
+    rects: Vec<RectF>,
+    /// Na prévia de um bloco `md` (os esquemas do `spans` não valem lá).
+    preview: bool,
+}
+
+/// Os links de `layout`, na ordem do texto: os pedaços seguidos do mesmo endereço são um só.
+fn links_of(layout: &Layout) -> Vec<LinkStop> {
+    let mut out: Vec<LinkStop> = Vec::new();
+    let mut open = false;
+    for item in &layout.items {
+        let Item::Text { rect, link, .. } = item else { continue };
+        match (link, out.last_mut()) {
+            (Some(url), Some(last)) if open && last.url == *url => last.rects.push(*rect),
+            (Some(url), _) => out.push(LinkStop { url: url.clone(), rects: vec![*rect], preview: layout.in_markdown_preview(PointF::new(rect.x + 1.0, rect.y + 1.0)) }),
+            _ => {}
+        }
+        open = link.is_some();
+    }
+    out
+}
+
+impl Markdown {
+    /// Abre o link: o trecho com estilo (`mention:42`) vai no `on_span_click`, com o esquema e
+    /// o valor; o resto, e o da prévia de um bloco `md`, no `on_link`.
+    fn open_link(&mut self, ctx: &mut EventCtx<'_>, url: String, preview: bool) {
+        let span = names(&self.spans).into_iter().filter(|_| !preview).find_map(|s| {
+            let (scheme, value) = url.split_once(':')?;
+            scheme.eq_ignore_ascii_case(&s).then(|| (s, value.to_string()))
+        });
+        match span {
+            Some((scheme, value)) => ctx.fire("on_span_click", EventArgs::List(vec![scheme, value])),
+            None => {
+                // O link aberto entra nos visitados (`Markdown.link_visited`).
+                if !names(&self.visited_links).contains(&url) {
+                    let mut list = names(&self.visited_links);
+                    list.push(url.clone());
+                    self.visited_links = list;
+                    ctx.repaint();
                 }
+                ctx.fire("on_link", EventArgs::Text(url))
             }
+        }
+    }
+
+    fn link(&self, n: usize) -> Option<LinkStop> {
+        let cache = self.cache.borrow();
+        links_of(&cache.as_ref()?.2).into_iter().nth(n)
+    }
+
+    /// O link para onde o Tab (ou o Shift+Tab) vai; `None`: sai do controle.
+    fn next_link(&self, event: &KeyEvent) -> Option<usize> {
+        let m = event.modifiers;
+        if !self.tab_to_links || !self.selectable || m.ctrl || m.alt || m.meta {
+            return None;
+        }
+        let count = self.cache.borrow().as_ref().map_or(0, |(_, _, l)| links_of(l).len());
+        match (self.focused_link.get(), m.shift) {
+            (Some(n), true) => n.checked_sub(1),
+            (None, true) => None,
+            (now, false) => Some(now.map_or(0, |n| n + 1)).filter(|n| *n < count),
+        }
+    }
+
+    /// Põe o foco do teclado no link `n` e rola até ele.
+    fn focus_link(&mut self, ctx: &mut EventCtx<'_>, n: usize) {
+        self.focused_link.set(Some(n));
+        if let Some(rect) = self.link(n).and_then(|l| l.rects.first().copied()) {
+            let view = self.inner().height;
+            let now = self.scroll.get();
+            if rect.y < now || rect.bottom() > now + view {
+                self.scroll_to(ctx, rect.y - (view - rect.height) / 2.0);
+            }
+        }
+        ctx.repaint();
+    }
+
+    /// Rola até `y` do conteúdo. `false` se já estava lá.
+    fn scroll_to(&mut self, ctx: &mut EventCtx<'_>, y: f32) -> bool {
+        let max = (self.content_height.get() - self.inner().height).max(0.0);
+        let next = y.clamp(0.0, max);
+        if next == self.scroll.get() {
+            return false;
+        }
+        self.scroll.set(next);
+        self.scrolled(ctx);
+        ctx.repaint();
+        true
+    }
+
+    /// As teclas que rolam a página; no fim dela, a tecla segue para quem está em volta (como a
+    /// roda).
+    fn scroll_key(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let m = event.modifiers;
+        if m.shift || m.alt || m.meta || (m.ctrl && !matches!(event.key, Key::Home | Key::End)) {
+            return;
+        }
+        let (now, page) = (self.scroll.get(), self.inner().height * 0.9);
+        let to = match event.key {
+            Key::Up => now - SCROLL_STEP,
+            Key::Down => now + SCROLL_STEP,
+            Key::PageUp => now - page,
+            Key::PageDown => now + page,
+            Key::Home => 0.0,
+            Key::End => f32::MAX,
+            _ => return,
+        };
+        if self.scroll_to(ctx, to) {
+            ctx.set_handled();
         }
     }
 }

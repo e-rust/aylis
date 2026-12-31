@@ -77,6 +77,12 @@ impl FrmToastStackSaved {
 |---|---|---|---|
 | `card_width` | Largura do cartão | número | A largura máxima de um cartão (ele encolhe até o texto, e nunca passa da pilha). |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `max_visible` | Máximo visível | inteiro | Quantos avisos aparecem ao mesmo tempo; os outros esperam a vez, sem perder o prazo. 0: quantos couberem na altura. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -95,9 +101,8 @@ E o handler, um método do form (`self.ToastStack1` já é um `ToastStack`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn toast_stack1_dismiss(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ToastStack1.card_width(ui);
-        self.ToastStack1.set_card_width(ui, atual + 10.0);
+    pub fn toast_stack1_dismiss(&mut self, _ui: &mut Ui, _sender: crate::generated::ToastStack, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

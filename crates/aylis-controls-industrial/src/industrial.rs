@@ -10,6 +10,11 @@
 //!   dois componentes (seguem quando eles mudam de lugar; os cotovelos saem sozinhos).
 //! - Símbolos elétricos: [`ElectricalSymbol`] (resistor, capacitor, indutor, diodo, LED,
 //!   transistor, fonte, terra, chave, relé, lâmpada e motor), cada um um subtipo na paleta.
+//!
+//! As cores de peça (a correia, a manopla, o fundo do mostrador) são as do equipamento de verdade,
+//! e o tema troca as que quiser com estas cores opcionais: `thermometer_fluid`,
+//! `display_background`, `conveyor_belt`, `conveyor_mark`, `emergency_plate`, `emergency_button`,
+//! `selector_knob`, `selector_handle`, `push_panel` e `push_ring`.
 
 use std::f32::consts::PI;
 
@@ -43,6 +48,29 @@ fn state_color(ctx: &PaintCtx<'_>, running: bool, alarm: bool) -> Color {
     } else {
         ctx.theme.color("text_muted")
     }
+}
+
+/// A cor de uma peça: a do tema, se ele a define, ou a do equipamento de verdade.
+fn part(ctx: &PaintCtx<'_>, token: &str, real: Color) -> Color {
+    ctx.theme.color_if_any(token).unwrap_or(real)
+}
+
+/// Os limites da escala na ordem certa (o código pode ter gravado `min` maior que `max`).
+fn scale(min: f64, max: f64) -> (f64, f64) {
+    if min > max { (max, min) } else { (min, max) }
+}
+
+/// No designer, o aviso da escala que não mede nada (`min` igual ou maior que `max`): em
+/// execução o ponteiro só ficaria parado, sem dizer por quê.
+fn scale_warning(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, min: f64, max: f64) {
+    if !ctx.design || min < max {
+        return;
+    }
+    let mut t = ctx.text_style();
+    t.h_align = TextAlign::Center;
+    t.font.size = 11.0;
+    t.color = ctx.theme.color("danger");
+    canvas.draw_text("min ≥ max", RectF::new(ctx.rect.x, ctx.rect.y, ctx.rect.width, 14.0), &t);
 }
 
 /// O contorno piscando do alarme (pede o próximo quadro).
@@ -175,6 +203,7 @@ impl Component for Manometer {
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
+        let (min, max) = scale(self.min, self.max);
         let side = r.width.min(r.height);
         let c = PointF::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
         let rad = side / 2.0 - 3.0;
@@ -183,8 +212,8 @@ impl Component for Manometer {
         canvas.stroke_ellipse(face, &Stroke::new(metal(ctx), (side * 0.05).max(2.0)));
         // 270° de escala, do canto de baixo à esquerda ao de baixo à direita.
         let (start, sweep) = (135.0f32, 270.0f32);
-        if self.alarm_above > self.min && self.alarm_above < self.max {
-            let f = fraction(self.alarm_above, self.min, self.max);
+        if self.alarm_above > min && self.alarm_above < max {
+            let f = fraction(self.alarm_above, min, max);
             let mut band = Path::new();
             band.arc(c, rad * 0.82, rad * 0.82, start + sweep * f, sweep * (1.0 - f));
             canvas.stroke_path(&band, &Stroke::new(ctx.theme.color("danger").with_opacity(0.7), rad * 0.08));
@@ -195,12 +224,13 @@ impl Component for Manometer {
             let p = |k: f32| PointF::new(c.x + a.cos() * rad * k, c.y + a.sin() * rad * k);
             canvas.draw_line(p(inner), p(outer), &Stroke::new(ink(ctx), if i % 5 == 0 { 2.0 } else { 1.0 }));
         }
-        let f = fraction(self.value, self.min, self.max);
+        let f = fraction(self.value, min, max);
         let a = (start + sweep * f).to_radians();
         let tip = PointF::new(c.x + a.cos() * rad * 0.78, c.y + a.sin() * rad * 0.78);
         canvas.draw_line(c, tip, &Stroke::new(ctx.theme.color("danger"), (side * 0.025).max(1.5)).round());
         canvas.fill_ellipse(RectF::new(c.x - rad * 0.08, c.y - rad * 0.08, rad * 0.16, rad * 0.16), &Brush::Solid(ink(ctx)));
         caption(canvas, ctx, &format!("{} {}", number(ctx, self.value, self.decimals, self.decimal_point), self.unit), RectF::new(r.x, c.y + rad * 0.3, r.width, rad * 0.35), side * 0.11, true);
+        scale_warning(canvas, ctx, self.min, self.max);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -218,13 +248,18 @@ pub struct Thermometer {
     pub unit: String,
     /// Em alarme: a coluna fica na cor de perigo e o contorno vermelho pisca.
     pub alarm: bool,
+    /// A partir desta temperatura a coluna fica na cor de perigo, e a escala mostra a faixa em
+    /// vermelho; vazio: sem faixa. Não liga o `alarm`: piscar é decisão do app.
+    pub alarm_above: Option<f32>,
+    /// Casas decimais do número.
+    pub decimals: u32,
     /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
     pub decimal_point: bool,
 }
 
 impl Default for Thermometer {
     fn default() -> Self {
-        Self { base: ControlBase::new(60.0, 180.0), value: 36.5, min: 0.0, max: 100.0, unit: "°C".into(), alarm: false, decimal_point: false }
+        Self { base: ControlBase::new(60.0, 180.0), value: 36.5, min: 0.0, max: 100.0, unit: "°C".into(), alarm: false, alarm_above: None, decimals: 1, decimal_point: false }
     }
 }
 
@@ -238,11 +273,14 @@ impl Component for Thermometer {
         max: f64 => "Data",
         unit: String => "Appearance",
         alarm: bool => "Data",
+        alarm_above: Option<f32> => "Data",
+        decimals: u32 [max(12.0)] => "Appearance",
         decimal_point: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
+        let (min, max) = scale(self.min, self.max);
         let text_h = 18.0;
         let w = (r.width * 0.3).clamp(8.0, 24.0);
         let bulb = w * 1.8;
@@ -253,9 +291,11 @@ impl Component for Thermometer {
         let glass = ctx.theme.color("surface");
         canvas.fill_rect(tube, w / 2.0, &Brush::Solid(glass));
         canvas.stroke_rect(tube, w / 2.0, &Stroke::new(metal(ctx), 1.5));
-        let red = if self.alarm { ctx.theme.color("danger") } else { Color::rgb(220, 60, 50) };
+        let hot = self.alarm_above.map(f64::from);
+        let danger = self.alarm || hot.is_some_and(|h| self.value >= h);
+        let red = if danger { ctx.theme.color("danger") } else { part(ctx, "thermometer_fluid", Color::rgb(220, 60, 50)) };
         let bulb_rect = RectF::new(cx - bulb / 2.0, bottom, bulb, bulb);
-        let f = fraction(self.value, self.min, self.max);
+        let f = fraction(self.value, min, max);
         let col_top = bottom - (bottom - top - w / 2.0) * f;
         canvas.fill_rect(RectF::new(cx - w * 0.28, col_top, w * 0.56, bottom - col_top + bulb / 2.0), w * 0.28, &Brush::Solid(red));
         canvas.fill_ellipse(bulb_rect, &Brush::Solid(red));
@@ -264,7 +304,14 @@ impl Component for Thermometer {
             let y = bottom - (bottom - top - w / 2.0) * i as f32 / 5.0;
             canvas.draw_line(PointF::new(cx + w / 2.0 + 2.0, y), PointF::new(cx + w / 2.0 + 8.0, y), &Stroke::new(ink(ctx), 1.0));
         }
-        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, 1, self.decimal_point), self.unit), RectF::new(r.x, r.bottom() - text_h, r.width, text_h), 12.0, true);
+        if let Some(h) = hot.filter(|h| *h < max) {
+            let full = bottom - (bottom - top - w / 2.0);
+            let from = bottom - (bottom - top - w / 2.0) * fraction(h, min, max);
+            let x = cx + w / 2.0 + 10.0;
+            canvas.draw_line(PointF::new(x, full), PointF::new(x, from), &Stroke::new(ctx.theme.color("danger").with_opacity(0.7), 3.0));
+        }
+        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, self.decimals, self.decimal_point), self.unit), RectF::new(r.x, r.bottom() - text_h, r.width, text_h), 12.0, true);
+        scale_warning(canvas, ctx, self.min, self.max);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -287,13 +334,15 @@ pub struct TankLevel {
     pub running: bool,
     /// Em alarme: o contorno vermelho pisca.
     pub alarm: bool,
+    /// Casas decimais do número.
+    pub decimals: u32,
     /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
     pub decimal_point: bool,
 }
 
 impl Default for TankLevel {
     fn default() -> Self {
-        Self { base: ControlBase::new(120.0, 160.0), value: 65.0, min: 0.0, max: 100.0, unit: "%".into(), liquid: Color::rgb(40, 140, 230), running: true, alarm: false, decimal_point: false }
+        Self { base: ControlBase::new(120.0, 160.0), value: 65.0, min: 0.0, max: 100.0, unit: "%".into(), liquid: Color::rgb(40, 140, 230), running: true, alarm: false, decimals: 0, decimal_point: false }
     }
 }
 
@@ -309,6 +358,7 @@ impl Component for TankLevel {
         liquid: Color => "Appearance",
         running: bool => "Data",
         alarm: bool => "Data",
+        decimals: u32 [max(12.0)] => "Appearance",
         decimal_point: bool => "Appearance",
     }
 
@@ -316,7 +366,8 @@ impl Component for TankLevel {
         let r = ctx.rect.inflate(-3.0);
         let radius = (r.width * 0.12).min(14.0);
         canvas.fill_rect(r, radius, &Brush::Solid(ctx.theme.color("surface")));
-        let f = fraction(self.value, self.min, self.max);
+        let (min, max) = scale(self.min, self.max);
+        let f = fraction(self.value, min, max);
         let level = r.bottom() - r.height * f;
         canvas.save();
         canvas.clip_round_rect(r, radius);
@@ -341,7 +392,8 @@ impl Component for TankLevel {
             let y = r.bottom() - r.height * i as f32 / 4.0;
             canvas.draw_line(PointF::new(r.right() - 10.0, y), PointF::new(r.right(), y), &Stroke::new(ink(ctx).with_opacity(0.6), 1.0));
         }
-        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, 0, self.decimal_point), self.unit), RectF::new(r.x, r.y + r.height * 0.4, r.width, 22.0), (r.width * 0.16).min(18.0), true);
+        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, self.decimals, self.decimal_point), self.unit), RectF::new(r.x, r.y + r.height * 0.4, r.width, 22.0), (r.width * 0.16).min(18.0), true);
+        scale_warning(canvas, ctx, self.min, self.max);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -351,6 +403,9 @@ pub struct FlowMeter {
     pub base: ControlBase,
     /// A vazão mostrada; a turbina gira mais rápido quanto mais perto de `max` (0: parada).
     pub value: f64,
+    /// O começo da escala: até ele a turbina fica parada (abaixo de zero, só o fluxo para a frente
+    /// a move).
+    pub min: f64,
     /// A vazão da velocidade máxima da turbina.
     pub max: f64,
     /// A unidade escrita depois do número (`m³/h`, `L/min`).
@@ -359,13 +414,15 @@ pub struct FlowMeter {
     pub running: bool,
     /// Em alarme: a turbina fica vermelha e o contorno pisca.
     pub alarm: bool,
+    /// Casas decimais do número.
+    pub decimals: u32,
     /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
     pub decimal_point: bool,
 }
 
 impl Default for FlowMeter {
     fn default() -> Self {
-        Self { base: ControlBase::new(120.0, 90.0), value: 12.5, max: 50.0, unit: "m³/h".into(), running: true, alarm: false, decimal_point: false }
+        Self { base: ControlBase::new(120.0, 90.0), value: 12.5, min: 0.0, max: 50.0, unit: "m³/h".into(), running: true, alarm: false, decimals: 1, decimal_point: false }
     }
 }
 
@@ -375,10 +432,12 @@ impl Component for FlowMeter {
 
     properties! {
         value: f64 => "Data",
+        min: f64 => "Data",
         max: f64 => "Data",
         unit: String => "Appearance",
         running: bool => "Data",
         alarm: bool => "Data",
+        decimals: u32 [max(12.0)] => "Appearance",
         decimal_point: bool => "Appearance",
     }
 
@@ -389,7 +448,8 @@ impl Component for FlowMeter {
         canvas.stroke_rect(body, 8.0, &Stroke::new(metal(ctx), 2.0));
         let c = PointF::new(body.x + body.width / 2.0, body.y + body.height / 2.0);
         let rad = body.height.min(body.width) * 0.35;
-        let speed = if self.value.is_finite() { (self.value / self.max.max(1e-9)).clamp(0.0, 1.0) * 3.0 } else { 0.0 };
+        let (min, max) = scale(self.min, self.max);
+        let speed = if self.value.is_finite() { f64::from(fraction(self.value, min, max)) * 3.0 } else { 0.0 };
         let angle = spin(ctx, self.running && self.value > 0.0, speed);
         canvas.save();
         canvas.translate(c.x, c.y);
@@ -403,12 +463,15 @@ impl Component for FlowMeter {
             canvas.restore();
         }
         canvas.restore();
-        caption(canvas, ctx, &format!("{} {}", number(ctx, self.value, 1, self.decimal_point), self.unit), RectF::new(r.x, r.bottom() - 20.0, r.width, 20.0), 12.0, true);
+        caption(canvas, ctx, &format!("{} {}", number(ctx, self.value, self.decimals, self.decimal_point), self.unit), RectF::new(r.x, r.bottom() - 20.0, r.width, 20.0), 12.0, true);
+        scale_warning(canvas, ctx, self.min, self.max);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
 
-/// Mostrador de 7 segmentos (números, `-`, `.` e algumas letras).
+/// Mostrador de 7 segmentos (números, `-`, `.`, `:` e algumas letras). O ponto e os dois-pontos
+/// (`12:30`) ficam entre os dígitos, sem ocupar o lugar de um. O `b` e o `d` minúsculos têm o
+/// desenho deles, que não se confunde com o 8 e o 0.
 pub struct SevenSegment {
     pub base: ControlBase,
     /// O que aparece nos dígitos (números, `-`, `.` e algumas letras; o resto fica apagado).
@@ -425,8 +488,21 @@ impl Default for SevenSegment {
     }
 }
 
+/// O que acende depois de um dígito do [`SevenSegment`], no vão até o seguinte.
+#[derive(Clone, Copy, PartialEq)]
+enum Mark {
+    None,
+    Dot,
+    Colon,
+}
+
 /// Os segmentos acesos de cada caractere (a, b, c, d, e, f, g).
 fn segments(c: char) -> u8 {
+    match c {
+        'b' => return 0b1111100,
+        'd' => return 0b1011110,
+        _ => {}
+    }
     match c.to_ascii_uppercase() {
         '0' | 'O' | 'D' => 0b0111111,
         '1' | 'I' => 0b0000110,
@@ -458,29 +534,32 @@ impl Component for SevenSegment {
 
     properties! {
         text: String => "Data",
-        digits: u32 => "Appearance",
+        digits: u32 [max(100.0)] => "Appearance",
         color: Color => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        canvas.fill_rect(r, 4.0, &Brush::Solid(Color::rgb(18, 18, 20)));
-        // Os caracteres (o ponto vai no anterior).
-        let mut cells: Vec<(char, bool)> = Vec::new();
+        canvas.fill_rect(r, 4.0, &Brush::Solid(part(ctx, "display_background", Color::rgb(18, 18, 20))));
+        // Os caracteres (o ponto e os dois-pontos vão no anterior).
+        let mut cells: Vec<(char, Mark)> = Vec::new();
         for ch in self.text.chars() {
-            if ch == '.' || ch == ',' {
-                if let Some(last) = cells.last_mut() {
-                    last.1 = true;
+            let mark = match ch {
+                '.' | ',' => Mark::Dot,
+                ':' => Mark::Colon,
+                _ => {
+                    cells.push((ch, Mark::None));
                     continue;
                 }
-                cells.push((' ', true));
-            } else {
-                cells.push((ch, false));
+            };
+            match cells.last_mut() {
+                Some(last) => last.1 = mark,
+                None => cells.push((' ', mark)),
             }
         }
         let n = (self.digits as usize).max(cells.len()).max(1);
         while cells.len() < n {
-            cells.insert(0, (' ', false));
+            cells.insert(0, (' ', Mark::None));
         }
         let pad = r.height * 0.12;
         let cw = (r.width - pad * 2.0) / n as f32;
@@ -488,7 +567,7 @@ impl Component for SevenSegment {
         let w = (cw * 0.7).min(h * 0.55);
         let t = (w * 0.16).max(2.0);
         let off = self.color.with_opacity(0.08);
-        for (i, (ch, dot)) in cells.iter().enumerate() {
+        for (i, (ch, mark)) in cells.iter().enumerate() {
             let x = r.x + pad + cw * i as f32 + (cw - w) / 2.0;
             let y = r.y + pad;
             let bits = segments(*ch);
@@ -502,8 +581,15 @@ impl Component for SevenSegment {
             for (k, xx, yy) in vert {
                 canvas.fill_rect(RectF::new(xx, yy, t, h / 2.0 - t), t / 2.0, &Brush::Solid(seg(k)));
             }
-            let dot_color = if *dot { self.color } else { off };
+            let dot_color = if *mark == Mark::Dot { self.color } else { off };
             canvas.fill_ellipse(RectF::new(x + w + t * 0.3, y + h - t, t, t), &Brush::Solid(dot_color));
+            if *mark == Mark::Colon {
+                // No meio do vão até o dígito seguinte.
+                let left = x + w + (cw - w - t) / 2.0;
+                for k in [0.3, 0.7] {
+                    canvas.fill_ellipse(RectF::new(left, y + h * k - t / 2.0, t, t), &Brush::Solid(self.color));
+                }
+            }
         }
     }
 }
@@ -609,8 +695,8 @@ impl Component for SignalLight {
 /// O estado de uma válvula.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ValveState {
-    Open,
     #[default]
+    Open,
     Closed,
     /// Abrindo ou fechando (amarelo).
     Transit,
@@ -640,7 +726,7 @@ impl Default for Valve {
     fn default() -> Self {
         let mut base = ControlBase::new(80.0, 70.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, state: ValveState::Open, alarm: false }
+        Self { base, state: ValveState::default(), alarm: false }
     }
 }
 
@@ -868,7 +954,7 @@ impl Component for Conveyor {
         let r = ctx.rect;
         let h = (r.height - 8.0).max(10.0);
         let belt = RectF::new(r.x + 2.0, r.y + (r.height - h) / 2.0, r.width - 4.0, h);
-        canvas.fill_rect(belt, h / 2.0, &Brush::Solid(Color::rgb(50, 52, 58)));
+        canvas.fill_rect(belt, h / 2.0, &Brush::Solid(part(ctx, "conveyor_belt", Color::rgb(50, 52, 58))));
         let roll = h * 0.7;
         let offset = if self.running && self.speed != 0.0 && self.speed.is_finite() {
             ctx.request_frame();
@@ -879,10 +965,11 @@ impl Component for Conveyor {
         // As marcas da correia.
         canvas.save();
         canvas.clip_round_rect(belt, h / 2.0);
+        let mark = Stroke::new(part(ctx, "conveyor_mark", Color::rgb(140, 140, 150)), 2.0);
         let mut x = belt.x - 20.0 + offset;
         while x < belt.right() + 20.0 {
-            canvas.draw_line(PointF::new(x, belt.y + 2.0), PointF::new(x + 6.0, belt.y + 2.0), &Stroke::new(Color::rgb(140, 140, 150), 2.0));
-            canvas.draw_line(PointF::new(x, belt.bottom() - 2.0), PointF::new(x + 6.0, belt.bottom() - 2.0), &Stroke::new(Color::rgb(140, 140, 150), 2.0));
+            canvas.draw_line(PointF::new(x, belt.y + 2.0), PointF::new(x + 6.0, belt.y + 2.0), &mark);
+            canvas.draw_line(PointF::new(x, belt.bottom() - 2.0), PointF::new(x + 6.0, belt.bottom() - 2.0), &mark);
             x += 20.0;
         }
         canvas.restore();
@@ -900,22 +987,31 @@ impl Component for Conveyor {
     }
 }
 
-/// Silo: o corpo com o funil embaixo e o nível do material (`value`, %).
+/// Silo: o corpo com o funil embaixo e o nível do material (`value`, em %, ou entre `min` e
+/// `max` na unidade que for).
 pub struct Silo {
     pub base: ControlBase,
-    /// O nível do material, de 0 a 100 (%).
+    /// O nível do material, entre `min` e `max`.
     pub value: f64,
+    /// O valor do silo vazio.
+    pub min: f64,
+    /// O valor do silo cheio.
+    pub max: f64,
+    /// A unidade escrita depois do número (`%`, `t`).
+    pub unit: String,
     /// A cor do material.
     pub material: Color,
     /// Em alarme: o contorno vermelho pisca.
     pub alarm: bool,
+    /// Casas decimais do número.
+    pub decimals: u32,
     /// Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app.
     pub decimal_point: bool,
 }
 
 impl Default for Silo {
     fn default() -> Self {
-        Self { base: ControlBase::new(100.0, 170.0), value: 55.0, material: Color::rgb(214, 170, 90), alarm: false, decimal_point: false }
+        Self { base: ControlBase::new(100.0, 170.0), value: 55.0, min: 0.0, max: 100.0, unit: "%".into(), material: Color::rgb(214, 170, 90), alarm: false, decimals: 0, decimal_point: false }
     }
 }
 
@@ -925,8 +1021,12 @@ impl Component for Silo {
 
     properties! {
         value: f64 => "Data",
+        min: f64 => "Data",
+        max: f64 => "Data",
+        unit: String => "Appearance",
         material: Color => "Appearance",
         alarm: bool => "Data",
+        decimals: u32 [max(12.0)] => "Appearance",
         decimal_point: bool => "Appearance",
     }
 
@@ -942,14 +1042,16 @@ impl Component for Silo {
             .line_to(r.x, r.bottom() - cone)
             .close();
         canvas.fill_path(&body, &Brush::Solid(ctx.theme.color("surface")));
-        let f = fraction(self.value, 0.0, 100.0);
+        let (min, max) = scale(self.min, self.max);
+        let f = fraction(self.value, min, max);
         canvas.save();
         canvas.clip_path(&body, false);
         let level = r.bottom() - r.height * f;
         canvas.fill_rect(RectF::new(r.x, level, r.width, r.bottom() - level), 0.0, &Brush::Solid(self.material));
         canvas.restore();
         canvas.stroke_path(&body, &Stroke::new(metal(ctx), 2.0));
-        caption(canvas, ctx, &format!("{}%", number(ctx, self.value, 0, self.decimal_point)), RectF::new(r.x, r.y + r.height * 0.35, r.width, 20.0), 14.0, true);
+        caption(canvas, ctx, &format!("{}{}", number(ctx, self.value, self.decimals, self.decimal_point), self.unit), RectF::new(r.x, r.y + r.height * 0.35, r.width, 20.0), 14.0, true);
+        scale_warning(canvas, ctx, self.min, self.max);
         alarm_ring(canvas, ctx, self.alarm);
     }
 }
@@ -989,11 +1091,11 @@ impl Component for EmergencyStop {
         let side = r.width.min(r.height) - 4.0;
         let c = PointF::new(r.x + r.width / 2.0, r.y + r.height / 2.0);
         let plate = RectF::new(c.x - side / 2.0, c.y - side / 2.0, side, side);
-        canvas.fill_ellipse(plate, &Brush::Solid(Color::rgb(250, 205, 30)));
+        canvas.fill_ellipse(plate, &Brush::Solid(part(ctx, "emergency_plate", Color::rgb(250, 205, 30))));
         canvas.stroke_ellipse(plate, &Stroke::new(ink(ctx), 1.5));
         let head = side * if self.pressed { 0.56 } else { 0.66 };
         let hr = RectF::new(c.x - head / 2.0, c.y - head / 2.0, head, head);
-        let red = Color::rgb(210, 30, 30);
+        let red = part(ctx, "emergency_button", Color::rgb(210, 30, 30));
         canvas.fill_ellipse(hr, &Brush::Radial { center: PointF::new(c.x - head * 0.15, c.y - head * 0.15), radius: head * 0.7, stops: vec![GradientStop::new(0.0, red.lerp(Color::WHITE, 0.3)), GradientStop::new(1.0, red.lerp(Color::BLACK, 0.2))] });
         if self.pressed {
             canvas.stroke_ellipse(hr.inflate(3.0), &Stroke::new(red, 2.0).dashed(vec![4.0, 3.0]));
@@ -1104,12 +1206,12 @@ impl Component for SelectorSwitch {
             caption(canvas, ctx, label, RectF::new(p.x - 24.0, p.y - 8.0, 48.0, 16.0), 10.0, i as i64 == self.item_index);
         }
         let knob = RectF::new(c.x - side / 2.0, c.y - side / 2.0, side, side);
-        canvas.fill_ellipse(knob, &Brush::Solid(Color::rgb(40, 40, 44)));
+        canvas.fill_ellipse(knob, &Brush::Solid(part(ctx, "selector_knob", Color::rgb(40, 40, 44))));
         let a = angle(self.item_index.clamp(0, (n as i64 - 1).max(0)) as usize);
         canvas.save();
         canvas.translate(c.x, c.y);
         canvas.rotate(a + 90.0);
-        canvas.fill_rect(RectF::new(-side * 0.1, -side * 0.48, side * 0.2, side * 0.96), side * 0.08, &Brush::Solid(Color::rgb(230, 230, 230)));
+        canvas.fill_rect(RectF::new(-side * 0.1, -side * 0.48, side * 0.2, side * 0.96), side * 0.08, &Brush::Solid(part(ctx, "selector_handle", Color::rgb(230, 230, 230))));
         canvas.restore();
         focus_ring(canvas, ctx);
     }
@@ -1250,7 +1352,7 @@ impl Component for PushButtons {
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        canvas.fill_rect(r, 6.0, &Brush::Solid(Color::rgb(70, 72, 78)));
+        canvas.fill_rect(r, 6.0, &Brush::Solid(part(ctx, "push_panel", Color::rgb(70, 72, 78))));
         let list = self.list();
         for (i, PushButton { text: label, color }) in list.iter().enumerate() {
             let color = &Self::face(color, ctx);
@@ -1258,7 +1360,7 @@ impl Component for PushButtons {
             let side = (s.width.min(s.height - 16.0) * 0.7).max(8.0);
             let c = PointF::new(s.x + s.width / 2.0, s.y + (s.height - 16.0) / 2.0 + 2.0);
             let ring = RectF::new(c.x - side / 2.0 - 3.0, c.y - side / 2.0 - 3.0, side + 6.0, side + 6.0);
-            canvas.fill_ellipse(ring, &Brush::Solid(Color::rgb(180, 180, 186)));
+            canvas.fill_ellipse(ring, &Brush::Solid(part(ctx, "push_ring", Color::rgb(180, 180, 186))));
             let active = i as i64 == self.item_index;
             let face = if active { color.lerp(Color::WHITE, 0.25) } else { *color };
             canvas.fill_ellipse(RectF::new(c.x - side / 2.0, c.y - side / 2.0, side, side), &Brush::Solid(face));

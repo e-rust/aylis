@@ -325,16 +325,18 @@ mod tests {
     use super::*;
 
     /// O item vazio do começo, os espaços e o `;` continuam na lista, também pelo texto do JSON;
-    /// o texto antigo com `;` é convertido.
+    /// um texto que não é o array não é lista.
     #[test]
     fn the_list_keeps_every_item_whole() {
         let items = ["", "A; b", " B \"x\" "];
         assert_eq!(list_value(&items).to_list().unwrap(), items);
         let json = text(&Ui::new(), Some(list_value(&items)));
-        assert_eq!(crate::list_from_text(&json), items);
-        assert_eq!(crate::list_from_text("A;;B"), ["A", "", "B"]);
-        assert_eq!(crate::list_from_text("[x];y"), ["[x]", "y"]);
-        assert!(crate::list_from_text("").is_empty() && crate::list_from_text("[]").is_empty());
+        assert_eq!(crate::list_from_text(&json).unwrap(), items);
+        for text in ["A;B", "[x];y", "A\nB", "A"] {
+            assert_eq!(crate::list_from_text(text), None, "{text}");
+            assert!(PropValue::String(text.into()).to_list().is_err(), "{text}");
+        }
+        assert_eq!((crate::list_from_text(""), crate::list_from_text("[]")), (Some(vec![]), Some(vec![])));
     }
 
     /// Os nomes do `font_weight` e o `FontWeight` do núcleo, ida e volta (`default` é `None`).

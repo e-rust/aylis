@@ -18,7 +18,7 @@ pub(crate) struct CardColor {
 }
 
 /// O quadro da placa em pixels: volta como o decodificador o fez, e a cor sai pela mesma conta do
-/// processador. O conversor da placa suaviza a cor entre os pixels, e a do texto fino colorido saía
+/// processador. O conversor de vídeo dela suaviza a cor entre os pixels, e a do texto fino colorido saía
 /// quase preta (medido com o de uma tela remota, 30/12).
 #[derive(Default)]
 pub(crate) struct Readback {
@@ -136,6 +136,13 @@ impl CardFrames {
         if !wants_texture(&self.target, &self.gpu) {
             return self.readback.frame(&self.gpu, texture, p.index, source, p.color, p.time);
         }
+        let size = scaled(p.size, self.target.size);
+        // O HDR fica com o conversor, que mapeia os tons.
+        if p.color.hdr.is_none()
+            && let Some(frame) = self.path.convert_exact(texture, p.index, source, size, p.color, p.time)?
+        {
+            return Ok(frame);
+        }
         let matrix = if p.color.matrix == Matrix::Bt601 { MFVideoTransferMatrix_BT601 } else { MFVideoTransferMatrix_BT709 }.0 as u32;
         let range = p.color.full.then_some(MFNominalRange_0_255.0 as u32);
         let transfer = match p.color.hdr {
@@ -143,7 +150,7 @@ impl CardFrames {
             Some(crate::HdrTransfer::Pq) => Transfer::Pq,
             Some(crate::HdrTransfer::Hlg) => Transfer::Hlg,
         };
-        let key = (coded, source, scaled(p.size, self.target.size), color_bits(Some(matrix), range, p.size.1), transfer, false);
+        let key = (coded, source, size, color_bits(Some(matrix), range, p.size.1), transfer, false);
         self.path.convert_texture(texture, p.index, key, 30.0, p.time)
     }
 }
@@ -180,14 +187,33 @@ mod tests {
             unsafe { gpu.device.CreateTexture2D(&desc, Some([init, init].as_ptr()), Some(&mut texture)) }.unwrap();
             let source = RECT { left: 2, top: 4, right: 62, bottom: 44 };
             let color = CardColor { matrix: Matrix::Bt709, full: false, hdr: None };
-            let frame = Readback::default().frame(&gpu, &texture.unwrap(), 1, source, color, 1.0).unwrap();
-            let image = frame.to_image().unwrap();
-            let aylis_core::ImageSource::Bgra { pixels, .. } = image.source() else { panic!("sem pixels") };
+            let texture = texture.unwrap();
+            let pixels_of = |frame: &Frame| {
+                let image = frame.to_image().unwrap();
+                let aylis_core::ImageSource::Bgra { pixels, .. } = image.source() else { panic!("sem pixels") };
+                pixels.to_vec()
+            };
+            let pixels = pixels_of(&Readback::default().frame(&gpu, &texture, 1, source, color, 1.0).unwrap());
             let plane = |from: usize| Plane { data: &data[from..], stride };
             let chroma = stride * (h + 2) + 2 * bytes;
             let mut expected = vec![0; 60 * 40 * 4];
             Yuv { width: 60, height: 40, y: plane(4 * stride + 2 * bytes), u: plane(chroma), v: plane(chroma + bytes), step: 2, shift: (1, 1), wide: deep.then_some(8), matrix: Matrix::Bt709, full: false }.to_bgra(&mut expected).unwrap();
             assert!(pixels[..] == expected[..], "{format:?}");
+            // A textura entregue ao canvas: a mesma cor, a menos do arredondamento.
+            let mut path = TexturePath::new(gpu.clone()).unwrap();
+            let near = |a: &[u8], b: &[u8], by: u8| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= by);
+            let whole = path.convert_exact(&texture, 1, source, (60, 40), color, 1.0).unwrap().expect("a placa lê o formato");
+            assert!(near(&pixels_of(&whole), &expected, 1), "{format:?}");
+            // Na metade, cada pixel é a média de quatro.
+            let half = path.convert_exact(&texture, 1, source, (30, 20), color, 1.0).unwrap().unwrap();
+            let mean: Vec<u8> = (0..30 * 20 * 4)
+                .map(|i| {
+                    let (x, y, c) = (i / 4 % 30 * 2, i / 120 * 2, i % 4);
+                    let at = |x: usize, y: usize| u32::from(expected[(y * 60 + x) * 4 + c]);
+                    ((at(x, y) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1) + 2) / 4) as u8
+                })
+                .collect();
+            assert!(near(&pixels_of(&half), &mean, 1), "{format:?} na metade");
         }
     }
 }

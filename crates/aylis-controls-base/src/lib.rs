@@ -44,6 +44,7 @@ pub mod textmate;
 pub mod textmate_theme;
 mod menus;
 pub mod form_stack;
+mod modal_sheet;
 mod navigation;
 mod number;
 mod planner;
@@ -96,7 +97,7 @@ pub use edit::{CaretStyle, Edit, apply_mask, check_rules, validate_form};
 pub use drag_image::DragImage;
 pub use image::{AnimatedImage, IMAGE_POINT, IMAGE_RECT, IMAGE_VIEW, ImageSpace, ImageView, ImageViewport, ZoomBounds};
 pub use menus::{MainMenu, MenuItem, PopupMenu, parse_shortcut};
-pub use toggles::{CheckBox, RadioButton, Switch};
+pub use toggles::{CheckBox, CheckState, RadioButton, Switch};
 pub use chat::{ChatMessage, ChatView, MessageStatus, Waveform};
 pub use dates::{Calendar, DateEdit, DateTimeEdit, Day, TimeEdit, days_in_month};
 pub use popover::{Popover, PopoverPlacement};
@@ -107,7 +108,7 @@ pub use memo::{Bookmark, Diagnostic, HOVER_WORD, HoverWord, LINE_COLOR, LineColo
 pub use block_editor::{BLOCK_PART, BlockEditor, BlockPart};
 pub use text_buffer::TextBuffer;
 pub use form_stack::FormStack;
-pub use navigation::{AvatarGroup, BottomNavigation, BottomSheet, Carousel, NavigationDrawer, SpeedDial};
+pub use navigation::{AvatarGroup, BottomNavigation, BottomSheet, Carousel, DialDirection, NavigationDrawer, SpeedDial};
 pub use number::{NumberBox, TrackBar};
 pub use platform::{
     ActivityRings, AppBar, AppBarSize, ButtonGroup, Gauge, LoadingIndicator, NavigationRail, PageControl, SideSheet, UpDown, WheelPicker,
@@ -142,7 +143,7 @@ pub use record_button::RecordButton;
 pub use screen_layout::{ScreenItem, ScreenLayout};
 pub use widgets::{
     FpsMeter,
-    ActivityIndicator, Avatar, AvatarInitials, Badge, BadgeAnchor, Banner, Breadcrumb, DirectionPad, Joystick, HotkeyEdit, IconView, LevelMeter, Presence,
+    ActivityIndicator, Avatar, AvatarInitials, Badge, BadgeAnchor, Banner, Breadcrumb, DirectionPad, Joystick, JoystickPosition, HotkeyEdit, IconView, LevelMeter, Presence,
     SeekBar, SegmentedControl, format_time, hotkey_text, name_color,
 };
 

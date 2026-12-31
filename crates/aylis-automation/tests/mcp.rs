@@ -395,6 +395,14 @@ fn rich_app() -> Ui {
     ui
 }
 
+/// Os `{argumentos}` são trocados de uma vez: o valor de um que tem `{outro}` fica como está.
+#[test]
+fn a_prompt_value_is_not_replaced_by_the_next_argument() {
+    let prompt = aylis_automation::mcp::McpPrompt { arguments: "tabela: a tabela; foco?: o foco".into(), text: "{tabela}, {foco}, {outro} e { solto".into(), ..Default::default() };
+    let args = json!({ "tabela": "{foco}", "foco": "datas" });
+    assert_eq!(prompt.fill(args.as_object().unwrap()), "{foco}, datas, {outro} e { solto");
+}
+
 fn start_named(ui: &mut Ui, name: &str) -> u16 {
     let id = ui.find(name).unwrap();
     ui.set_prop(id, "active", true).unwrap();

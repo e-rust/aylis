@@ -1188,3 +1188,54 @@ target_language	Língua de destino	Target language	Idioma de destino	Langue cibl
 speak	Falar a tradução	Speak the translation	Decir la traducción	Dire la traduction	Übersetzung sprechen	Озвучивать перевод	朗读译文	翻訳を読み上げる	نطق الترجمة	অনুবাদ বলা	अनुवाद बोलें	Ucapkan terjemahan
 task	Tarefa	Task	Tarea	Tâche	Aufgabe	Задача	任务	タスク	المهمة	কাজ	कार्य	Tugas
 dimensions	Dimensões	Dimensions	Dimensiones	Dimensions	Dimensionen	Размерность	维度	次元数	الأبعاد	মাত্রা	आयाम	Dimensi
+content_type	Conteúdo (gerenciador de senhas)	Content (password manager)	Contenido (gestor de contraseñas)	Contenu (gestionnaire de mots de passe)	Inhalt (Passwortmanager)	Содержимое (менеджер паролей)	内容(密码管理器)	内容(パスワード管理)	المحتوى (مدير كلمات المرور)	বিষয়বস্তু (পাসওয়ার্ড ম্যানেজার)	सामग्री (पासवर्ड प्रबंधक)	Isi (pengelola kata sandi)
+on_hover	Ao passar o mouse	On hover	Al pasar el ratón	Au survol	Beim Überfahren	При наведении	悬停时	ホバー時	عند التمرير فوقه	মাউস উপরে এলে	माउस ऊपर आने पर	Saat disorot
+on_error	Ao falhar	On error	Al fallar	En cas d'erreur	Bei Fehler	При ошибке	出错时	エラー時	عند الخطأ	ত্রুটি হলে	त्रुटि होने पर	Saat gagal
+on_remove	Ao remover	On remove	Al quitar	À la suppression	Beim Entfernen	При удалении	移除时	削除時	عند الإزالة	সরানো হলে	हटाने पर	Saat dihapus
+fallback_image	Imagem reserva	Fallback image	Imagen de reserva	Image de secours	Ersatzbild	Запасное изображение	备用图像	代替画像	صورة بديلة	বিকল্প ছবি	वैकल्पिक छवि	Gambar cadangan
+allow_grayed	Permitir o terceiro estado	Allow third state	Permitir el tercer estado	Autoriser le troisième état	Dritten Zustand erlauben	Разрешить третье состояние	允许第三种状态	第三の状態を許可	السماح بالحالة الثالثة	তৃতীয় অবস্থা অনুমোদন	तीसरी अवस्था की अनुमति	Izinkan keadaan ketiga
+grayed	Terceiro estado	Third state	Tercer estado	Troisième état	Dritter Zustand	Третье состояние	第三种状态	第三の状態	الحالة الثالثة	তৃতীয় অবস্থা	तीसरी अवस्था	Keadaan ketiga
+drag_select	Selecionar arrastando	Drag to select	Seleccionar arrastrando	Sélectionner en glissant	Durch Ziehen auswählen	Выделение перетаскиванием	拖动选择	ドラッグで選択	التحديد بالسحب	টেনে নির্বাচন	खींचकर चुनें	Pilih dengan menyeret
+column_widths	Largura das colunas	Column widths	Ancho de las columnas	Largeur des colonnes	Spaltenbreiten	Ширина столбцов	各列宽度	列の幅	عرض الأعمدة	কলামের প্রস্থ	कॉलम की चौड़ाई	Lebar kolom
+default_ext	Extensão padrão	Default extension	Extensión predeterminada	Extension par défaut	Standarderweiterung	Расширение по умолчанию	默认扩展名	既定の拡張子	الامتداد الافتراضي	ডিফল্ট এক্সটেনশন	डिफ़ॉल्ट एक्सटेंशन	Ekstensi default
+queue_while_connecting	Guardar ao conectar	Queue while connecting	Guardar al conectar	Conserver pendant la connexion	Beim Verbinden puffern	Сохранять при подключении	连接时排队	接続中は保留	الاحتفاظ أثناء الاتصال	সংযোগের সময় জমা রাখা	कनेक्ट होते समय रोकें	Antrekan saat menghubungkan
+visible_buttons	Botões visíveis	Visible buttons	Botones visibles	Boutons visibles	Sichtbare Schaltflächen	Видимые кнопки	可见按钮	表示するボタン	الأزرار الظاهرة	দৃশ্যমান বোতাম	दिखने वाले बटन	Tombol yang terlihat
+hints	Dica nos botões	Button hints	Sugerencia en los botones	Info-bulles des boutons	Hinweise der Schaltflächen	Подсказки кнопок	按钮提示	ボタンのヒント	تلميحات الأزرار	বোতামের ইঙ্গিত	बटन संकेत	Petunjuk tombol
+editable	Editável	Editable	Editable	Modifiable	Bearbeitbar	Редактируемый	可编辑	編集可能	قابل للتعديل	সম্পাদনাযোগ্য	संपादन योग्य	Dapat diedit
+on_refresh	Ao atualizar	On refresh	Al actualizar	À l'actualisation	Beim Aktualisieren	При обновлении	刷新时	更新時	عند التحديث	রিফ্রেশ হলে	रीफ़्रेश होने पर	Saat disegarkan
+on_image_change	Ao trocar a imagem	On image change	Al cambiar la imagen	Au changement d'image	Beim Bildwechsel	При смене изображения	图片更改时	画像の変更時	عند تغيير الصورة	ছবি বদলালে	छवि बदलने पर	Saat gambar berubah
+offline_notice	Aviso de sem conexão	Offline notice	Aviso sin conexión	Avis hors connexion	Offline-Hinweis	Уведомление об отсутствии сети	离线提示	オフライン表示	إشعار عدم الاتصال	অফলাইন বার্তা	ऑफ़लाइन सूचना	Pemberitahuan luring
+on_finish	Ao terminar	On finish	Al terminar	À la fin	Beim Beenden	При завершении	完成时	終了時	عند الانتهاء	শেষ হলে	समाप्त होने पर	Saat selesai
+on_zoom_change	Ao mudar o zoom	On zoom change	Al cambiar el zoom	Au changement de zoom	Bei Zoomänderung	При изменении масштаба	缩放改变时	ズーム変更時	عند تغيير التكبير	জুম বদলালে	ज़ूम बदलने पर	Saat zoom berubah
+on_trade_click	Ao clicar no negócio	On trade click	Al hacer clic en la operación	Au clic sur la transaction	Bei Klick auf den Abschluss	При щелчке по сделке	点击成交时	約定のクリック時	عند النقر على الصفقة	লেনদেনে ক্লিক করলে	सौदे पर क्लिक करने पर	Saat transaksi diklik
+on_node_restore	Ao restaurar o nó	On node restore	Al restaurar el nodo	À la restauration du nœud	Beim Wiederherstellen des Knotens	При восстановлении узла	恢复节点时	ノードの復元時	عند استعادة العقدة	নোড ফেরত এলে	नोड बहाल होने पर	Saat simpul dipulihkan
+both	Nos dois eixos	Both axes	Ambos ejes	Les deux axes	Beide Achsen	Обе оси	双轴	両方向	كلا المحورين	উভয় অক্ষ	दोनों अक्ष	Kedua sumbu
+scroll_x	Rolagem horizontal	Horizontal scroll	Desplazamiento horizontal	Défilement horizontal	Horizontaler Bildlauf	Горизонтальная прокрутка	水平滚动	横スクロール	التمرير الأفقي	অনুভূমিক স্ক্রল	क्षैतिज स्क्रॉल	Gulir horizontal
+max_size	Tamanho máximo	Maximum size	Tamaño máximo	Taille maximale	Maximale Größe	Максимальный размер	最大尺寸	最大サイズ	الحجم الأقصى	সর্বোচ্চ আকার	अधिकतम आकार	Ukuran maksimum
+collapsible	Pode recolher	Collapsible	Se puede contraer	Repliable	Einklappbar	Сворачиваемый	可折叠	折りたたみ可	قابل للطي	সংকোচনযোগ্য	संक्षिप्त करने योग्य	Dapat diciutkan
+collapsed	Recolhido	Collapsed	Contraído	Replié	Eingeklappt	Свёрнут	已折叠	折りたたみ	مطوي	সংকুচিত	संक्षिप्त	Diciutkan
+on_moved	Ao terminar de mover	On moved	Al terminar de mover	Après le déplacement	Nach dem Verschieben	После перемещения	移动后	移動後	بعد النقل	সরানোর পরে	ले जाने के बाद	Setelah dipindahkan
+on_collapse	Ao recolher ou reabrir	On collapse	Al contraer o expandir	Au repli ou dépli	Beim Ein-/Ausklappen	При сворачивании	折叠时	折りたたみ時	عند الطي	সংকোচনের সময়	संक्षिप्त करने पर	Saat diciutkan
+modal	Modal	Modal	Modal	Modale	Modal	Модальный	模态	モーダル	مشروط	মোডাল	मोडल	Modal
+max_items	Máximo de itens	Maximum items	Máximo de elementos	Nombre maximal d'éléments	Maximale Elemente	Максимум элементов	最大项数	最大項目数	الحد الأقصى للعناصر	সর্বোচ্চ আইটেম	अधिकतम आइटम	Item maksimum
+action_hints	Dicas das ações	Action hints	Sugerencias de acciones	Infobulles des actions	Aktionshinweise	Подсказки действий	操作提示	操作のヒント	تلميحات الإجراءات	অ্যাকশনের ইঙ্গিত	क्रिया संकेत	Petunjuk tindakan
+bidi_mode	Sentido do texto e do layout	Layout direction	Dirección del diseño	Sens de la mise en page	Layoutrichtung	Направление макета	布局方向	レイアウトの方向	اتجاه التخطيط	বিন্যাসের দিক	लेआउट की दिशा	Arah tata letak
+on_open	Ao abrir	On open	Al abrir	À l'ouverture	Beim Öffnen	При открытии	打开时	開いた時	عند الفتح	খোলার সময়	खुलने पर	Saat dibuka
+on_close	Ao fechar	On close	Al cerrar	À la fermeture	Beim Schließen	При закрытии	关闭时	閉じた時	عند الإغلاق	বন্ধ করার সময়	बंद होने पर	Saat ditutup
+reorder	Reordenar arrastando	Drag to reorder	Reordenar arrastrando	Réordonner par glissement	Durch Ziehen sortieren	Перестановка перетаскиванием	拖动排序	ドラッグで並べ替え	إعادة الترتيب بالسحب	টেনে পুনর্বিন্যাস	खींचकर क्रम बदलें	Urutkan dengan seret
+on_reorder	Ao reordenar	On reorder	Al reordenar	À la réorganisation	Beim Umsortieren	При перестановке	重新排序时	並べ替え時	عند إعادة الترتيب	পুনর্বিন্যাসের সময়	क्रम बदलने पर	Saat diurutkan ulang
+on_first_show	Ao aparecer pela primeira vez	On first show	Al mostrarse por primera vez	Au premier affichage	Beim ersten Anzeigen	При первом показе	首次显示时	初回表示時	عند أول ظهور	প্রথমবার দেখানোর সময়	पहली बार दिखने पर	Saat pertama ditampilkan
+overflow	Menu com os que não cabem	Overflow menu	Menú de lo que no cabe	Menu de débordement	Überlaufmenü	Меню переполнения	溢出菜单	あふれた項目のメニュー	قائمة ما لا يتسع	অতিরিক্ত আইটেমের মেনু	ओवरफ़्लो मेनू	Menu luapan
+window_menu	Menu da janela	Window menu	Menú de la ventana	Menu de la fenêtre	Fenstermenü	Меню окна	窗口菜单	ウィンドウメニュー	قائمة النافذة	উইন্ডো মেনু	विंडो मेनू	Menu jendela
+loaded	Carregado	Loaded	Cargado	Chargé	Geladen	Загружено	已加载	読み込み済み	تم التحميل	লোড হয়েছে	लोड हो गया	Dimuat
+scrollable	Rolável	Scrollable	Desplazable	Défilable	Scrollbar	Прокручиваемый	可滚动	スクロール可	قابل للتمرير	স্ক্রলযোগ্য	स्क्रॉल योग्य	Dapat digulir
+max_visible	Máximo visível	Maximum visible	Máximo visible	Maximum visible	Maximal sichtbar	Максимум видимых	最大可见数	最大表示数	الحد الأقصى المرئي	সর্বোচ্চ দৃশ্যমান	अधिकतम दृश्यमान	Maksimum terlihat
+on_move	Ao mover	On move	Al mover	Au déplacement	Beim Bewegen	При движении	移动时	移動時	عند التحريك	সরানোর সময়	चलने पर	Saat bergerak
+on_permission_change	Ao mudar a permissão	On permission change	Al cambiar el permiso	Au changement d'autorisation	Bei Berechtigungsänderung	При изменении разрешения	权限更改时	権限の変更時	عند تغيّر الإذن	অনুমতি বদলালে	अनुमति बदलने पर	Saat izin berubah
+on_device_change	Ao mudar o aparelho	On device change	Al cambiar el dispositivo	Au changement d'appareil	Bei Geräteänderung	При изменении устройства	设备更改时	デバイスの変更時	عند تغيّر الجهاز	ডিভাইস বদলালে	डिवाइस बदलने पर	Saat perangkat berubah
+on_call_token	Ao receber o endereço das chamadas	On call token	Al recibir la dirección de llamadas	À la réception du jeton d'appel	Bei Anruf-Token	При получении токена звонков	收到呼叫令牌时	通話トークンの受信時	عند استلام رمز المكالمات	কল টোকেন পেলে	कॉल टोकन मिलने पर	Saat token panggilan diterima
+call_token	Endereço das chamadas	Call token	Dirección de llamadas	Jeton d'appel	Anruf-Token	Токен звонков	呼叫令牌	通話トークン	رمز المكالمات	কল টোকেন	कॉल टोकन	Token panggilan
+hover_highlight	Destacar sob o mouse	Highlight on hover	Resaltar al pasar el ratón	Surligner au survol	Beim Überfahren hervorheben	Подсвечивать при наведении	悬停时高亮	ホバー時に強調	تمييز عند التمرير	মাউস উপরে এলে হাইলাইট	होवर पर हाइलाइट	Sorot saat dilewati
+time_in_popup	Hora no calendário	Time in calendar	Hora en el calendario	Heure dans le calendrier	Uhrzeit im Kalender	Время в календаре	日历中显示时间	カレンダーに時刻	الوقت في التقويم	ক্যালেন্ডারে সময়	कैलेंडर में समय	Waktu di kalender
+rich_paste	Colar com formato	Paste with formatting	Pegar con formato	Coller avec la mise en forme	Mit Formatierung einfügen	Вставлять с форматированием	粘贴时保留格式	書式付きで貼り付け	لصق مع التنسيق	ফরম্যাটসহ পেস্ট	फ़ॉर्मेटिंग के साथ पेस्ट	Tempel dengan format
+tab_to_links	Tab pelos links	Tab through links	Tab por los enlaces	Tab entre les liens	Tab durch Links	Tab по ссылкам	Tab 键遍历链接	Tab でリンクを移動	التنقل بين الروابط بـ Tab	Tab দিয়ে লিংকে যাওয়া	Tab से लिंक पर जाएँ	Tab melalui tautan

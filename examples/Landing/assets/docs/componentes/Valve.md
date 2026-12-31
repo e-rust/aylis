@@ -33,9 +33,8 @@ E o handler, um método do form (`self.Valve1` já é um `Valve`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn valve1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Valve1.alarm(ui);
-        self.Valve1.set_alarm(ui, !atual);
+    pub fn valve1_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Valve1: on_click");
     }
 }
 ```

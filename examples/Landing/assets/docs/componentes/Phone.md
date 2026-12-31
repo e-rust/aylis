@@ -14,12 +14,21 @@ O telefone: `dial` (abre o discador com o número), `call` (liga direto; com `di
 | `direct_call` | Ligar direto | lógico | O `call` liga direto, sem passar pelo discador; a publicação declara `CALL_PHONE`. |
 | `dialer_app` | App de telefone | lógico | O modo "app de telefone": o app pode virar o discador padrão, receber as chamadas e atender, recusar e desligar. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `state` | texto | O estado da ligação do aparelho. |
+| `number` | texto | O número da ligação, com a permissão de lê-lo; vazio sem ela. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_call_state` | — | — |  |
-| `on_error` | — | — |  |
+| `on_call_state` | o estado das ligações do aparelho mudou (tocando, em curso, nenhuma) | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -33,9 +42,8 @@ E o handler, um método do form (`self.Phone1` já é um `Phone`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn phone1_call_state(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Phone1.watch_state(ui);
-        self.Phone1.set_watch_state(ui, !atual);
+    pub fn phone1_call_state(&mut self, _ui: &mut Ui, _sender: crate::generated::Phone, valor: String) {
+        println!("{valor}");
     }
 }
 ```

@@ -805,7 +805,7 @@ pub fn size_of(target: &Path) -> u64 {
 
 /// As pastas de perfil (`target/debug`, `target/x86_64-linux-android/release`...). Sem as da cobertura (`aylis-coverage/debug`), que têm índice e regra
 /// próprios ([`clean_coverage`]).
-fn profiles(target: &Path) -> Vec<PathBuf> {
+pub(crate) fn profiles(target: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(target) else { return out };
     for e in entries.flatten() {

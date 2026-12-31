@@ -100,9 +100,8 @@ E o handler, um método do form (`self.Expander1` já é um `Expander`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn expander1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Expander1.caption(ui);
-        self.Expander1.set_caption(ui, format!("{atual}!"));
+    pub fn expander1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Expander, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

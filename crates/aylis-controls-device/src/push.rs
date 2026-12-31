@@ -1,6 +1,7 @@
 //! O componente `PushNotifications`: registrar o aparelho no serviço de push do sistema e
 //! receber as mensagens que o servidor do app manda. A plataforma faz o trabalho
-//! ([`aylis_core::platform::PushService`]); o componente consulta num timer.
+//! ([`aylis_core::platform::PushService`]) e acorda o componente quando algo chega; só onde
+//! ela guarda os eventos numa fila dela (o Android) ele consulta num timer.
 
 use aylis_core::platform::{NotificationPriority, PushConfig, PushEvent, PushMessage, PushService, SystemNotification};
 use aylis_core::prop::PropKind;
@@ -41,6 +42,7 @@ pub struct PushNotifications {
     /// Navegador (Web Push): a chave pública VAPID do servidor do app.
     pub vapid_key: String,
     token: String,
+    call_token: String,
     provider: String,
     available: bool,
     registered: bool,
@@ -50,6 +52,11 @@ pub struct PushNotifications {
     /// As regras mandadas à plataforma por último, e quando conferir de novo.
     rules: String,
     next_rules: f64,
+    /// Nada para consultar (os eventos acordam o componente): o timer para.
+    idle: bool,
+    /// Só falta conferir as regras (o iOS): o timer fica no ritmo delas.
+    rules_only: bool,
+    watch: Option<std::sync::Arc<()>>,
 }
 
 impl Default for PushNotifications {
@@ -63,6 +70,7 @@ impl Default for PushNotifications {
             api_key: String::new(),
             vapid_key: String::new(),
             token: String::new(),
+            call_token: String::new(),
             provider: String::new(),
             available: false,
             registered: false,
@@ -70,32 +78,47 @@ impl Default for PushNotifications {
             last: PushMessage { data: "{}".into(), ..Default::default() },
             rules: String::new(),
             next_rules: 0.0,
+            idle: false,
+            rules_only: false,
+            watch: None,
         }
     }
 }
 
 impl PushNotifications {
+    /// O endereço deste aparelho no serviço de push, para mandar ao servidor do app; vazio antes do registro.
     pub fn token(&self) -> String {
         self.token.clone()
     }
+    /// iOS: o endereço deste aparelho para o push de chamada (VoIP), que é outro além do `token`; o servidor o usa só para as chamadas. Vazio sem um `PushTrigger` ligado a um `SystemCall` ou `WakeAppAction`.
+    pub fn call_token(&self) -> String {
+        self.call_token.clone()
+    }
+    /// O serviço de push daqui (`fcm`, `apns`, `webpush`, `wns` ou `unifiedpush`): o servidor precisa saber por onde enviar.
     pub fn provider(&self) -> String {
         self.provider.clone()
     }
+    /// Há um serviço de push neste aparelho.
     pub fn available(&self) -> bool {
         self.available
     }
+    /// O registro deu certo e o `token` vale.
     pub fn registered(&self) -> bool {
         self.registered
     }
+    /// O título da última mensagem.
     pub fn title(&self) -> String {
         self.last.title.clone()
     }
+    /// O texto da última mensagem.
     pub fn body(&self) -> String {
         self.last.body.clone()
     }
+    /// Os dados da última mensagem, um objeto JSON.
     pub fn data(&self) -> String {
         self.last.data.clone()
     }
+    /// O id da última mensagem.
     pub fn message_id(&self) -> String {
         self.last.id.clone()
     }
@@ -172,12 +195,16 @@ impl PushNotifications {
     /// Manda à plataforma as regras dos `PushTrigger` (quando mudam), para valerem com o app
     /// fechado.
     fn sync_rules(&mut self, ui: &mut Ui) {
-        if ui.services().actions.is_none() {
+        let by_push = ui.services().push.as_ref().is_some_and(|s| s.keeps_rules());
+        if ui.services().actions.is_none() && !by_push {
             return;
         }
         let rules = crate::actions::all_rules(ui);
         if rules != self.rules {
             if let Some(service) = ui.services_mut().actions.as_mut() {
+                service.set_push_rules(&rules);
+            }
+            if by_push && let Some(service) = ui.services_mut().push.as_mut() {
                 service.set_push_rules(&rules);
             }
             self.rules = rules;
@@ -191,10 +218,18 @@ impl PushNotifications {
                 self.token = token.clone();
                 ctx.fire("on_token", EventArgs::Text(token));
             }
+            PushEvent::CallToken(token) => {
+                self.call_token = token.clone();
+                ctx.fire("on_call_token", EventArgs::Text(token));
+            }
+            PushEvent::Action(event) => crate::actions::deliver_event(ctx.ui, event, 0),
             PushEvent::Message(m) => {
                 // Os `PushTrigger` ligados aqui. Onde a plataforma executa as regras ela mesma
                 // (o Android), só os de ação do app, que ela não sabe executar.
                 let platform_runs_rules = ctx.ui.services().actions.is_some();
+                if !crate::actions::is_data_object(&m.data) {
+                    crate::actions::report_bad_data(ctx.ui, ctx.id);
+                }
                 let replaced = crate::actions::run_triggers(ctx.ui, ctx.id, &message_data(&m), platform_runs_rules);
                 if !replaced {
                     self.show(ctx.ui, &m);
@@ -207,6 +242,17 @@ impl PushNotifications {
                 ctx.fire("on_opened", EventArgs::Text(self.last.data.clone()));
             }
             PushEvent::Error(e) => ctx.fire("on_error", EventArgs::Text(e)),
+        }
+    }
+}
+
+impl PushNotifications {
+    /// Entrega o que chegou: a fila da plataforma e a do [`push_event`](aylis_core::platform::push_event).
+    fn drain(&mut self, ctx: &mut EventCtx<'_>) {
+        let mut events = ctx.ui.services_mut().push.as_mut().map(|s| s.poll()).unwrap_or_default();
+        events.extend(aylis_core::platform::take_push_events());
+        for event in events {
+            self.handle(ctx, event);
         }
     }
 }
@@ -252,8 +298,8 @@ impl Component for PushNotifications {
         app_id: String => "Behavior",
         api_key: String => "Behavior",
         vapid_key: String => "Behavior";
-        events: on_token: String, on_message: String, on_opened: String, on_error: String;
-        computed: token: String => token / set_s, provider: String => provider / set_s, available: bool => available / set_b,
+        events: on_token: String, on_call_token: String, on_message: String, on_opened: String, on_error: String;
+        computed: token: String => token / set_s, call_token: String => call_token / set_s, provider: String => provider / set_s, available: bool => available / set_b,
             registered: bool => registered / set_b, title: String => title / set_s, body: String => body / set_s,
             data: String => data / set_s, message_id: String => message_id / set_s
     }
@@ -272,6 +318,8 @@ impl Component for PushNotifications {
         match method {
             "register" => {
                 self.register_now(ctx.ui)?;
+                // O serviço pode ter chegado depois de o timer parar.
+                self.idle = false;
                 Ok(PropValue::Bool(true))
             }
             "unregister" => {
@@ -290,18 +338,37 @@ impl Component for PushNotifications {
         }
     }
 
-    // O toque que abriu o app chega antes de o form existir: fica na fila até aqui.
+    /// Chegou um evento de push (o timer está parado onde a plataforma avisa).
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if message.downcast_ref::<aylis_core::platform::PushArrived>().is_some() && !ctx.ui.design_mode() {
+            self.drain(ctx);
+        }
+    }
 
+    /// Ligado depois: o timer volta, para registrar.
+    fn property_changed(&mut self, _ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "active" {
+            self.idle = false;
+            self.rules_only = false;
+        }
+    }
 }
 
 impl aylis_core::Timed for PushNotifications {
+    /// Até registrar; depois, só onde há o que consultar: a fila da plataforma ou as regras dos
+    /// `PushTrigger` (o serviço de ações do Android).
     fn timer_interval(&self) -> Option<f64> {
-        Some(0.25)
+        (!self.idle).then_some(if self.rules_only { 2.0 } else { 0.25 })
     }
 
     fn timer(&mut self, ctx: &mut EventCtx<'_>) {
         if ctx.ui.design_mode() {
             return;
+        }
+        // Antes de esvaziar a fila: o que chegar daqui em diante acorda o componente. O toque que
+        // abriu o app chega antes de o form existir e ficou na fila até aqui.
+        if self.watch.is_none() {
+            self.watch = Some(aylis_core::platform::watch_push_events(ctx.ui.poster(), ctx.id));
         }
         self.available = ctx.ui.services().push.as_ref().is_some_and(|s| s.available());
         // As regras antes do registro (a primeira mensagem pode chegar logo); depois, a cada
@@ -316,10 +383,10 @@ impl aylis_core::Timed for PushNotifications {
                 ctx.fire("on_error", EventArgs::Text(e));
             }
         }
-        let mut events = ctx.ui.services_mut().push.as_mut().map(|s| s.poll()).unwrap_or_default();
-        events.extend(aylis_core::platform::take_push_events());
-        for event in events {
-            self.handle(ctx, event);
-        }
+        self.drain(ctx);
+        let services = ctx.ui.services();
+        let polls = services.actions.is_some() || services.push.as_ref().is_some_and(|s| s.needs_polling());
+        self.rules_only = !polls && services.push.as_ref().is_some_and(|s| s.keeps_rules());
+        self.idle = !polls && !self.rules_only;
     }
 }

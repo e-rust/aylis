@@ -15,6 +15,15 @@ Picture-in-Picture: o app numa janela pequena por cima dos outros, como a chamad
 | `aspect_width` | Proporção: largura | inteiro | A largura da proporção da janela pequena (16 de 16:9); 0: a proporção da janela. |
 | `aspect_height` | Proporção: altura | inteiro | A altura da proporção da janela pequena (9 de 16:9); 0: a proporção da janela. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `entered` | lógico | Está na janela pequena agora. |
+| `supported` | lógico | O aparelho tem a janela pequena (sabido depois de o componente aplicar, no primeiro timer). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -33,9 +42,8 @@ E o handler, um método do form (`self.PictureInPicture1` já é um `PictureInPi
 
 ```rust
 impl FrmPrincipal {
-    pub fn picture_in_picture1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PictureInPicture1.active(ui);
-        self.PictureInPicture1.set_active(ui, !atual);
+    pub fn picture_in_picture1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::PictureInPicture, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use aylis_core::providers::{BarcodeImage, BarcodeOptions, BarcodeProvider, ErrorCorrection, Provided};
+use aylis_data::{DataEvent, DataMessage, FieldLink, SourceChanged};
 use aylis_core::{Brush, Canvas, Color, Component, ComponentId, ControlBase, EventCtx, PaintCtx, RectF, TextAlign, properties};
 
 use crate::barcodes::BuiltinBarcodes;
@@ -17,6 +18,11 @@ pub struct Barcode {
     /// O dado codificado (no relatório, um campo entre colchetes vira o valor de cada
     /// registro).
     pub text: String,
+    /// O `DataSource` do registro cujo código aparece (com o `data_field`).
+    pub data_source: Option<ComponentId>,
+    /// O campo com o dado do código: o `text` acompanha o registro atual (e, num relatório, cada
+    /// registro impresso).
+    pub data_field: String,
     /// O formato: `code128`, `ean13`, `ean8`, `upca`, `code39`, `itf` ou `qr`.
     pub format: String,
     /// O provedor que gera o código (um formato que o Aylis não tem vem de outro); vazio: o
@@ -34,7 +40,7 @@ pub struct Barcode {
 
 impl Default for Barcode {
     fn default() -> Self {
-        Self { base: ControlBase::new(220.0, 80.0), text: "123456789012".into(), format: "code128".into(), provider: None, show_text: true, error_correction: ErrorCorrection::default(), image: RefCell::new(None) }
+        Self { base: ControlBase::new(220.0, 80.0), text: "123456789012".into(), data_source: None, data_field: String::new(), format: "code128".into(), provider: None, show_text: true, error_correction: ErrorCorrection::default(), image: RefCell::new(None) }
     }
 }
 
@@ -53,6 +59,29 @@ impl Barcode {
         BarcodeOptions { error_correction: self.error_correction }
     }
 
+    /// Refaz o código com o provedor ligado.
+    fn update(&self, ctx: &mut EventCtx<'_>) {
+        match self.provider.and_then(|p| ctx.ui.provided(p)) {
+            Some(Provided::Barcode(b)) => self.refresh(Some(b)),
+            _ => self.refresh(None),
+        }
+        ctx.repaint();
+    }
+
+    /// O valor do campo no `text` (sem os pontos de milhar do texto exibido). Sem dataset
+    /// aberto, fica o `text` do form.
+    fn load(&mut self, ctx: &mut EventCtx<'_>) {
+        let link = FieldLink { data_source: self.data_source, data_field: self.data_field.clone() };
+        if self.data_field.is_empty() || link.field(ctx.ui).is_none() {
+            return;
+        }
+        let text = link.edit_text(ctx.ui);
+        if text != self.text {
+            self.text = text;
+            self.update(ctx);
+        }
+    }
+
     fn refresh(&self, provider: Option<&dyn BarcodeProvider>) {
         *self.image.borrow_mut() = Some(self.encode(provider));
     }
@@ -63,6 +92,8 @@ impl Component for Barcode {
 
     properties! {
         text: String => "Data",
+        data_source: Option<ComponentId> => "Data",
+        data_field: String => "Data",
         format: String => "Data",
         error_correction: ErrorCorrection => "Data",
         provider: Option<ComponentId> => "Data",
@@ -71,15 +102,35 @@ impl Component for Barcode {
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if matches!(name, "text" | "format" | "error_correction" | "provider") {
-            match self.provider.and_then(|p| ctx.ui.provided(p)) {
-                Some(Provided::Barcode(b)) => self.refresh(Some(b)),
-                _ => self.refresh(None),
+            self.update(ctx);
+        }
+        // No designer o `text` é o do form: o valor do campo não vai para o arquivo.
+        if matches!(name, "data_source" | "data_field") && !ctx.ui.design_mode() {
+            self.load(ctx);
+        }
+    }
+
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if ctx.ui.design_mode() {
+            return;
+        }
+        if let Some(m) = message.downcast_ref::<SourceChanged>() {
+            if Some(m.source) == self.data_source {
+                self.load(ctx);
             }
-            ctx.repaint();
+            return;
+        }
+        let Some(m) = message.downcast_ref::<DataMessage>() else { return };
+        let link = FieldLink { data_source: self.data_source, data_field: self.data_field.clone() };
+        if m.event != DataEvent::UpdateData && link.concerns(ctx.ui, m) {
+            self.load(ctx);
         }
     }
 
     fn notification(&mut self, freed: ComponentId) {
+        if self.data_source == Some(freed) {
+            self.data_source = None;
+        }
         if self.provider == Some(freed) {
             self.provider = None;
             *self.image.borrow_mut() = None;

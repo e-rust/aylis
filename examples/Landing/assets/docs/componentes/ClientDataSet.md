@@ -208,6 +208,14 @@ impl FrmComboBoxDataset {
 | `record_total` | Total de registros | inteiro | Quantos registros a consulta tem no backend (0: não se sabe). Com os dados em partes, a barra de rolagem da grade usa este total. |
 | `max_records` | Máximo de registros | inteiro | Limite de registros na memória (0: sem limite): a busca sob demanda para nele, e a grade avisa que mostra só os primeiros. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `partial_notice` | texto | O aviso de que ordenar, filtrar ou localizar valeu só para os registros carregados (há mais no backend e ninguém tratou o `on_server_query`); vazio: nada a avisar. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -220,7 +228,7 @@ impl FrmComboBoxDataset {
 | `on_state_change` | — | — |  |
 | `on_apply_updates` | — | — | sim: `results` |
 | `on_reconcile_error` | — | — |  |
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 | `on_fetch` | — | — |  |
 | `on_server_query` | o dataset pede ao backend os registros (o filtro, a ordem e a página que a tela quer), em vez de filtrar na tela: o handler responde com as linhas (veja o guia [Gravar as alterações](../guias/gravar-alteracoes.md)) | — |  |
 
@@ -239,8 +247,8 @@ E o handler, um método do form (`self.ClientDataSet1` já é um `ClientDataSet`
 ```rust
 impl FrmPrincipal {
     pub fn client_data_set1_master_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ClientDataSet1.key_fields(ui);
-        self.ClientDataSet1.set_key_fields(ui, format!("{atual}!"));
+        let partial_notice = self.ClientDataSet1.partial_notice(ui);
+        println!("partial_notice: {partial_notice}");
     }
 }
 ```

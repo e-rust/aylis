@@ -17,11 +17,11 @@ Decide sobre um texto ou uma imagem: responde às `questions` (sim ou não, uma 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_decided` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_decided` | a decisão ficou pronta | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,8 +35,8 @@ E o handler, um método do form (`self.DecisionModel1` já é um `DecisionModel`
 
 ```rust
 impl FrmPrincipal {
-    pub fn decision_model1_decided(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.DecisionModel1;
+    pub fn decision_model1_decided(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DecisionModel1: on_decided");
     }
 }
 ```

@@ -274,7 +274,7 @@ fn a_combo_list_opens_inside_its_piece() {
     ui.set_prop(form, "height", 900.0).unwrap();
     ui.show(form).unwrap();
     let combo = ui.create("ComboBox", Some(form)).unwrap();
-    ui.set_prop(combo, "items", "Um\nDois\nTrês\nQuatro\nCinco").unwrap();
+    ui.set_prop(combo, "items", r#"["Um", "Dois", "Três", "Quatro", "Cinco"]"#).unwrap();
     for (prop, value) in [("align", PropValue::from("none")), ("left", 100.0.into()), ("top", 400.0.into()), ("width", 200.0.into()), ("height", 30.0.into())] {
         ui.set_prop(combo, prop, value).unwrap();
     }

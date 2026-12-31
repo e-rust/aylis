@@ -13,7 +13,8 @@
 //! trata mouse e teclado (setas, Home/End, Enter, Esc) e fecha tudo com um clique fora. A
 //! letra marcada com `&` no texto (`"&Arquivo"`, `"A&brir"`) aparece sublinhada: na barra,
 //! Alt+letra abre o menu; no menu aberto, a letra escolhe o item (sem `&`, a primeira letra
-//! do texto só marca o próximo que começa com ela). F10 abre o primeiro menu da barra.
+//! do texto só marca o próximo que começa com ela). F10 (e o Alt apertado e
+//! solto sozinho) abre o primeiro menu da barra.
 //!
 //! O item com submenu também é clicável: o clique nele dispara o `on_click` (e o
 //! `on_item_click` do menu) e o submenu continua aberto. O que o item mostra
@@ -50,6 +51,10 @@ pub struct MenuItem {
     pub checked: bool,
     /// Clicar alterna `checked` sozinho.
     pub auto_check: bool,
+    /// Escolha única: entre os itens vizinhos com o mesmo número (maior que zero), marcar um
+    /// desmarca os outros, e o clique marca o clicado. O marcado mostra o ● no lugar do ✓. 0: o
+    /// item não é de grupo nenhum.
+    pub group_index: i64,
     /// Ícone à esquerda do texto (`"save"`, `"pacote:nome"`); marcado, aparece o ✓.
     pub icon: String,
     /// Aparece no menu; escondido, some (e o atalho também não vale).
@@ -69,7 +74,7 @@ pub struct MenuItem {
 
 impl Default for MenuItem {
     fn default() -> Self {
-        Self { text: String::new(), shortcut: String::new(), enabled: true, checked: false, auto_check: false, icon: String::new(), visible: true, danger: false, header: false, content: None }
+        Self { text: String::new(), shortcut: String::new(), enabled: true, checked: false, auto_check: false, group_index: 0, icon: String::new(), visible: true, danger: false, header: false, content: None }
     }
 }
 
@@ -88,6 +93,16 @@ impl MenuItem {
     }
 }
 
+/// O item `id` do grupo `group` foi marcado: os vizinhos do mesmo grupo desmarcam.
+fn uncheck_group(ui: &mut Ui, id: ComponentId, group: i64) {
+    let Some(parent) = ui.parent(id).filter(|_| group > 0) else { return };
+    for other in ui.children(parent).to_vec() {
+        if let Some(it) = ui.get_mut::<MenuItem>(other).filter(|it| other != id && it.group_index == group) {
+            it.checked = false;
+        }
+    }
+}
+
 impl Component for MenuItem {
     fn class_name(&self) -> &'static str {
         "MenuItem"
@@ -99,12 +114,20 @@ impl Component for MenuItem {
         enabled: bool => "Behavior",
         checked: bool => "Appearance",
         auto_check: bool => "Behavior",
+        group_index: i64 [min(0.0)] => "Behavior",
         icon: String => "Appearance",
         visible: bool => "Behavior",
         danger: bool => "Appearance",
         header: bool => "Appearance",
         content: Option<ComponentId> => "Appearance";
         events: on_click: ()
+    }
+
+    /// Marcado pelo código: os vizinhos do grupo desmarcam, como no clique.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "checked" && self.checked {
+            uncheck_group(ctx.ui, ctx.id, self.group_index);
+        }
     }
 
     fn shortcut(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
@@ -114,7 +137,10 @@ impl Component for MenuItem {
             && parse_shortcut(&self.shortcut).is_some_and(|s| shortcut_matches(s, event))
             && parents_on(ctx.ui, ctx.id)
         {
-            if self.auto_check {
+            if self.group_index > 0 {
+                self.checked = true;
+                uncheck_group(ctx.ui, ctx.id, self.group_index);
+            } else if self.auto_check {
                 self.checked = !self.checked;
             }
             ctx.fire("on_click", EventArgs::None);
@@ -234,6 +260,19 @@ fn close_menu(ui: &mut Ui, menu: ComponentId) {
     }
 }
 
+/// O `PopupMenu` que o controle de `ctx` monta na hora (a lista das abas, os botões que não
+/// couberam), guardado em `slot` e devolvido vazio.
+pub(crate) fn reuse_menu(ctx: &mut EventCtx<'_>, slot: &mut Option<ComponentId>) -> ComponentId {
+    let menu = match slot.filter(|&m| ctx.ui.contains(m)) {
+        Some(m) => m,
+        None => ctx.ui.add(PopupMenu::default(), ctx.id),
+    };
+    *slot = Some(menu);
+    let old = ctx.ui.children(menu).to_vec();
+    ctx.ui.free_many(&old);
+    menu
+}
+
 const CLOSE_METHOD: &[aylis_core::MethodInfo] = &[aylis_core::MethodInfo::new("close", &[], None)];
 
 /// O `close()` dos menus: fecha depois do evento em curso (o menu pode estar no meio dele).
@@ -306,7 +345,7 @@ impl Component for MainMenu {
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
-        canvas.fill_rect(r, 0.0, &Brush::Solid(ctx.theme.color("surface")));
+        canvas.fill_rect(r, 0.0, &Brush::Solid(crate::looks::fill_or(ctx, "surface")));
         canvas.draw_line(PointF::new(0.0, r.height - 0.5), PointF::new(r.width, r.height - 0.5), &Stroke::new(ctx.theme.color("border"), 1.0));
         let style = Self::bar_text_style(ctx);
         let mut slots = self.slots.borrow_mut();
@@ -346,11 +385,21 @@ impl Component for MainMenu {
         ctx.set_handled();
     }
 
-    /// Alt+letra (o `&` do texto) abre o menu da barra; F10, o primeiro.
+    /// Alt+letra (o `&` do texto) abre o menu da barra; F10 e o Alt apertado e solto sozinho, o
+    /// primeiro.
     fn shortcut(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let m = event.modifiers;
         let items = visible_items(ctx.ui, ctx.id);
+        let alt_tap = event.key == Key::Alt && ctx.ui.is_alt_tap();
+        // Com o menu já aberto, o Alt sai dele.
+        if alt_tap && self.open.is_some() {
+            let menu = ctx.id;
+            ctx.ui.poster().post(move |ui| close_menu(ui, menu));
+            ctx.set_handled();
+            return;
+        }
         let index = match event.key {
+            Key::Alt if alt_tap => items.iter().position(|&i| item(ctx.ui, i).is_some_and(|it| it.enabled)),
             Key::F(10) if !m.ctrl && !m.alt && !m.shift && !m.meta => items.iter().position(|&i| item(ctx.ui, i).is_some_and(|it| it.enabled)),
             Key::Char(c) if m.alt && !m.ctrl && !m.meta => {
                 let c = c.to_lowercase().next();
@@ -541,6 +590,36 @@ struct MenuOverlay {
     focus_before: Option<ComponentId>,
     /// O tamanho do form quando o menu abriu: a janela mudou de tamanho, o menu fecha.
     size: aylis_core::SizeF,
+    /// Onde o mouse estava no último movimento.
+    pointer: PointF,
+    /// O mouse vai em diagonal para o submenu aberto e passa por cima de outros itens: o
+    /// submenu espera (`true` com o relógio da espera já marcado).
+    aiming: bool,
+    /// A hora do último movimento nessa diagonal.
+    aimed_at: f64,
+}
+
+/// Quanto o submenu espera o mouse parado sobre outro item, no caminho até ele.
+const AIM_WAIT: f64 = 0.3;
+
+/// O relógio da espera do submenu ([`MenuOverlay::aim_expired`]).
+struct AimExpired;
+
+/// O ponto está no triângulo entre `from` e a borda de perto do painel `to`: quem anda por ele
+/// está indo para o painel.
+fn heads_to(from: PointF, at: PointF, to: RectF) -> bool {
+    // O painel pode ter aberto à esquerda (sem lugar à direita).
+    let edge = if to.x >= from.x { to.x } else { to.right() };
+    let whole = edge - from.x;
+    let done = at.x - from.x;
+    // Sem andar na direção do painel, é uma troca de item comum.
+    if whole.abs() < 1.0 || done * whole.signum() < 0.5 {
+        return false;
+    }
+    let part = done / whole;
+    let top = from.y + (to.y - from.y) * part;
+    let bottom = from.y + (to.bottom() - from.y) * part;
+    (0.0..=1.0).contains(&part) && at.y >= top && at.y <= bottom
 }
 
 /// O foco está no menu `overlay`: nele, num controle do conteúdo emprestado a um item (um
@@ -691,6 +770,9 @@ fn open_overlay(ui: &mut Ui, owner: ComponentId, anchor: Anchor) -> bool {
         borrowed: Vec::new(),
         focus_before,
         size,
+        pointer: PointF::ZERO,
+        aiming: false,
+        aimed_at: 0.0,
     };
     overlay.base.set_can_focus(true).set_tab_stop(false);
     let (parent, at) = match anchor {
@@ -756,7 +838,7 @@ impl MenuOverlay {
     /// Onde começa o texto de um painel: depois da coluna dos ícones, ou no recuo do
     /// estilo quando o painel não tem ícone nem marca.
     fn text_x(ui: &Ui, items: &[ComponentId]) -> f32 {
-        let marks = items.iter().filter_map(|&id| item(ui, id)).any(|it| !it.icon.is_empty() || it.checked || it.auto_check);
+        let marks = items.iter().filter_map(|&id| item(ui, id)).any(|it| !it.icon.is_empty() || it.checked || it.auto_check || it.group_index > 0);
         match Self::look(ui.theme()) {
             Some((normal, _)) if !marks => normal.padding.left,
             Some((normal, _)) => normal.padding.left.max(30.0),
@@ -854,6 +936,51 @@ impl MenuOverlay {
         }
     }
 
+    /// O mouse está num item vizinho do que abriu o submenu, no caminho até ele: o item sob o
+    /// mouse não troca ainda. Parado ali, troca depois de [`AIM_WAIT`].
+    fn aims_at_submenu(&mut self, ctx: &mut EventCtx<'_>, level: usize, event: &PointerEvent) -> bool {
+        let before = std::mem::replace(&mut self.pointer, event.position);
+        let Some(deeper) = self.levels.get(level + 1).filter(|_| event.kind != aylis_core::PointerKind::Touch) else { return false };
+        // Parado no mesmo ponto (o sistema repete o movimento): segue como estava.
+        if self.aiming && before == event.position {
+            return true;
+        }
+        if !heads_to(before, event.position, deeper.rect) {
+            return false;
+        }
+        self.aimed_at = ctx.ui.time();
+        if !std::mem::replace(&mut self.aiming, true) {
+            Self::wait_aim(ctx, AIM_WAIT);
+        }
+        true
+    }
+
+    fn wait_aim(ctx: &mut EventCtx<'_>, seconds: f64) {
+        let me = ctx.id;
+        ctx.ui.set_timeout((seconds * 1000.0).ceil().max(1.0) as u64, move |ui| {
+            ui.send_message(me, &AimExpired);
+        });
+    }
+
+    /// Acabou a espera: o mouse ainda andava, espera mais; parou, vale o item embaixo dele.
+    fn aim_expired(&mut self, ctx: &mut EventCtx<'_>) {
+        if !self.aiming {
+            return;
+        }
+        let left = self.aimed_at + AIM_WAIT - ctx.ui.time();
+        if left > 0.001 {
+            return Self::wait_aim(ctx, left);
+        }
+        self.aiming = false;
+        if let Some((level, row)) = self.hit(ctx.ui, self.pointer) {
+            if self.levels[level].hovered != row || self.levels.len() != level + 1 {
+                self.hover(ctx.ui, level, row);
+                self.sync(ctx);
+                ctx.repaint();
+            }
+        }
+    }
+
     fn close(&mut self, ctx: &mut EventCtx<'_>) {
         let owner = self.owner;
         let in_menu = focus_in_menu(ctx.ui, ctx.id);
@@ -875,9 +1002,11 @@ impl MenuOverlay {
         if !has_submenu(ctx.ui, id) {
             self.close(ctx);
         }
-        if let Some(it) = ctx.ui.get_mut::<MenuItem>(id).filter(|it| it.auto_check) {
-            it.checked = !it.checked;
+        let group = item(ctx.ui, id).map_or(0, |it| it.group_index);
+        if let Some(it) = ctx.ui.get_mut::<MenuItem>(id).filter(|it| it.auto_check || group > 0) {
+            it.checked = group > 0 || !it.checked;
         }
+        uncheck_group(ctx.ui, id, group);
         ctx.ui.click(id);
         notify_menu(ctx.ui, id);
         ctx.repaint();
@@ -1024,9 +1153,21 @@ impl Component for MenuOverlay {
         ctx.set_handled();
     }
 
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
+        if message.is::<AimExpired>() {
+            self.aim_expired(ctx);
+        }
+    }
+
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if let Some((level, row)) = self.hit(ctx.ui, event.position) {
-            if self.levels[level].hovered != row || self.levels.len() != level + 1 {
+            let other = self.levels[level].hovered != row;
+            if other && self.aims_at_submenu(ctx, level, event) {
+                return;
+            }
+            self.pointer = event.position;
+            self.aiming = false;
+            if other || self.levels.len() != level + 1 {
                 self.hover(ctx.ui, level, row);
                 ctx.repaint();
             }
@@ -1209,7 +1350,7 @@ impl Component for MenuOverlay {
                     s.color = theme.color("text_muted");
                 }
                 if it.checked {
-                    canvas.draw_text("✓", RectF::new(row.x + 8.0, row.y, 20.0, row.height), &s);
+                    canvas.draw_text(if it.group_index > 0 { "●" } else { "✓" }, RectF::new(row.x + 8.0, row.y, 20.0, row.height), &s);
                 } else if !it.icon.is_empty() {
                     let side = 16.0;
                     ctx.draw_icon(canvas, &it.icon, RectF::new(row.x + 8.0, row.y + (row.height - side) / 2.0, side, side), s.color);
@@ -1244,7 +1385,7 @@ impl aylis_core::AccessibleItems for MenuOverlay {
             let rows = Self::rows(ui, level);
             for (i, &id) in level.items.iter().enumerate() {
                 let Some(it) = item(ui, id).filter(|it| !it.is_separator()) else { continue };
-                let role = if it.auto_check || it.checked { ItemRole::MenuItemCheck } else { ItemRole::MenuItem };
+                let role = if it.auto_check || it.checked || it.group_index > 0 { ItemRole::MenuItemCheck } else { ItemRole::MenuItem };
                 let mut a = AccessItem::new(role, plain(&it.text)).disabled(!it.enabled).has_popup(has_submenu(ui, id)).selected(level.hovered == Some(i));
                 if role == ItemRole::MenuItemCheck {
                     a = a.checked(it.checked);

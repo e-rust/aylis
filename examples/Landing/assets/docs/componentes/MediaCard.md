@@ -41,9 +41,9 @@ O cartão de um item de uma biblioteca de mídia (vídeos, fotos, gravações).
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_select` | — | — |  |
-| `on_context` | — | — |  |
-| `on_rename` | — | — |  |
+| `on_select` | a caixa do canto foi clicada, ou Espaço com o foco: marcar é do app, pelo `selected` | — |  |
+| `on_context` | o botão direito sobre o cartão, com a posição | — |  |
+| `on_rename` | o campo do nome foi confirmado (Enter ou sair dele), com o nome novo | — |  |
 
 ## Em código
 

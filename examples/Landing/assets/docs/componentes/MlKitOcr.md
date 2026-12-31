@@ -24,8 +24,8 @@ E o handler, um método do form (`self.MlKitOcr1` já é um `MlKitOcr`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.MlKitOcr1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("MlKitOcr1: on_show");
     }
 }
 ```

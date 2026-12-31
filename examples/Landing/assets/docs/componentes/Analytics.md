@@ -27,9 +27,8 @@ E o handler, um método do form (`self.Analytics1` já é um `Analytics`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Analytics1.active(ui);
-        self.Analytics1.set_active(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Analytics1: on_show");
     }
 }
 ```

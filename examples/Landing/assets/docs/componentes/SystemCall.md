@@ -19,6 +19,15 @@ A chamada de voz ou de vídeo do app integrada ao sistema. O app avisa a chamada
 | `incoming_caller_address` | Endereço de quem liga | texto | O endereço de quem liga (um usuário, um número), pelo push. |
 | `incoming_video` | Chamada recebida de vídeo | texto | Se a chamada do push é de vídeo (`true`, `1`, `yes` ou `video`). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `supported` | lógico | O aparelho tem as chamadas integradas (sabido depois do primeiro timer). |
+| `current_audio_route` | um de: `earpiece`, `speaker`, `bluetooth`, `wired_headset` | Por onde o som da chamada sai agora (o último que o sistema avisou; o método `set_audio_route` troca). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -29,7 +38,7 @@ A chamada de voz ou de vídeo do app integrada ao sistema. O app avisa a chamada
 | `on_hold` | o sistema pôs a chamada em espera (`held`: uma ligação de celular atendida) ou a tirou dela | — |  |
 | `on_dtmf` | um dígito do teclado da chamada no sistema (o carro, o fone), com o id | — |  |
 | `on_audio_route` | a saída do som mudou, ou as que há (um fone Bluetooth conectou): a atual (`route`) e as disponíveis (`available`) | — |  |
-| `on_error` | o sistema recusou a chamada (outra em curso, o limite) ou a troca da saída do som, com o motivo | — |  |
+| `on_error` | o sistema recusou a chamada (outra em curso, o limite) ou a troca da saída do som, com o motivo | Ao falhar |  |
 
 ## Em código
 
@@ -43,9 +52,8 @@ E o handler, um método do form (`self.SystemCall1` já é um `SystemCall`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn system_call1_answer(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SystemCall1.account_label(ui);
-        self.SystemCall1.set_account_label(ui, format!("{atual}!"));
+    pub fn system_call1_answer(&mut self, _ui: &mut Ui, _sender: crate::generated::SystemCall, valor: String) {
+        println!("{valor}");
     }
 }
 ```

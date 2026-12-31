@@ -12,7 +12,9 @@
 //! - **Cores:** o botão esquerdo usa `color`, o direito `back_color` (as "Cor 1" e "Cor 2"
 //!   do Paint). Com `filled`, retângulo e elipse são preenchidos com `back_color` e
 //!   contornados com `color`.
-//! - **Tamanho:** `brush_size` (1 a 64 pixels); `zoom` aumenta a imagem na tela.
+//! - **Tamanho:** `brush_size` (1 a 64 pixels); `zoom` aumenta a imagem na tela. Com `zoomable`,
+//!   o Ctrl+roda e a pinça mudam o zoom em volta do ponteiro (numa `ScrollBox`, o ponto debaixo
+//!   dele fica no lugar), e o `on_zoom_change` avisa.
 //! - **Eventos:** `on_change` (depois de cada traço), `on_pick` (o conta-gotas achou uma
 //!   cor: o [`ColorPick`], com a cor e se foi com o botão direito), `on_cursor` (o
 //!   [`PaintCursor`]: o pixel debaixo do mouse e o tamanho da imagem, o novo enquanto uma
@@ -30,15 +32,18 @@
 //!   (com o foco no controle, Ctrl+A, Ctrl+C, Ctrl+X e Ctrl+V fazem o mesmo).
 //! - **Desfazer:** Ctrl+Z desfaz e Ctrl+Y (ou Ctrl+Shift+Z) refaz, como `undo` e `redo`; um
 //!   clique que não muda nenhum pixel (fora da imagem) não entra no desfazer nem dá `on_change`.
+//!   Esc no meio de uma forma, de uma seleção ou da alça da borda desiste dela.
 //!
 //! A imagem fica em pixels RGBA na memória; desenhar é feito aqui mesmo (não depende do
 //! renderizador), então o resultado é igual em todas as plataformas.
 
+mod history;
+
 use std::cell::{Cell, RefCell};
 
 use aylis_core::{
-    Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, Image, ImageSource, Key, KeyEvent, PaintCtx, PointF, PointerButton, PointerEvent, Ui,
-    MethodInfo, PropEnum, PropKind, PropValue, RectF, Stroke, properties,
+    Canvas, Color, Component, ControlBase, CursorShape, EventArgs, EventCtx, GestureEvent, Image, ImageSource, Key, KeyEvent, PaintCtx, PointF, PointerButton, PointerEvent, Ui,
+    MethodInfo, PropEnum, PropKind, PropValue, RectF, Stroke, WheelEvent, properties,
 };
 
 /// A ferramenta do [`PaintCanvas`].
@@ -485,6 +490,8 @@ pub struct PaintCanvas {
     pub filled: bool,
     /// O aumento da imagem na tela (1 = tamanho real; de 0,1 a 16).
     pub zoom: f32,
+    /// O Ctrl+roda e a pinça mudam o `zoom` (e o `on_zoom_change` avisa).
+    pub zoomable: bool,
     /// O contorno do texto (a ferramenta `text` e o `draw_text`), em pixels da imagem: 0, sem
     /// contorno (o padrão). O texto claro sobre um print, legível em qualquer fundo. Sai pela
     /// distância de cada pixel até a letra, numa camada só: a espessura é exata e a cor
@@ -493,11 +500,7 @@ pub struct PaintCanvas {
     /// A cor do contorno do texto (o alfa dela vale para o contorno inteiro, por igual).
     pub text_outline_color: Color,
     bitmap: Bitmap,
-    undo: Vec<Bitmap>,
-    redo: Vec<Bitmap>,
-    /// O refazer de antes do traço em andamento: o traço que não muda nenhum pixel (um clique
-    /// fora da imagem) sai do desfazer e devolve o refazer.
-    stroke_redo: Option<Vec<Bitmap>>,
+    history: history::History,
     /// O traço em andamento: o botão e o último ponto (ou o início da forma).
     drag: Option<(PointerButton, (i32, i32), (i32, i32))>,
     /// Os dois últimos pontos do traço de mão livre (em pixels da imagem, com fração): o
@@ -521,6 +524,34 @@ pub struct PaintCanvas {
     text_preview: RefCell<Option<(PreviewKey, Option<PreviewImage>)>>,
     /// Quantas vezes o contorno foi calculado (para os testes conferirem a prévia guardada).
     outline_renders: Cell<u32>,
+    /// A prévia da forma sendo arrastada: repintar sem mexer desenha a imagem guardada.
+    shape_preview: RefCell<Option<(ShapeKey, Image)>>,
+    shape_renders: Cell<u32>,
+}
+
+/// Uma forma: a ferramenta, as cores (contorno e preenchimento), a espessura e os dois pontos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ShapeKey {
+    tool: PaintTool,
+    stroke: Color,
+    fill: Option<Color>,
+    size: i32,
+    from: (i32, i32),
+    to: (i32, i32),
+}
+
+impl ShapeKey {
+    /// Desenha a forma em `bitmap`, cujo canto fica em `(ox, oy)` da imagem.
+    fn draw(&self, bitmap: &mut Bitmap, (ox, oy): (i32, i32)) {
+        let (a, b) = ((self.from.0 - ox, self.from.1 - oy), (self.to.0 - ox, self.to.1 - oy));
+        match self.tool {
+            PaintTool::Line => bitmap.line(a, b, self.size, true, self.stroke),
+            PaintTool::Rectangle => bitmap.rectangle(a, b, self.size, self.stroke, self.fill),
+            PaintTool::Ellipse => bitmap.ellipse(a, b, self.size, self.stroke, self.fill),
+            PaintTool::Arrow => bitmap.arrow(a, b, self.size, self.stroke),
+            _ => {}
+        }
+    }
 }
 
 /// O que gera a prévia do texto com contorno. O zoom não entra: a imagem sai no tamanho da
@@ -584,12 +615,11 @@ impl Default for PaintCanvas {
             brush_size: 3,
             filled: false,
             zoom: 1.0,
+            zoomable: false,
             text_outline: 0.0,
             text_outline_color: Color::rgb(255, 255, 255),
             bitmap: Bitmap::new(640, 400, Color::rgb(255, 255, 255)),
-            undo: Vec::new(),
-            redo: Vec::new(),
-            stroke_redo: None,
+            history: history::History::default(),
             drag: None,
             stroke: Vec::new(),
             tiles: RefCell::new(Vec::new()),
@@ -600,6 +630,8 @@ impl Default for PaintCanvas {
             text_font: RefCell::new(aylis_core::FontSpec::default()),
             text_preview: RefCell::new(None),
             outline_renders: Cell::new(0),
+            shape_preview: RefCell::new(None),
+            shape_renders: Cell::new(0),
         };
         c.fit();
         c
@@ -651,6 +683,7 @@ impl PaintCanvas {
         let mut resized = Bitmap::new(width, height, self.back_color);
         resized.stamp_bitmap(&self.bitmap, 0, 0);
         self.bitmap = resized;
+        self.history.seal(&self.bitmap);
         self.fit();
         self.changed();
     }
@@ -683,11 +716,53 @@ impl PaintCanvas {
     }
 
     fn checkpoint(&mut self) {
-        self.undo.push(self.bitmap.clone());
-        if self.undo.len() > UNDO_LIMIT {
-            self.undo.remove(0);
+        self.history.begin(&self.bitmap);
+    }
+
+    /// Quantos bytes o desfazer guarda (para os testes e as medições).
+    #[doc(hidden)]
+    pub fn history_bytes(&self) -> usize {
+        self.history.bytes()
+    }
+
+    /// Quantas vezes a prévia da forma foi desenhada.
+    #[doc(hidden)]
+    pub fn shape_renders(&self) -> u32 {
+        self.shape_renders.get()
+    }
+
+    /// Muda o zoom em volta do ponto `at` do controle. Numa `ScrollBox`, a rolagem acompanha e o
+    /// ponto fica debaixo do ponteiro.
+    fn zoom_around(&mut self, ctx: &mut EventCtx<'_>, factor: f32, at: PointF) {
+        let before = self.zoom.clamp(0.1, 16.0);
+        let zoom = (before * factor).clamp(0.1, 16.0);
+        if zoom == before || !zoom.is_finite() {
+            return;
         }
-        self.redo.clear();
+        self.zoom = zoom;
+        self.fit();
+        let grown = zoom / before - 1.0;
+        let (dx, dy) = (at.x * grown, at.y * grown);
+        let id = ctx.id;
+        ctx.ui.poster().post(move |ui| {
+            let Some(host) = ui.parent(id) else { return };
+            let on = |ui: &Ui, name: &str| matches!(ui.get_prop(host, name), Ok(PropValue::Bool(true)));
+            let (both, sideways) = (on(ui, "both"), on(ui, "horizontal"));
+            // O alcance da rolagem depende do tamanho novo.
+            ui.layout();
+            let mut scroll = |name: &str, by: f32| {
+                if let Some(now) = ui.get_prop(host, name).ok().and_then(|v| v.to_f32().ok()) {
+                    let _ = ui.set_prop(host, name, now + by);
+                }
+            };
+            if both {
+                scroll("scroll_x", dx);
+            }
+            scroll("scroll_position", if sideways && !both { dx } else { dy });
+        });
+        ctx.fire("on_zoom_change", EventArgs::Value(PropValue::Float(f64::from(zoom))));
+        ctx.invalidate();
+        ctx.repaint();
     }
 
     fn to_image(&self, p: PointF) -> (i32, i32) {
@@ -776,16 +851,9 @@ impl PaintCanvas {
         RectF::new(x as f32 * z, y as f32 * z, w as f32 * z, h as f32 * z).inflate(2.0)
     }
 
-    fn shape(&mut self, bitmap: &mut Bitmap, button: PointerButton, a: (i32, i32), b: (i32, i32)) {
-        let (fore, back) = self.colors(button);
-        let fill = self.filled.then_some(back);
-        match self.tool {
-            PaintTool::Line => bitmap.line(a, b, self.size(), true, fore),
-            PaintTool::Rectangle => bitmap.rectangle(a, b, self.size(), fore, fill),
-            PaintTool::Ellipse => bitmap.ellipse(a, b, self.size(), fore, fill),
-            PaintTool::Arrow => bitmap.arrow(a, b, self.size(), fore),
-            _ => {}
-        }
+    fn shape(&self, button: PointerButton, from: (i32, i32), to: (i32, i32)) -> ShapeKey {
+        let (stroke, back) = self.colors(button);
+        ShapeKey { tool: self.tool, stroke, fill: self.filled.then_some(back), size: self.size(), from, to }
     }
 
     // ----- seleção -----
@@ -809,7 +877,12 @@ impl PaintCanvas {
     /// Solta a seleção na imagem (Enter, Esc, clicar fora, trocar de ferramenta).
     pub fn commit_selection(&mut self) {
         if let Some(Selection { x, y, floating: Some(f), .. }) = self.selection.take() {
+            // O passo aberto quando ela saiu do lugar termina aqui.
+            if !self.history.is_open() {
+                self.checkpoint();
+            }
             self.bitmap.stamp_bitmap(&f, x, y);
+            self.history.seal(&self.bitmap);
             self.changed();
         }
     }
@@ -870,6 +943,7 @@ impl PaintCanvas {
             self.checkpoint();
             self.bitmap.fill_rect(sel.x, sel.y, sel.w, sel.h, self.back_color);
         }
+        self.history.seal(&self.bitmap);
         self.changed();
         true
     }
@@ -901,18 +975,20 @@ impl PaintCanvas {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.history.can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.history.can_redo()
     }
 
     pub fn undo(&mut self) -> bool {
         // Uma seleção solta volta para o lugar (o ponto de desfazer é de antes de ela sair).
         self.selection = None;
-        let Some(b) = self.undo.pop() else { return false };
-        self.redo.push(std::mem::replace(&mut self.bitmap, b));
+        self.stop_stroke();
+        if !self.history.undo(&mut self.bitmap) {
+            return false;
+        }
         self.fit();
         self.changed();
         true
@@ -920,10 +996,35 @@ impl PaintCanvas {
 
     pub fn redo(&mut self) -> bool {
         self.commit_selection();
-        let Some(b) = self.redo.pop() else { return false };
-        self.undo.push(std::mem::replace(&mut self.bitmap, b));
+        self.stop_stroke();
+        if !self.history.redo(&mut self.bitmap) {
+            return false;
+        }
         self.fit();
         self.changed();
+        true
+    }
+
+    /// O traço em andamento acaba aqui (o desfazer pelo código no meio dele).
+    fn stop_stroke(&mut self) {
+        self.drag = None;
+        self.grab = None;
+        self.stroke.clear();
+    }
+
+    /// Desiste da forma, do retângulo da seleção ou da alça sendo arrastada (Esc).
+    fn cancel_drag(&mut self) -> bool {
+        if self.resizing.take().is_some() {
+            return true;
+        }
+        let marquee = self.tool == PaintTool::Select && self.grab.is_none();
+        if self.drag.is_none() || !(self.tool.is_shape() || marquee) {
+            return false;
+        }
+        if !marquee {
+            self.history.forget();
+        }
+        self.stop_stroke();
         true
     }
 
@@ -932,6 +1033,7 @@ impl PaintCanvas {
         self.selection = None;
         self.checkpoint();
         self.bitmap = Bitmap::new(width, height, self.back_color);
+        self.history.seal(&self.bitmap);
         self.fit();
         self.changed();
     }
@@ -942,6 +1044,7 @@ impl PaintCanvas {
         self.commit_selection();
         self.checkpoint();
         self.bitmap = Bitmap { width: img.width(), height: img.height(), pixels: img.into_raw() };
+        self.history.seal(&self.bitmap);
         self.fit();
         self.changed();
         Ok(())
@@ -1070,6 +1173,7 @@ impl PaintCanvas {
         self.checkpoint();
         let (x0, y0) = (x - px.margin, y - px.margin);
         self.bitmap.blend(x0, y0, px.width, px.height, &px.rgba);
+        self.history.seal(&self.bitmap);
         self.changed_area(x0, y0, x0 + px.width as i32, y0 + px.height as i32);
     }
 
@@ -1248,10 +1352,28 @@ impl Component for PaintCanvas {
         brush_size: i64 [min(1.0), max(1000.0)] => "Behavior",
         filled: bool => "Behavior",
         zoom: f32 => "Appearance",
+        zoomable: bool => "Behavior",
         text_outline: f32 [min(0.0), max(32.0)] => "Appearance",
         text_outline_color: Color => "Appearance";
-        events: on_change: (), on_pick: ColorPick, on_cursor: PaintCursor;
+        events: on_change: (), on_pick: ColorPick, on_cursor: PaintCursor, on_zoom_change: f64;
         on_set: after_set
+    }
+
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        if !self.zoomable || !event.modifiers.ctrl || event.touch {
+            return;
+        }
+        let up = if event.delta.y != 0.0 { event.delta.y > 0.0 } else { event.delta.x > 0.0 };
+        self.zoom_around(ctx, if up { 1.1 } else { 1.0 / 1.1 }, event.position);
+        ctx.set_handled();
+    }
+
+    fn gesture(&mut self, ctx: &mut EventCtx<'_>, event: &GestureEvent) {
+        if !self.zoomable {
+            return;
+        }
+        self.zoom_around(ctx, event.delta_scale, event.center);
+        ctx.set_handled();
     }
 
     // A ferramenta `text` recebe o que se digita (e o teclado virtual).
@@ -1303,14 +1425,20 @@ impl Component for PaintCanvas {
         // A prévia da forma sendo arrastada, desenhada como vai ficar.
         if let Some((button, start, end)) = self.drag.filter(|_| self.tool.is_shape()) {
             let (x0, y0, x1, y1) = (start.0.min(end.0), start.1.min(end.1), start.0.max(end.0), start.1.max(end.1));
-            let mut preview = Bitmap::new((x1 - x0 + 1 + 2 * self.size()) as u32, (y1 - y0 + 1 + 2 * self.size()) as u32, Color::rgba(0, 0, 0, 0));
             let off = (x0 - self.size(), y0 - self.size());
-            let mut me = PaintCanvas { tool: self.tool, color: self.color, back_color: self.back_color, brush_size: self.brush_size, filled: self.filled, text_outline: self.text_outline, text_outline_color: self.text_outline_color, ..Default::default() };
-            me.shape(&mut preview, button, (start.0 - off.0, start.1 - off.1), (end.0 - off.0, end.1 - off.1));
+            let key = self.shape(button, start, end);
+            let mut kept = self.shape_preview.borrow_mut();
+            if kept.as_ref().is_none_or(|(k, _)| *k != key) {
+                let mut preview = Bitmap::new((x1 - x0 + 1 + 2 * self.size()) as u32, (y1 - y0 + 1 + 2 * self.size()) as u32, Color::rgba(0, 0, 0, 0));
+                key.draw(&mut preview, off);
+                self.shape_renders.set(self.shape_renders.get() + 1);
+                *kept = Some((key, Image::rgba(preview.width, preview.height, preview.pixels)));
+            }
+            let Some((_, img)) = kept.as_ref() else { return };
             let z = self.zoom.clamp(0.1, 16.0);
-            let dest = RectF::new(off.0 as f32 * z, off.1 as f32 * z, preview.width as f32 * z, preview.height as f32 * z);
-            let img = Image::rgba(preview.width, preview.height, preview.pixels);
-            canvas.draw_image(&img, RectF::new(0.0, 0.0, preview.width as f32, preview.height as f32), dest, 1.0);
+            let (w, h) = ((x1 - x0 + 1 + 2 * self.size()) as f32, (y1 - y0 + 1 + 2 * self.size()) as f32);
+            let dest = RectF::new(off.0 as f32 * z, off.1 as f32 * z, w * z, h * z);
+            canvas.draw_image(img, RectF::new(0.0, 0.0, w, h), dest, 1.0);
         }
         // A seleção: os pixels soltos e o contorno tracejado (o retângulo sendo puxado,
         // enquanto arrasta).
@@ -1379,6 +1507,11 @@ impl Component for PaintCanvas {
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, e: &KeyEvent) {
         // A caixa do texto: apagar, quebrar a linha (Shift+Enter), confirmar (Enter) e
         // desistir (Esc).
+        if e.key == Key::Escape && self.cancel_drag() {
+            ctx.set_handled();
+            ctx.repaint();
+            return;
+        }
         if let Some(tb) = &mut self.text_box {
             let done = match e.key {
                 Key::Backspace => {
@@ -1492,13 +1625,9 @@ impl Component for PaintCanvas {
             }
             PaintTool::Fill => {
                 let (fore, _) = self.colors(e.button);
-                let before = self.bitmap.clone();
-                if self.bitmap.flood(p.0, p.1, fore) {
-                    self.undo.push(before);
-                    if self.undo.len() > UNDO_LIMIT {
-                        self.undo.remove(0);
-                    }
-                    self.redo.clear();
+                self.checkpoint();
+                self.bitmap.flood(p.0, p.1, fore);
+                if self.history.seal_changed(&self.bitmap) {
                     self.changed();
                     ctx.fire("on_change", EventArgs::None);
                 }
@@ -1520,9 +1649,7 @@ impl Component for PaintCanvas {
                 ctx.request_focus(ctx.id);
             }
             _ => {
-                let redo = self.redo.clone();
                 self.checkpoint();
-                self.stroke_redo = Some(redo);
                 self.drag = Some((e.button, p, p));
                 if !self.tool.is_shape() {
                     self.freehand(e.button, p, p);
@@ -1630,19 +1757,13 @@ impl Component for PaintCanvas {
         }
         if self.tool.is_shape() {
             let end = self.to_image(e.position);
-            let mut bitmap = std::mem::replace(&mut self.bitmap, Bitmap::new(1, 1, Color::rgb(0, 0, 0)));
-            self.shape(&mut bitmap, button, start, end);
-            self.bitmap = bitmap;
+            self.shape(button, start, end).draw(&mut self.bitmap, (0, 0));
+            *self.shape_preview.get_mut() = None;
             self.changed();
         }
         // O traço que não mudou nenhum pixel (fora da imagem, ou da cor que já estava) não é
         // um passo do desfazer nem uma mudança.
-        let redo = self.stroke_redo.take();
-        if self.undo.last().is_some_and(|b| *b == self.bitmap) {
-            self.undo.pop();
-            if let Some(redo) = redo {
-                self.redo = redo;
-            }
+        if !self.history.seal_changed(&self.bitmap) {
             ctx.repaint();
             return;
         }

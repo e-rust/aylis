@@ -20,7 +20,7 @@ Atalho global de teclado.
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_press` | — | — |  |
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 | `on_assigned` | — | — |  |
 
 ## Em código
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.GlobalHotkey1` já é um `GlobalHotkey`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn global_hotkey1_press(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.GlobalHotkey1.shortcut(ui);
-        self.GlobalHotkey1.set_shortcut(ui, format!("{atual}!"));
+    pub fn global_hotkey1_press(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("GlobalHotkey1: on_press");
     }
 }
 ```

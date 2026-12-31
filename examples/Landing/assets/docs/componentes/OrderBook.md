@@ -40,9 +40,8 @@ E o handler, um método do form (`self.OrderBook1` já é um `OrderBook`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn order_book1_price_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.OrderBook1.levels(ui);
-        self.OrderBook1.set_levels(ui, atual + 1);
+    pub fn order_book1_price_click(&mut self, _ui: &mut Ui, _sender: crate::generated::OrderBook, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

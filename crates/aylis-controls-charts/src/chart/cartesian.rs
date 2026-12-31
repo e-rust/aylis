@@ -353,7 +353,7 @@ struct Pending {
 
 /// Um ponto escolhido pela redução: o índice, e se faltam valores entre a coluna anterior e a dele
 /// (o buraco dentro de uma coluna é menor que um pixel e não aparece).
-type Picked = (usize, bool);
+pub(super) type Picked = (usize, bool);
 
 /// Os índices de um trecho (o primeiro, o do menor, o do maior e o último), na ordem e sem
 /// repetir.
@@ -368,7 +368,7 @@ fn flush(b: &mut [usize; 4], picked: &mut Vec<Picked>) {
 
 /// Os índices de `first..=last` que ficam, `columns` colunas, `value(i)` o valor de cada
 /// índice e `column(i)` a coluna dele (crescente).
-fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<Picked> {
+pub(super) fn reduce(value: impl Fn(usize) -> f64, first: usize, last: usize, columns: usize, column: impl Fn(usize) -> usize) -> Vec<Picked> {
     let mut picked = Vec::with_capacity(columns * 4 + 2);
     // O que falta fica de fora: a faixa começa no primeiro valor.
     let Some(first) = (first..=last).find(|&i| value(i).is_finite()) else { return picked };
@@ -474,8 +474,8 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
             continue;
         }
         let draw = draw_of(kind, s);
-        // A linha e a área (e, empilhadas, as barras: a pilha inteira é desenhada por coluna).
-        let shape = matches!(draw, Draw::Line | Draw::Area) || (stack.is_some() && draw == Draw::Bar);
+        // A linha, a área e as barras (empilhadas, a pilha inteira é desenhada por coluna).
+        let shape = matches!(draw, Draw::Line | Draw::Area | Draw::Bar);
         let fits = times.is_none_or(|t| s.values.len() <= t.len()) && (!numeric || s.x.is_empty() || s.x.len() >= s.values.len());
         if reducible && shape && fits && s.values.len() as f64 > REDUCE_ABOVE * area.width.max(1.0) as f64 {
             if let Some(st) = &stack {
@@ -574,14 +574,14 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
                 }
             }
         }
-        // As linhas reduzidas: os extremos da série inteira (a área vai até o zero).
+        // As reduzidas: os extremos da série inteira (a área e a barra vão até o zero).
         for p in &pending {
             let (l, h, m) = p.extremes;
             if data[p.series].right_axis != right {
                 continue;
             }
             any = true;
-            let area_base = if series_pts[p.at].1 == Draw::Area { 0.0 } else { l };
+            let area_base = if matches!(series_pts[p.at].1, Draw::Area | Draw::Bar) { 0.0 } else { l };
             lo = lo.min(l).min(area_base);
             hi = hi.max(h).max(area_base);
             min_pos = min_pos.min(m);
@@ -794,8 +794,10 @@ pub(super) fn paint(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     let slot = match x_axis {
         XAxis::Category(n) => plot.width / (n.max(1) as f64 * span) as f32,
         _ => {
-            // (Os que faltam também têm lugar; nas reduzidas, os pontos que ficaram.)
-            let places = |k: usize| if pending.iter().any(|p| p.at == k) { series_pts[k].2.len() } else { data[series_pts[k].0].values.len() };
+            // (Os que faltam também têm lugar; nas reduzidas, os pontos que ficaram. A barra tem a
+            // largura do lugar dela na série inteira: aproximada, não engorda.)
+            let picked = |k: usize| series_pts[k].1 != Draw::Bar && pending.iter().any(|p| p.at == k);
+            let places = |k: usize| if picked(k) { series_pts[k].2.len() } else { data[series_pts[k].0].values.len() };
             let count = (0..series_pts.len()).map(places).max().unwrap_or(1).max(1);
             plot.width / (count as f64 * span) as f32
         }
@@ -1073,18 +1075,11 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     if n == 0 || visible.is_empty() {
         return;
     }
-    let (mut lo, mut hi, mut min_pos) = (f64::MAX, f64::MIN, f64::MAX);
-    for &si in &visible {
-        for v in data[si].values.iter().filter(|v| v.is_finite()) {
-            lo = lo.min(*v);
-            hi = hi.max(*v);
-            if *v > 0.0 {
-                min_pos = min_pos.min(*v);
-            }
-        }
-    }
+    // Muito mais linhas do que pixels: só as que aparecem em cada linha de pixel.
+    let picks = Chart::too_many(n, area.height).then(|| chart.row_picks(data, &visible, n, area.height));
+    let (mut lo, mut hi, min_pos) = picks.as_ref().map_or_else(|| super::pixels::extent(visible.iter().flat_map(|&si| &data[si].values)), |p| p.extent);
     // Empilhadas (`stacked`): a escala vai até a soma de cada linha.
-    if chart.stacked {
+    if chart.stacked && picks.is_none() {
         for i in 0..n {
             let (neg, pos) = visible.iter().filter_map(|&si| data[si].value(i)).fold((0.0, 0.0), |(a, b), v| if v < 0.0 { (a + v, b) } else { (a, b + v) });
             lo = lo.min(neg);
@@ -1094,7 +1089,8 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     let (lo, hi) = if lo > hi { (0.0, 1.0) } else if chart.log_scale { (min_pos, hi) } else { (lo.min(0.0), hi.max(0.0)) };
     let axis = Axis::new(lo, hi, chart.log_scale, chart.reverse, (!chart.auto_scale).then_some((chart.y_min, chart.y_max)));
     let small = small_text(ctx);
-    let label_w = chart.data_labels.iter().map(|l| canvas.measure_text(l, &small).width).fold(0.0, f32::max).min(area.width * 0.35) + 10.0;
+    let every = if picks.is_some() { ((16.0 * n as f32 / area.height.max(1.0)).ceil() as usize).max(1) } else { 1 };
+    let label_w = chart.data_labels.iter().step_by(every).map(|l| canvas.measure_text(l, &small).width).fold(0.0, f32::max).min(area.width * 0.35) + 10.0;
     let plot = RectF::new(area.x + label_w, area.y + 4.0, (area.width - label_w - 12.0).max(10.0), (area.height - 26.0).max(10.0));
     chart.plot.set(plot);
     let x_px = |v: f64| plot.x + axis.frac(v) as f32 * plot.width;
@@ -1114,13 +1110,24 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
     let bar_h = group / visible.len() as f32;
     let mut values: Vec<BarValue> = Vec::new();
     let mut hits = chart.hits.borrow_mut();
-    for i in 0..n {
+    if picks.is_some() {
+        for (i, text) in chart.data_labels.iter().enumerate().take(n).step_by(every) {
+            canvas.draw_text(text, RectF::new(area.x, plot.y + row * (i as f32 + 0.5) - 8.0, label_w - 6.0, 16.0), &yl);
+        }
+    }
+    // Reduzidas, a linha da dica tem uns pixels (a de um valor é uma fração de pixel).
+    let hit_h = if picks.is_some() { row.max(3.0) } else { row };
+    let shown: Box<dyn Iterator<Item = usize>> = match &picks {
+        Some(p) => Box::new(p.rows[0].iter().copied()),
+        None => Box::new(0..n),
+    };
+    for i in shown {
         let y = plot.y + row * i as f32;
-        if let Some(text) = chart.data_labels.get(i) {
+        if let Some(text) = chart.data_labels.get(i).filter(|_| picks.is_none()) {
             canvas.draw_text(text, RectF::new(area.x, y, label_w - 6.0, row), &yl);
         }
         if hovered == Some(i) {
-            canvas.fill_rect(RectF::new(plot.x, y, plot.width, row), 0.0, &Brush::Solid(ctx.theme.color("hover_overlay")));
+            canvas.fill_rect(RectF::new(plot.x, y, plot.width, hit_h), 0.0, &Brush::Solid(ctx.theme.color("hover_overlay")));
         }
         let mut tip = PointF::new(plot.x, y + row / 2.0);
         let (mut pos, mut neg) = (axis.base(), axis.base());
@@ -1147,7 +1154,7 @@ fn paint_horizontal(chart: &Chart, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, 
         }
         // Sem valor em nenhuma série, a linha não tem dica.
         if any {
-            hits.push(Hit { shape: Shape::Column(RectF::new(plot.x, y, plot.width, row)), series: 0, index: i, at: tip });
+            hits.push(Hit { shape: Shape::Column(RectF::new(plot.x, y, plot.width, hit_h)), series: 0, index: i, at: tip });
         }
     }
     for v in &values {

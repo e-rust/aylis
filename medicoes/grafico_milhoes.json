@@ -376,5 +376,219 @@
       "quadro_ms": 5.88,
       "set_data_ms": 94.36
     }
+  ],
+  "tipos_antes": [
+    {
+      "operacoes": 20015,
+      "primeiro_quadro_ms": 29.56,
+      "quadro_ms": 26.74,
+      "tipo": "bar",
+      "valores": 10000
+    },
+    {
+      "operacoes": 200015,
+      "primeiro_quadro_ms": 371.93,
+      "quadro_ms": 332.7,
+      "tipo": "bar",
+      "valores": 100000
+    },
+    {
+      "operacoes": 10016,
+      "primeiro_quadro_ms": 23.33,
+      "quadro_ms": 22.82,
+      "tipo": "mixed",
+      "valores": 10000
+    },
+    {
+      "operacoes": 100016,
+      "primeiro_quadro_ms": 168.79,
+      "quadro_ms": 166.04,
+      "tipo": "mixed",
+      "valores": 100000
+    },
+    {
+      "operacoes": 20016,
+      "primeiro_quadro_ms": 24.63,
+      "quadro_ms": 24.08,
+      "tipo": "horizontal_bar",
+      "valores": 10000
+    },
+    {
+      "operacoes": 200016,
+      "primeiro_quadro_ms": 238.34,
+      "quadro_ms": 230.53,
+      "tipo": "horizontal_bar",
+      "valores": 100000
+    },
+    {
+      "operacoes": 20004,
+      "primeiro_quadro_ms": 95.67,
+      "quadro_ms": 95.67,
+      "tipo": "heatmap",
+      "valores": 10000
+    },
+    {
+      "operacoes": 200004,
+      "primeiro_quadro_ms": 1015.3,
+      "quadro_ms": 765.49,
+      "tipo": "heatmap",
+      "valores": 100000
+    },
+    {
+      "operacoes": 5,
+      "primeiro_quadro_ms": 41.09,
+      "quadro_ms": 41.09,
+      "tipo": "sparkline",
+      "valores": 10000
+    },
+    {
+      "operacoes": 5,
+      "primeiro_quadro_ms": 699.2,
+      "quadro_ms": 911.51,
+      "tipo": "sparkline",
+      "valores": 100000
+    },
+    {
+      "operacoes": 20004,
+      "primeiro_quadro_ms": 160.81,
+      "quadro_ms": 153.77,
+      "tipo": "pie",
+      "valores": 10000
+    },
+    {
+      "operacoes": 200004,
+      "primeiro_quadro_ms": 1640.06,
+      "quadro_ms": 1640.06,
+      "tipo": "pie",
+      "valores": 100000
+    }
+  ],
+  "tipos_depois": [
+    {
+      "operacoes": 8502,
+      "primeiro_quadro_ms": 16.25,
+      "quadro_ms": 13.62,
+      "tipo": "bar",
+      "valores": 10000
+    },
+    {
+      "operacoes": 9249,
+      "primeiro_quadro_ms": 20.97,
+      "quadro_ms": 22.26,
+      "tipo": "bar",
+      "valores": 100000
+    },
+    {
+      "operacoes": 9376,
+      "primeiro_quadro_ms": 38.31,
+      "quadro_ms": 16.18,
+      "tipo": "bar",
+      "valores": 1000000
+    },
+    {
+      "operacoes": 4261,
+      "primeiro_quadro_ms": 13.89,
+      "quadro_ms": 12.92,
+      "tipo": "mixed",
+      "valores": 10000
+    },
+    {
+      "operacoes": 4629,
+      "primeiro_quadro_ms": 16.95,
+      "quadro_ms": 15.12,
+      "tipo": "mixed",
+      "valores": 100000
+    },
+    {
+      "operacoes": 4696,
+      "primeiro_quadro_ms": 37.15,
+      "quadro_ms": 15.87,
+      "tipo": "mixed",
+      "valores": 1000000
+    },
+    {
+      "operacoes": 1528,
+      "primeiro_quadro_ms": 5.54,
+      "quadro_ms": 4.84,
+      "tipo": "horizontal_bar",
+      "valores": 10000
+    },
+    {
+      "operacoes": 1528,
+      "primeiro_quadro_ms": 4.69,
+      "quadro_ms": 4.21,
+      "tipo": "horizontal_bar",
+      "valores": 100000
+    },
+    {
+      "operacoes": 1528,
+      "primeiro_quadro_ms": 14.83,
+      "quadro_ms": 2.67,
+      "tipo": "horizontal_bar",
+      "valores": 1000000
+    },
+    {
+      "operacoes": 2374,
+      "primeiro_quadro_ms": 3.25,
+      "quadro_ms": 2.25,
+      "tipo": "heatmap",
+      "valores": 10000
+    },
+    {
+      "operacoes": 2374,
+      "primeiro_quadro_ms": 6.64,
+      "quadro_ms": 3.85,
+      "tipo": "heatmap",
+      "valores": 100000
+    },
+    {
+      "operacoes": 2374,
+      "primeiro_quadro_ms": 13.0,
+      "quadro_ms": 2.44,
+      "tipo": "heatmap",
+      "valores": 1000000
+    },
+    {
+      "operacoes": 5,
+      "primeiro_quadro_ms": 23.37,
+      "quadro_ms": 23.32,
+      "tipo": "sparkline",
+      "valores": 10000
+    },
+    {
+      "operacoes": 5,
+      "primeiro_quadro_ms": 26.14,
+      "quadro_ms": 25.28,
+      "tipo": "sparkline",
+      "valores": 100000
+    },
+    {
+      "operacoes": 5,
+      "primeiro_quadro_ms": 34.1,
+      "quadro_ms": 28.12,
+      "tipo": "sparkline",
+      "valores": 1000000
+    },
+    {
+      "operacoes": 2188,
+      "primeiro_quadro_ms": 18.37,
+      "quadro_ms": 17.93,
+      "tipo": "pie",
+      "valores": 10000
+    },
+    {
+      "operacoes": 2312,
+      "primeiro_quadro_ms": 20.12,
+      "quadro_ms": 19.69,
+      "tipo": "pie",
+      "valores": 100000
+    },
+    {
+      "operacoes": 2330,
+      "primeiro_quadro_ms": 28.06,
+      "quadro_ms": 21.21,
+      "tipo": "pie",
+      "valores": 1000000
+    }
   ]
 }

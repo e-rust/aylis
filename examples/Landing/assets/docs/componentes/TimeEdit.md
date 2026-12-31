@@ -76,6 +76,8 @@ impl FrmTimeEditHours {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `min` | Mínimo | hora (`14:30`) | A primeira hora aceita (`08:00`). Vazia = sem limite. |
+| `max` | Máximo | hora (`14:30`) | A última hora aceita (`18:00`). Vazia = sem limite. |
 | `increment` | Incremento | inteiro | Minutos somados pelas setas. |
 | `max_length` | Tamanho máximo | inteiro | Limite de caracteres; 0 = sem limite. Vale para o que o usuário digita e cola (o emoji entra inteiro ou não entra); o `text` gravado pelo código fica como veio, sem cortar o dado (como o `maxlength` do HTML). |
 | `read_only` | Somente leitura | lógico | Mostra e deixa selecionar e copiar, mas não deixa editar. |
@@ -90,6 +92,7 @@ impl FrmTimeEditHours {
 | `language` | Idioma | texto | Idioma da correção e das sugestões (`"pt-BR"`); vazio: o do sistema. |
 | `spell_provider` | Provedor do corretor | componente | O provedor do corretor (`SystemSpellChecker`, `WordListSpellChecker`, `HunspellSpellChecker`); vazio: o motor do sistema. |
 | `keyboard_suggestions` | Sugestões do teclado | lógico | Celular: a faixa de sugestões e a correção automática do teclado do sistema (desligue em códigos, logins, identificadores). |
+| `content_type` | Conteúdo (gerenciador de senhas) | um de: `none`, `username`, `password`, `new_password`, `one_time_code` | O que o campo guarda, para o gerenciador de senhas do celular oferecer preencher e guardar: `username` e `password` no login, `new_password` no cadastro e na troca, `one_time_code` no código por mensagem. Padrão `none`: nada é oferecido, também num campo de senha. |
 | `keyboard_image_types` | Imagens aceitas do teclado | lista de textos (`["a", "b"]`) | Os tipos de imagem que o teclado do celular pode mandar (`image/gif`, `image/png`), com o `on_keyboard_image` ligado; vazio: PNG, JPEG, GIF e WebP. |
 | `text_menu` | Menu de texto | lógico | O menu de texto padrão (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no toque longo, que no toque seleciona a palavra (com as alças para ajustar). Só abre quando nem o campo nem um pai tem `popup_menu`. Ligado por padrão. |
 
@@ -129,6 +132,16 @@ impl FrmTimeEditHours {
 | `wrap` | Quebra de linha | lógico | Quebra automática de linha (fora da edição). |
 | `trimming` | Reticências | um de: `none`, `character`, `word` | Reticências quando o texto não cabe (fora da edição). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `sel_start` | inteiro | Onde a seleção começa (em caracteres). Gravar põe o cursor ali, sem seleção. |
+| `sel_length` | inteiro | Quantos caracteres estão selecionados. Gravar seleciona a partir do `sel_start`. |
+| `sel_text` | texto | O texto selecionado. Gravar troca a seleção (ou insere no cursor) e dispara `on_change`; vale mesmo com `read_only` (só o usuário é barrado). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -151,8 +164,10 @@ E o handler, um método do form (`self.TimeEdit1` já é um `TimeEdit`):
 ```rust
 impl FrmPrincipal {
     pub fn time_edit1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TimeEdit1.seconds(ui);
-        self.TimeEdit1.set_seconds(ui, !atual);
+        let sel_start = self.TimeEdit1.sel_start(ui);
+        let sel_length = self.TimeEdit1.sel_length(ui);
+        let sel_text = self.TimeEdit1.sel_text(ui);
+        println!("sel_start: {sel_start}, sel_length: {sel_length}, sel_text: {sel_text}");
     }
 }
 ```

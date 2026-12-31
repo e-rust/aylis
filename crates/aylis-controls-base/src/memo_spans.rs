@@ -200,11 +200,12 @@ impl Memo {
         if index > row.end {
             return None; // dentro de um bloco dobrado
         }
-        self.row_rect(ui, at, row, index, (index + 1).min(row.end.max(index)))
+        self.row_rects(ui, at, row, index, (index + 1).min(row.end.max(index))).into_iter().next()
     }
 
     /// Onde os caracteres `start..end` estão na tela: um retângulo por linha visual, só das que
-    /// estão à vista.
+    /// estão à vista (dois ou mais numa linha que mistura as direções do texto, como o hebraico
+    /// com o português: o trecho aparece em lugares separados).
     pub fn text_rects(&self, ui: &aylis_core::Ui, start: usize, end: usize) -> Vec<TextRect> {
         let (start, end) = (start.min(self.len()), end.min(self.len()));
         let lh = self.line_px.get().max(1.0);
@@ -219,11 +220,10 @@ impl Memo {
             .filter_map(|i| {
                 let row = rows.get(i)?;
                 let (a, b) = (start.max(row.start), end.min(row.end));
-                if a >= b {
-                    return None;
-                }
-                let r = self.row_rect(ui, i, row, a, b)?;
-                Some(TextRect { start: a as i64, end: b as i64, left: r.x, top: r.y, width: r.width, height: r.height })
+                (a < b).then(|| (a, b, self.row_rects(ui, i, row, a, b)))
+            })
+            .flat_map(|(a, b, rects)| {
+                rects.into_iter().map(move |r| TextRect { start: a as i64, end: b as i64, left: r.x, top: r.y, width: r.width, height: r.height })
             })
             .collect()
     }
@@ -233,26 +233,37 @@ impl Memo {
         self.rows(self.text_width.get(), &mut |s: &str| ui.measure_text(s, &style).width)
     }
 
-    /// O retângulo de `a..b` na linha visual `at`; `None` se ela (ou o trecho) está fora da vista.
-    fn row_rect(&self, ui: &aylis_core::Ui, at: usize, row: Row, a: usize, b: usize) -> Option<RectF> {
+    /// Os retângulos de `a..b` na linha visual `at`; nenhum se ela (ou o trecho) está fora da
+    /// vista. No texto comum, um só.
+    fn row_rects(&self, ui: &aylis_core::Ui, at: usize, row: Row, a: usize, b: usize) -> Vec<RectF> {
         let (origin, scroll, lh, view) = (self.origin.get(), self.scroll.get(), self.line_px.get().max(1.0), self.text_area.get());
         let y = origin.y + at as f32 * lh - scroll.y;
         if y + lh <= view.y || y >= view.bottom() {
-            return None;
+            return Vec::new();
         }
         let style = self.text_style.borrow().clone();
         let leading = matches!(self.h_align, TextAlign::Leading | TextAlign::Justify);
         let mut measure = |s: &str| ui.measure_text(&expand_tabs(s), &style).width;
-        let (from, to, shift) = if leading && !row.folded && row.end - row.start > super::LONG_ROW {
+        let mut shift = 0.0;
+        let spans = if leading && !row.folded && row.end - row.start > super::LONG_ROW {
             // A linha enorme, pelos blocos guardados.
             let line = self.slice(row.start, row.end);
             let blocks = self.blocks_of(self.text_key(), row.start, font_key(&style), &line, &mut measure);
-            (x_of_char(&blocks, &line, a - row.start, &mut measure), x_of_char(&blocks, &line, b - row.start, &mut measure), 0.0)
+            vec![(x_of_char(&blocks, &line, a - row.start, &mut measure), x_of_char(&blocks, &line, b - row.start, &mut measure))]
         } else {
             let width = if leading { 0.0 } else { measure(&self.slice(row.start, row.end)) };
-            (measure(&self.slice(row.start, a)), measure(&self.slice(row.start, b)), self.shift(width))
+            shift = self.shift(width);
+            match self.row_bidi(ui, row, &style) {
+                // O fim da linha, sem largura, fica onde o cursor ficaria.
+                Some(line) if a == b => vec![(line.x_of(a - row.start), line.x_of(a - row.start))],
+                Some(line) => line.spans(a - row.start, b - row.start),
+                None => vec![(measure(&self.slice(row.start, a)), measure(&self.slice(row.start, b)))],
+            }
         };
-        let r = RectF::new(origin.x - scroll.x + shift + from, y, (to - from).max(0.0), lh);
-        (r.right() >= view.x && r.x <= view.right()).then_some(r)
+        spans
+            .into_iter()
+            .map(|(from, to)| RectF::new(origin.x - scroll.x + shift + from, y, (to - from).max(0.0), lh))
+            .filter(|r| r.right() >= view.x && r.x <= view.right())
+            .collect()
     }
 }

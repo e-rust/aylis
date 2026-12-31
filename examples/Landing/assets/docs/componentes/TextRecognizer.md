@@ -17,8 +17,8 @@ O reconhecimento de texto em imagem. Não visual: `recognize(image)` devolve o n
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_recognized` | — | — |  |
-| `on_error` | — | — |  |
+| `on_recognized` | o texto da imagem foi lido | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -32,9 +32,8 @@ E o handler, um método do form (`self.TextRecognizer1` já é um `TextRecognize
 
 ```rust
 impl FrmPrincipal {
-    pub fn text_recognizer1_recognized(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TextRecognizer1.language(ui);
-        self.TextRecognizer1.set_language(ui, format!("{atual}!"));
+    pub fn text_recognizer1_recognized(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TextRecognizer1: on_recognized");
     }
 }
 ```

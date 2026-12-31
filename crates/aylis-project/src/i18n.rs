@@ -244,7 +244,7 @@ fn collect(node: &Value, out: &mut BTreeSet<String>) {
             if let Some(value) = obj.get(prop) {
                 let items: Vec<String> = match value {
                     Value::Array(items) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
-                    Value::String(text) if matches!(prop, "items" | "labels" | "display_values") => aylis_core::list_from_text(text),
+                    Value::String(text) if matches!(prop, "items" | "labels" | "display_values") => aylis_core::list_from_text(text).unwrap_or_default(),
                     Value::String(text) => vec![text.clone()],
                     _ => Vec::new(),
                 };

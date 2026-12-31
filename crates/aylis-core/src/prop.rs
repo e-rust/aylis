@@ -419,12 +419,12 @@ impl PropValue {
         }
     }
 
-    /// Os itens de uma lista. Aceita também o texto (veja [`list_from_text`]) e, com `Null`,
+    /// Os itens de uma lista. Aceita também o array do JSON em texto ([`list_from_text`]) e, com `Null`,
     /// nenhum item.
     pub fn to_list(&self) -> Result<Vec<String>> {
         match self {
             PropValue::List(items) | PropValue::Set(items) => Ok(items.clone()),
-            PropValue::String(s) => Ok(list_from_text(s)),
+            PropValue::String(s) => list_from_text(s).ok_or_else(|| Error::type_mismatch("list", self)),
             PropValue::Null => Ok(Vec::new()),
             _ => Err(Error::type_mismatch("list", self)),
         }
@@ -505,22 +505,10 @@ impl PropValue {
 }
 
 /// Os itens de uma lista que veio como texto: o array do JSON (`["Fone; USB", "Caixa"]`), que é
-/// como ela é gravada. O texto antigo, com `;` ou uma linha por item, ainda é convertido (só até
-/// 30/12/2026: veja docs/ajustes-pendentes.md). Vazio: nenhum item.
-pub fn list_from_text(text: &str) -> Vec<String> {
-    let array = text.trim();
-    if array.starts_with('[') && array.ends_with(']') {
-        if let Some(items) = crate::system_state::parse_strings(array) {
-            return items;
-        }
-    }
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let items: Vec<&str> = text.split([';', '\n']).map(|s| s.trim_end_matches('\r')).collect();
-    // `a; b; c`: o espaço é do separador. Só em alguns, é do item (um recuo).
-    let spaced = items.len() > 1 && items[1..].iter().all(|s| s.starts_with(' '));
-    items.iter().enumerate().map(|(i, s)| if spaced && i > 0 { s[1..].to_string() } else { s.to_string() }).collect()
+/// como ela é gravada. Vazio: nenhum item. Outro texto não é lista (`None`).
+pub fn list_from_text(text: &str) -> Option<Vec<String>> {
+    let text = text.trim();
+    if text.is_empty() { Some(Vec::new()) } else { crate::system_state::parse_strings(text) }
 }
 
 /// A lista como texto: o array do JSON, que o [`list_from_text`] lê de volta.

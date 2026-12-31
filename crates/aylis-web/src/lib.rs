@@ -18,6 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
+use aylis_core::bidi::CharBox;
 use aylis_core::{
     Brush, Canvas, Color, FontSpec, FontWeight, GradientStop, Image, ImageSource, PointF, RectF,
     SizeF, Stroke, TextAlign, TextService, TextStyle,
@@ -1525,6 +1526,61 @@ impl TextService for WebTextService {
         // não tem, a de Sark.
         Some(text != "\u{1F1E8}\u{1F1F6}")
     }
+
+    /// O canvas não diz onde fica cada letra: a mesma linha num `<span>` escondido, na mesma
+    /// fonte, com o `Range` do navegador. Sem `document` (um worker), `None`.
+    fn grapheme_boxes(&self, text: &str, style: &TextStyle, ranges: &[std::ops::Range<usize>]) -> Option<Vec<CharBox>> {
+        sync_fonts();
+        let document = web_sys::window()?.document()?;
+        let span: web_sys::HtmlElement = document.create_element("span").ok()?.dyn_into().ok()?;
+        // Pelo CSSOM, e não pelo atributo `style`, que a política de segurança da página pode
+        // recusar.
+        let css = span.style();
+        for (name, value) in [
+            ("position", "absolute"),
+            ("left", "0"),
+            ("top", "0"),
+            ("visibility", "hidden"),
+            ("white-space", "pre"),
+            ("direction", "ltr"),
+            ("unicode-bidi", "isolate"),
+            ("font", &font_css(&style.font, !style.color_glyphs)),
+            ("letter-spacing", &format!("{}px", style.letter_spacing)),
+        ] {
+            css.set_property(name, value).ok()?;
+        }
+        span.set_text_content(Some(text));
+        let body = document.body()?;
+        body.append_child(&span).ok()?;
+        let boxes = span_boxes(&document, &span, text, ranges);
+        let _ = body.remove_child(&span);
+        boxes
+    }
+}
+
+/// As caixas das faixas `ranges` de `text`, já no `span` da página.
+fn span_boxes(document: &web_sys::Document, span: &web_sys::HtmlElement, text: &str, ranges: &[std::ops::Range<usize>]) -> Option<Vec<CharBox>> {
+    let node = span.first_child()?;
+    let whole = span.get_bounding_client_rect();
+    // A página com zoom ou `transform` no `body` aumenta o retângulo, e não o `offsetWidth`.
+    let layout_width = f64::from(span.offset_width());
+    let scale = if layout_width > 0.0 && (whole.width() / layout_width - 1.0).abs() > 0.02 { layout_width / whole.width() } else { 1.0 };
+    let range = document.create_range().ok()?;
+    // O navegador não diz a direção de cada trecho: a regra do Unicode, pelas letras.
+    let levels = aylis_core::bidi::levels(text);
+    let (mut at, mut index) = (0u32, 0usize);
+    let mut boxes = Vec::with_capacity(ranges.len());
+    for r in ranges {
+        let piece = &text[r.clone()];
+        range.set_start(&node, at).ok()?;
+        at += piece.encode_utf16().count() as u32;
+        range.set_end(&node, at).ok()?;
+        let rect = range.get_bounding_client_rect();
+        let x = |v: f64| ((v - whole.left()) * scale) as f32;
+        boxes.push(CharBox { left: x(rect.left()), right: x(rect.right()), rtl: levels.get(index).is_some_and(|l| l % 2 == 1) });
+        index += piece.chars().count();
+    }
+    Some(boxes)
 }
 
 // ---------------------------------------------------------------------------

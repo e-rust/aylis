@@ -32,6 +32,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::BandKind> = None;
     let _: Option<aylis::prelude::BarIcons> = None;
     let _: Option<aylis::prelude::BarcodeFormats> = None;
+    let _: Option<aylis::prelude::BidiMode> = None;
     let _: Option<aylis::prelude::Biometry> = None;
     let _: Option<aylis::prelude::BlendCompositor> = None;
     let _: Option<aylis::prelude::BlendMode> = None;
@@ -44,17 +45,20 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::CaretStyle> = None;
     let _: Option<aylis::prelude::CharCase> = None;
     let _: Option<aylis::prelude::ChartKind> = None;
+    let _: Option<aylis::prelude::CheckState> = None;
     let _: Option<aylis::prelude::CloseAction> = None;
     let _: Option<aylis::prelude::ColorOutput> = None;
     let _: Option<aylis::prelude::ColumnKind> = None;
     let _: Option<aylis::prelude::ComboArrow> = None;
     let _: Option<aylis::prelude::ComboSearch> = None;
+    let _: Option<aylis::prelude::ContentType> = None;
     let _: Option<aylis::prelude::CsvSeparator> = None;
     let _: Option<aylis::prelude::CursorConfine> = None;
     let _: Option<aylis::prelude::CursorShape> = None;
     let _: Option<aylis::prelude::DbLog> = None;
     let _: Option<aylis::prelude::DbTls> = None;
     let _: Option<aylis::prelude::DetectionMode> = None;
+    let _: Option<aylis::prelude::DialDirection> = None;
     let _: Option<aylis::prelude::DialogKind> = None;
     let _: Option<aylis::prelude::DlgKind> = None;
     let _: Option<aylis::prelude::DocErrorKind> = None;
@@ -92,6 +96,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::ModalResult> = None;
     let _: Option<aylis::prelude::ModelPreference> = None;
     let _: Option<aylis::prelude::MotionPreference> = None;
+    let _: Option<aylis::prelude::NavButtons> = None;
     let _: Option<aylis::prelude::NetworkKind> = None;
     let _: Option<aylis::prelude::NetworkState> = None;
     let _: Option<aylis::prelude::NotificationPriority> = None;
@@ -104,6 +109,7 @@ fn the_catalog_enums_are_in_the_prelude() {
     let _: Option<aylis::prelude::PaintTool> = None;
     let _: Option<aylis::prelude::Permission> = None;
     let _: Option<aylis::prelude::PermissionState> = None;
+    let _: Option<aylis::prelude::PivotSeparator> = None;
     let _: Option<aylis::prelude::PointerButton> = None;
     let _: Option<aylis::prelude::PopoverPlacement> = None;
     let _: Option<aylis::prelude::Port> = None;

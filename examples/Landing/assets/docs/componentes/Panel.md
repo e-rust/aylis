@@ -139,9 +139,8 @@ E o handler, um método do form (`self.Panel1` já é um `Panel`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Panel1.allowed_chars(ui);
-        self.Panel1.set_allowed_chars(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Panel1: on_show");
     }
 }
 ```

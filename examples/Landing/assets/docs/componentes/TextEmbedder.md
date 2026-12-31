@@ -18,11 +18,11 @@ Transforma um texto (ou uma imagem) num vetor de números: textos de sentido par
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_embedded` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_embedded` | o vetor do texto ficou pronto | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.TextEmbedder1` já é um `TextEmbedder`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn text_embedder1_embedded(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TextEmbedder1.dimensions(ui);
-        self.TextEmbedder1.set_dimensions(ui, atual + 1);
+    pub fn text_embedder1_embedded(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TextEmbedder1: on_embedded");
     }
 }
 ```

@@ -94,8 +94,8 @@ E o handler, um método do form (`self.RangeSlider1` já é um `RangeSlider`):
 ```rust
 impl FrmPrincipal {
     pub fn range_slider1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.RangeSlider1.low(ui);
-        self.RangeSlider1.set_low(ui, atual + 10.0);
+        let atual = self.RangeSlider1.step(ui);
+        println!("{atual}");
     }
 }
 ```

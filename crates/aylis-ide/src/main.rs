@@ -96,6 +96,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{} de {} forms regravados no formato da IDE", changed.len(), project.forms.len());
         return Ok(());
     }
+    // Só a pergunta "Confiar neste projeto?" (a ponte do MCP, sem IDE aberta).
+    #[cfg(feature = "desktop")]
+    if let Some(path) = flag_value("--trust") {
+        let project = aylis_project::Project::open(&path).map_err(|e| e.to_string())?;
+        let state = shared(Document::new());
+        actions::load_config(&state);
+        let language = state.borrow().language.clone();
+        let (ui, form, answer) = aylis_ide::trust::window(&project, &language);
+        aylis_platform_winit::run(ui, form)?;
+        return if answer.get() { Ok(()) } else { Err("o usuário não confiou no projeto".into()) };
+    }
     if let Some(path) = flag_value("--preview") {
         return preview(Path::new(&path), args.iter().any(|a| a == "--dark"), flag_value("--assets"));
     }
@@ -189,6 +200,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         ide.ui.report(&aylis_core::activity::Activity::Custom { name: "ide_no_job_do_cliente", value: "kill_on_close" });
         state.borrow_mut().status = "⚠ A IDE foi aberta presa ao programa do agente: se ele fechar ou reiniciar a conexão, a IDE fecha junto (salve com frequência)".into();
     }
+    // No Windows, o Direct2D (o padrão dos apps): o OpenGL do Skia derrubou a IDE no driver de
+    // vídeo (atio6axx.dll da AMD, em 08/11), e uma queda no driver não dá para segurar. O
+    // `AYLIS_RENDERER` (cpu, gpu, d2d) ainda escolhe outro.
+    let renderer = if cfg!(windows) && std::env::var_os("AYLIS_RENDERER").is_none() { aylis_platform_winit::Renderer::D2d } else { aylis_platform_winit::Renderer::Auto };
+    // O projeto aberto pela linha de comando (o duplo clique no `.aylisproj`) pode perguntar antes de
+    // a janela existir ("Confiar neste projeto?"): sem a medida de verdade, o texto saía cortado.
+    if png.is_none() && !headless {
+        aylis_platform_winit::install_text_service(&mut ide.ui, renderer);
+    }
     // A janela e os painéis como estavam da última vez.
     actions::restore_layout(&mut ide.ui, &ide.ids);
     if let Some(target) = &target {
@@ -253,10 +273,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Com a bomba, os diálogos do sistema (abrir, salvar, confirmar) não travam a janela e a
     // saída do programa em execução chega às mensagens.
     let (pump_state, ids) = (ide.state.clone(), ide.ids.clone());
-    // No Windows, o Direct2D (o padrão dos apps): o OpenGL do Skia derrubou a IDE no driver de
-    // vídeo (atio6axx.dll da AMD, em 08/11), e uma queda no driver não dá para segurar. O
-    // `AYLIS_RENDERER` (cpu, gpu, d2d) ainda escolhe outro.
-    let renderer = if cfg!(windows) && std::env::var_os("AYLIS_RENDERER").is_none() { aylis_platform_winit::Renderer::D2d } else { aylis_platform_winit::Renderer::Auto };
     let options = aylis_platform_winit::Options { icon: window_icon(), renderer, ..Default::default() };
     // A abertura (o lingote em 3D) vem antes e troca para a IDE; desligada nas Opções da IDE,
     // e as medições de desempenho e as capturas vão direto para a IDE.

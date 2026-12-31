@@ -32,8 +32,8 @@ E o handler, um método do form (`self.Breadcrumb1` já é um `Breadcrumb`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn breadcrumb1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.Breadcrumb1;
+    pub fn breadcrumb1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Breadcrumb, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

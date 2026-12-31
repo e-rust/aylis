@@ -28,14 +28,24 @@ A câmera ao vivo. `active` liga; `camera` escolhe (vazio: a primeira; `front` o
 | `record_audio` | Gravar o som | lógico | Grava o som do microfone junto com o vídeo. |
 | `microphone` | Microfone | texto | O microfone da gravação (o nome ou o `id` da lista do `Microphone`; vazio: o padrão). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `sizes` | lista de textos (`["a", "b"]`) | Os tamanhos da câmera aberta, do maior para o menor (`["4032x3024", "1920x1080"]`). |
+| `frame_size` | texto | O tamanho dos quadros de agora (`1280x960`; vazio antes do primeiro). |
+| `has_flash` | lógico | A câmera aberta tem flash (para o `torch`). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
-| `on_ready` | — | — |  |
-| `on_recorded` | — | — |  |
-| `on_photo` | — | — |  |
+| `on_error` | a câmera não abriu (a permissão, outro app usando) ou a gravação falhou, com o motivo | Ao falhar |  |
+| `on_ready` | a câmera abriu: a imagem começou a chegar | — |  |
+| `on_recorded` | a gravação do vídeo terminou, com o caminho do arquivo | — |  |
+| `on_photo` | a foto foi gravada, com o caminho dela | — |  |
 
 ## Em código
 
@@ -49,9 +59,8 @@ E o handler, um método do form (`self.CameraView1` já é um `CameraView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn camera_view1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CameraView1.camera(ui);
-        self.CameraView1.set_camera(ui, format!("{atual}!"));
+    pub fn camera_view1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::CameraView, valor: String) {
+        println!("{valor}");
     }
 }
 ```

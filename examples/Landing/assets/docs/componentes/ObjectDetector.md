@@ -25,8 +25,8 @@ Acha objetos numa imagem e, ao vivo, segue cada um; com um modelo do app, diz o 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_detected` | — | — |  |
-| `on_error` | — | — |  |
+| `on_detected` | a análise da imagem terminou, com os objetos achados | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -40,9 +40,8 @@ E o handler, um método do form (`self.ObjectDetector1` já é um `ObjectDetecto
 
 ```rust
 impl FrmPrincipal {
-    pub fn object_detector1_detected(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ObjectDetector1.model(ui);
-        self.ObjectDetector1.set_model(ui, format!("{atual}!"));
+    pub fn object_detector1_detected(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ObjectDetector1: on_detected");
     }
 }
 ```

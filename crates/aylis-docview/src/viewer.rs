@@ -84,6 +84,7 @@ impl DocErrorKind {
     fn of_reader(error: &DocumentError) -> DocErrorKind {
         match error.kind {
             DocumentFailure::Password => DocErrorKind::Password,
+            DocumentFailure::Missing => DocErrorKind::Unsupported,
             DocumentFailure::Corrupt | DocumentFailure::TooBig => DocErrorKind::Corrupt,
         }
     }
@@ -213,9 +214,11 @@ impl SheetLayout {
 /// Uma linha já quebrada do texto (ou uma linha de tabela).
 #[derive(Clone)]
 enum Line {
-    /// `cont`: a linha continua o parágrafo da anterior (a cópia junta com espaço).
-    Text { text: String, size: f32, bold: bool, y: f32, cont: bool },
-    Row { cells: Vec<String>, y: f32, height: f32, first: bool },
+    /// `cont`: a linha continua o parágrafo da anterior (a cópia junta com espaço). `from`: o
+    /// bloco e o byte do texto dele onde a linha começa (a cópia em HTML lê a formatação de lá).
+    Text { text: String, size: f32, bold: bool, y: f32, cont: bool, from: (usize, usize) },
+    /// `from`: o bloco e a linha da tabela.
+    Row { cells: Vec<String>, y: f32, height: f32, first: bool, from: (usize, usize) },
 }
 
 impl Default for DocViewer {
@@ -1067,7 +1070,7 @@ impl DocViewer {
     fn layout_text(canvas: &mut dyn Canvas, blocks: &[TextBlock], width: f32, base: &TextStyle, zoom: f32) -> Vec<Line> {
         let mut lines = Vec::new();
         let mut y = 16.0;
-        for block in blocks {
+        for (index, block) in blocks.iter().enumerate() {
             match block {
                 TextBlock::Paragraph(p) => {
                     let (text, level) = (p.text(), p.level);
@@ -1084,13 +1087,22 @@ impl DocViewer {
                         y += size * 0.4;
                     }
                     let line_h = size * 1.45;
+                    // Onde está cada palavra no texto do parágrafo, e onde a linha começou.
+                    let mut at = 0;
                     for para in text.split('\n') {
                         let mut current = String::new();
                         let mut cont = false;
+                        let mut start = at;
                         for word in para.split(' ') {
+                            let place = at;
+                            at += word.len() + 1;
+                            if current.is_empty() {
+                                start = place;
+                            }
                             let candidate = if current.is_empty() { word.to_string() } else { format!("{current} {word}") };
                             if !current.is_empty() && canvas.measure_text(&candidate, &style).width > width {
-                                lines.push(Line::Text { text: std::mem::take(&mut current), size, bold: level > 0, y, cont });
+                                lines.push(Line::Text { text: std::mem::take(&mut current), size, bold: level > 0, y, cont, from: (index, start) });
+                                start = place;
                                 cont = true;
                                 y += line_h;
                                 current = word.to_string();
@@ -1098,7 +1110,7 @@ impl DocViewer {
                                 current = candidate;
                             }
                         }
-                        lines.push(Line::Text { text: current, size, bold: level > 0, y, cont });
+                        lines.push(Line::Text { text: current, size, bold: level > 0, y, cont, from: (index, start) });
                         y += line_h;
                     }
                     y += size * 0.5;
@@ -1107,14 +1119,14 @@ impl DocViewer {
                     let height = base.font.size * zoom * 1.9;
                     for (i, row) in rows.iter().enumerate() {
                         let cells = row.iter().map(|c| c.text().replace('\n', " ")).collect();
-                        lines.push(Line::Row { cells, y, height, first: i == 0 });
+                        lines.push(Line::Row { cells, y, height, first: i == 0, from: (index, i) });
                         y += height;
                     }
                     y += 12.0;
                 }
             }
         }
-        lines.push(Line::Text { text: String::new(), size: 0.0, bold: false, y: y + 16.0, cont: false });
+        lines.push(Line::Text { text: String::new(), size: 0.0, bold: false, y: y + 16.0, cont: false, from: (blocks.len(), 0) });
         lines
     }
 
@@ -1151,7 +1163,7 @@ impl DocViewer {
                     self.paint_text_selection(canvas, ctx, (index, text, &t), r.x + margin, top, size * 1.45);
                     canvas.draw_text(text, RectF::new(r.x + margin, top, width, size * 1.45), &t);
                 }
-                Line::Row { cells, y, height, first } => {
+                Line::Row { cells, y, height, first, .. } => {
                     let top = r.y + y - self.scroll.y;
                     if top + height < r.y || top > r.bottom() || cells.is_empty() {
                         continue;
@@ -1347,6 +1359,28 @@ impl Component for DocViewer {
             ctx.repaint();
             ctx.set_handled();
             return;
+        }
+        // Ctrl++, Ctrl+- e Ctrl+0: o zoom em volta do meio (o 0 volta ao tamanho normal).
+        if event.modifiers.ctrl && !event.modifiers.alt {
+            let factor = match event.key {
+                aylis_core::Key::Char('+' | '=') => 1.1,
+                aylis_core::Key::Char('-' | '_') => 1.0 / 1.1,
+                aylis_core::Key::Char('0') => 1.0 / self.zoom,
+                _ => 0.0,
+            };
+            if factor > 0.0 {
+                let b = self.base.bounds();
+                self.zoom_by(factor, PointF::new(b.width / 2.0, b.height / 2.0));
+                // Cada conta deixa um resto: o 0 volta exato.
+                if (self.zoom - 1.0).abs() < 1e-3 {
+                    self.zoom = 1.0;
+                }
+                self.clamp_scroll();
+                self.notify(ctx);
+                ctx.repaint();
+                ctx.set_handled();
+                return;
+            }
         }
         let page = self.base.bounds().height - 40.0;
         match event.key {

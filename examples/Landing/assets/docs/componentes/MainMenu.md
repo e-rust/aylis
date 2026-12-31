@@ -108,8 +108,8 @@ E o handler, um método do form (`self.MainMenu1` já é um `MainMenu`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn main_menu1_item_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.MainMenu1;
+    pub fn main_menu1_item_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("MainMenu1: on_item_click");
     }
 }
 ```

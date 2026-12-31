@@ -14,6 +14,14 @@ Com `active` ligado, as teclas que o sistema guarda para si vão para a janela d
 | `alt_f4` | Capturar o Alt+F4 | lógico | O Alt+F4 também vai para o app (sem isso, fecha a janela). |
 | `all_keys` | Capturar todas as teclas | lógico | Todas as teclas vêm pela captura, na ordem em que foram apertadas (menos o Caps Lock, o Num Lock e o Scroll Lock). Sem isso, no Windows, as teclas comuns seguem outro caminho e podem trocar de ordem com as do sistema (o Win+R de uma tela remota). No Linux a ordem já é uma só. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `available` | lógico | A plataforma prende o teclado aqui (Windows, Linux). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -32,9 +40,8 @@ E o handler, um método do form (`self.KeyboardCapture1` já é um `KeyboardCapt
 
 ```rust
 impl FrmPrincipal {
-    pub fn keyboard_capture1_capture_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.KeyboardCapture1.active(ui);
-        self.KeyboardCapture1.set_active(ui, !atual);
+    pub fn keyboard_capture1_capture_change(&mut self, _ui: &mut Ui, _sender: crate::generated::KeyboardCapture, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

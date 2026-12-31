@@ -504,6 +504,11 @@ mod engine {
 
     /// O texto todo pode ficar com o núcleo (há fonte registrada e ela tem todas as letras)?
     pub(super) fn engine_face(text: &str, spec: &FontSpec) -> Option<usize> {
+        // O núcleo forma a linha numa direção só: a que mistura as duas fica com o renderizador,
+        // que a põe na ordem certa (e responde onde está cada letra).
+        if crate::bidi::has_rtl(text) {
+            return None;
+        }
         with_faces(|faces| pick(faces, spec).filter(|&i| covers(&faces.list[i], text)))
     }
 

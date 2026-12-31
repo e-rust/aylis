@@ -8,7 +8,8 @@
 //! - Nos textos, entre colchetes: um campo (`[nome]`), uma expressão (`[preco * qtd]`), um
 //!   total (`[SUM(valor)]`, `COUNT`, `AVG`, `MIN`, `MAX`: no rodapé de grupo, do grupo; no
 //!   sumário, de tudo; no rodapé de página, da página), `[PAGE]`, `[PAGES]`, `[DATE]`,
-//!   `[TIME]` e `[LINE]` (o número do registro).
+//!   `[TIME]` e `[LINE]` (o número do registro). Depois de `:`, o formato, o das ligações de
+//!   propriedade: `[preco * qtd : #,##0.00]`, `[SUM(valor) : moeda]`, `[data : dd/mm/yyyy]`.
 //! - [`ReportPreview`]: as páginas prontas, com zoom e navegação, e os botões de PDF e de
 //!   impressão.
 
@@ -365,15 +366,19 @@ struct SubSection {
     footer: Option<Band>,
 }
 
-/// Os textos com colchetes dentro de `band` (o componente e o texto original).
-fn templates(ui: &Ui, band: ComponentId) -> Vec<(ComponentId, String)> {
+/// Os textos com colchetes dentro de `band` (o componente, o texto original e o que preencher), e
+/// os ligados a um campo pelo `data_field` (o `Barcode`), que valem o campo entre colchetes.
+fn templates(ui: &Ui, band: ComponentId) -> Vec<(ComponentId, String, String)> {
     let mut out = Vec::new();
     let mut stack = vec![band];
     while let Some(id) = stack.pop() {
         if id != band {
             if let Ok(PropValue::String(text)) = ui.get_prop(id, "text") {
+                let field = ui.get_prop(id, "data_field").ok().and_then(|f| f.to_str().ok().map(str::to_string)).filter(|f| !f.is_empty());
                 if text.contains('[') {
-                    out.push((id, text));
+                    out.push((id, text.clone(), text));
+                } else if let Some(field) = field {
+                    out.push((id, text, format!("[{field}]")));
                 }
             }
         }
@@ -424,9 +429,36 @@ fn value_text(value: &Value, locale: &aylis_core::platform::LocaleInfo) -> Strin
     }
 }
 
-/// Avalia o que está entre colchetes.
+/// Separa o formato de uma expressão (`valor * qtd : #,##0.00`): o primeiro `:` depois de algo
+/// que já vale sozinho (os outros são de parâmetro, `:taxa`, ou do formato, `hh:nn`).
+fn split_format<'a>(expr: &'a str, known: &dyn Fn(&str) -> bool) -> (&'a str, &'a str) {
+    let mut quoted = false;
+    for (i, c) in expr.char_indices() {
+        match c {
+            '\'' => quoted = !quoted,
+            ':' if !quoted => {
+                let (left, right) = (expr[..i].trim(), expr[i + 1..].trim());
+                if !left.is_empty() && !right.is_empty() && (known(left) || aylis_data::expr::Expr::parse(left).is_ok()) {
+                    return (left, right);
+                }
+            }
+            _ => {}
+        }
+    }
+    (expr, "")
+}
+
+/// Avalia o que está entre colchetes: um campo, um total ou uma expressão, com o formato depois
+/// de `:` (o do `{campo:formato}` das ligações).
 fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<ComponentId>, expr: &str, scope: &Scope) -> String {
     let expr = expr.trim();
+    let is_field = |name: &str| {
+        let has = |set: Option<ComponentId>| set.is_some_and(|s| view(ui, s).field_names().iter().any(|f| f.eq_ignore_ascii_case(name)));
+        has(data_set) || has(master_set)
+    };
+    let is_total = |name: &str| name.ends_with(')') && matches!(name.split('(').next().unwrap_or("").trim().to_uppercase().as_str(), "SUM" | "COUNT" | "AVG" | "MIN" | "MAX");
+    let (expr, format) = if is_field(expr) { (expr, "") } else { split_format(expr, &|left| is_field(left) || is_total(left)) };
+    let formatted = |value: &Value| aylis_data::binding::format_as(value, format, &ui.locale());
     let upper = expr.to_uppercase();
     match upper.as_str() {
         "PAGE" => return (scope.page + 1).to_string(),
@@ -435,7 +467,7 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
             let (d, _, _) = now();
             let Some(date) = aylis_data::Date::new(d.year, d.month as u8, d.day as u8) else { return String::new() };
             let locale = ui.locale();
-            return aylis_data::format::format_date_time_with(Some(date), None, &locale.short_date_format, &locale);
+            return aylis_data::format::format_date_time_with(Some(date), None, if format.is_empty() { &locale.short_date_format } else { format }, &locale);
         }
         "TIME" => {
             let (_, h, m) = now();
@@ -450,7 +482,7 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
     if let Some((name, _)) = upper.split_once('(').filter(|(n, _)| upper.ends_with(')') && matches!(n.trim(), "SUM" | "COUNT" | "AVG" | "MIN" | "MAX")) {
         let arg = expr[name.len() + 1..expr.len() - 1].trim();
         if name.trim() == "COUNT" {
-            return scope.rows.len().to_string();
+            return if format.is_empty() { scope.rows.len().to_string() } else { formatted(&Value::Int(scope.rows.len() as i64)) };
         }
         // Somados à medida que passam (sem juntar os valores numa lista: o total geral de um
         // relatório de milhões de registros não ocupa memória por registro).
@@ -468,6 +500,9 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
             _ => (count > 0).then_some(max),
         };
         let Some(result) = result else { return String::new() };
+        if !format.is_empty() {
+            return formatted(&Value::Float(result));
+        }
         // No formato do campo (moeda continua moeda).
         return v.format(arg, &Value::Float(result)).unwrap_or_else(|_| number(result, &ui.locale()));
     }
@@ -476,17 +511,17 @@ fn evaluate(ui: &Ui, data_set: Option<ComponentId>, master_set: Option<Component
     let has = |names: Vec<String>, name: &str| names.iter().any(|f| f.eq_ignore_ascii_case(name));
     if let Some((mv, mrow)) = &master {
         if !has(v.field_names(), expr) && has(mv.field_names(), expr) {
-            return mv.text_at(*mrow, expr).unwrap_or_default();
+            return if format.is_empty() { mv.text_at(*mrow, expr) } else { mv.value_at(*mrow, expr).map(|x| formatted(&x)) }.unwrap_or_default();
         }
     }
     let Some(row) = scope.row.or_else(|| scope.rows.clone().last()) else { return String::new() };
     if has(v.field_names(), expr) {
-        return v.text_at(row, expr).unwrap_or_default();
+        return if format.is_empty() { v.text_at(row, expr) } else { v.value_at(row, expr).map(|x| formatted(&x)) }.unwrap_or_default();
     }
     match aylis_data::expr::Expr::parse(expr) {
         Ok(e) => e
             .eval(&|name| v.value_at(row, name).ok().or_else(|| master.as_ref().and_then(|(mv, mrow)| mv.value_at(*mrow, name).ok())))
-            .map(|x| value_text(&x, &ui.locale()))
+            .map(|x| if format.is_empty() { value_text(&x, &ui.locale()) } else { formatted(&x) })
             .unwrap_or_else(|e| format!("[{e}]")),
         Err(e) => format!("[{e}]"),
     }
@@ -764,7 +799,7 @@ impl Builder<'_> {
     /// Desenha a banda em `y`, com os textos preenchidos.
     fn paint(&mut self, ui: &mut Ui, band: &Band, scope: Scope) {
         let originals = templates(ui, band.id);
-        for (id, text) in &originals {
+        for (id, _, text) in &originals {
             let filled = fill_template(ui, band.data_set.or(self.data_set), self.data_set, text, &scope);
             let _ = ui.set_prop(*id, "text", filled);
         }
@@ -775,7 +810,7 @@ impl Builder<'_> {
         self.page.ops.push(Op::Save);
         self.page.ops.extend(canvas.ops);
         self.page.ops.push(Op::Restore);
-        for (id, text) in originals {
+        for (id, text, _) in originals {
             let _ = ui.set_prop(id, "text", text);
         }
         self.y += band.height;

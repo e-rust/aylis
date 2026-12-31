@@ -68,11 +68,26 @@ impl FrmCheckBoxTerms {
 | `text` | Texto | texto | O texto ao lado da caixinha. |
 | `box_size` | Tamanho da caixa | número | Lado da caixinha (0 = o do visual do tema). |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `allow_grayed` | Permitir o terceiro estado | lógico | O clique passa também pelo terceiro estado: desmarcada, marcada e o traço. |
+
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `checked` | Marcado | lógico | Marcada. |
+| `grayed` | Terceiro estado | lógico | O terceiro estado, com o traço no lugar da marca: marcar ou desmarcar sai dele. É o que o form guarda; mudado pelo código, não dispara o `on_change` (o `state` dispara). |
+
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `state` | um de: `unchecked`, `checked`, `grayed` | O estado de agora: desmarcada, marcada ou o traço (`allow_grayed`). |
 
 ## Eventos
 
@@ -92,9 +107,8 @@ E o handler, um método do form (`self.CheckBox1` já é um `CheckBox`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn check_box1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CheckBox1.text(ui);
-        self.CheckBox1.set_text(ui, format!("{atual}!"));
+    pub fn check_box1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::CheckBox, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

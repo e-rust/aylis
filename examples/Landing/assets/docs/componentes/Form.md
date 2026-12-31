@@ -152,6 +152,16 @@ impl FrmFormCloseQuery {
 | `span_monitors` | Ocupar vários monitores | lógico | O form maior que um monitor vira uma janela por monitor, cada uma na placa de vídeo do seu (Windows; nas outras, sem efeito). Sem isso, com monitores em placas diferentes, o sistema copia cada quadro de uma placa para a outra. Com `window_state = full_screen`, o form cobre todos os monitores (um telão). |
 | `physical_pixels` | Pixels físicos | lógico | 1 unidade do form = 1 pixel físico da tela, sem a escala do monitor nem o zoom, em todas as janelas dele (num form em vários monitores, em todos os pedaços, mesmo com escalas diferentes). Um clique no pixel (x, y) chega como (x, y) do form (a partir do canto dele; com `full_screen` e `span_monitors`, do retângulo de todos os monitores), e uma imagem do tamanho do form em pixels (o print da tela) bate pixel a pixel. Mudar com a janela aberta não a move: o form passa a ter o tamanho dela na escala nova. |
 | `orientation` | Orientação | um de: `project`, `any`, `portrait`, `landscape`, `sensor_portrait`, `sensor_landscape` | Celular: a orientação da tela enquanto este form está à frente (`project`: a do projeto). Fechá-lo devolve a do form de baixo; mudar com o app aberto gira na hora. No desktop e no navegador, sem efeito. |
+| `bidi_mode` | Sentido do texto e do layout | um de: `inherit`, `left_to_right`, `right_to_left` | O sentido da leitura deste form (`right_to_left`: os encaixes, as filas e o começo dos textos do outro lado, como no árabe); o padrão segue o do app. |
+
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `client_width` | número | A largura da área cliente: no Aylis, o `width` do form já é a área de dentro, sem a moldura e a barra de título do sistema. |
+| `client_height` | número | A altura da área cliente, sem a barra de título. |
 
 ## Eventos
 
@@ -159,7 +169,7 @@ impl FrmFormCloseQuery {
 |---|---|---|---|
 | `on_show` | o form abriu | — |  |
 | `on_window_created` | — | — |  |
-| `on_close` | o form fechou | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
 | `on_close_query` | o form vai fechar: `Err` recusa (o X não fecha) | — | sim: `can_close` |
 | `on_back` | a tecla Voltar do celular, no form do topo: responda `handled` (ou `Err`) quando o app tratar (voltar a tela de dentro); sem isso, o de sempre | — | sim: `handled` |
 | `on_activate` | — | — |  |
@@ -191,8 +201,9 @@ E o handler, um método do form (`self.Form1` já é um `Form`):
 ```rust
 impl FrmPrincipal {
     pub fn form1_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Form1.caption(ui);
-        self.Form1.set_caption(ui, format!("{atual}!"));
+        let client_width = self.Form1.client_width(ui);
+        let client_height = self.Form1.client_height(ui);
+        println!("client_width: {client_width}, client_height: {client_height}");
     }
 }
 ```

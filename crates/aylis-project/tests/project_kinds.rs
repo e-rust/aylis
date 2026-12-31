@@ -135,7 +135,7 @@ fn each_kind_offers_its_own_classes() {
         for class in ["Button", "DataGrid", "Timer", "HttpClient", "McpServer"] {
             assert!(kind.offers_class(class), "{class} no {kind:?}");
         }
-        for class in ["ApiServer", "ApiTable", "ApiOpenId", "Database", "SqliteDriver"] {
+        for class in ["ApiServer", "ApiTable", "ApiOpenId", "Database", "FirebirdDriver", "OracleDriver", "SqliteDriver"] {
             assert!(!kind.offers_class(class), "{class} no {kind:?}");
         }
         assert!(!kind.serves_api());

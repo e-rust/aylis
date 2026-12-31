@@ -396,6 +396,9 @@ pub struct Form {
     /// projeto). Fechá-lo devolve a do form de baixo; mudar com o app aberto gira na hora. No
     /// desktop e no navegador, sem efeito.
     pub orientation: aylis_core::FormOrientation,
+    /// O sentido da leitura deste form (`right_to_left`: os encaixes, as filas e o começo dos
+    /// textos do outro lado, como no árabe); o padrão segue o do app.
+    pub bidi_mode: aylis_core::BidiMode,
     /// Onde o form fica embutido (um painel, uma faixa de abas...); vazio: na janela dele.
     /// Mudar com o app rodando entra ou sai: aberto numa janela, ela some sem fechar o form
     /// (`on_dock`); solto, ele volta a ter janela, com o tamanho de antes (`on_undock`). Numa
@@ -571,7 +574,12 @@ impl Form {
             dockable: false,
             docked_in: None,
             undocked_size: None,
+            bidi_mode: Default::default(),
         }
+    }
+
+    fn apply_bidi(&mut self, _name: &str) {
+        self.base.set_bidi_mode(self.bidi_mode);
     }
 }
 
@@ -671,10 +679,12 @@ impl Component for Form {
         frame_rate: f32 => "Behavior",
         max_paint_rate: f32 => "Behavior",
         orientation: aylis_core::FormOrientation => "Layout",
+        bidi_mode: aylis_core::BidiMode => "Layout",
         host: Option<ComponentId> => "Behavior",
         dockable: bool => "Behavior";
         events: on_show: (), on_window_created: (), on_close: (), on_close_query, on_back, on_activate: (), on_deactivate: (), on_minimize: (), on_restore: (), on_navigate: String, on_gpu_change: String, on_dock: Option<ComponentId>, on_undock: (), on_files_drop: Vec<String>, on_view_change: String, on_topmost_lost: TopmostLost, on_scale_change: f64, on_monitor_change: i64, on_resize_end: (), on_visibility_change: aylis_core::FormVisibility, on_safe_area_change: aylis_core::Bounds;
-        computed: client_width: f32 => client_width / set_client_width, client_height: f32 => client_height / set_client_height
+        computed: client_width: f32 => client_width / set_client_width, client_height: f32 => client_height / set_client_height;
+        on_set: apply_bidi
     }
 
     fn methods(&self) -> &'static [aylis_core::MethodInfo] {
@@ -685,6 +695,8 @@ impl Component for Form {
             MethodInfo::new("flash", &[PropKind::Bool, PropKind::Int], None).params(&["critical", "count"]),
             MethodInfo::new("stop_attention", &[], None),
             MethodInfo::new("bring_to_front", &[], None),
+            // O fim do login: o sistema pergunta se guarda a senha (`save`), ou não oferece nada.
+            MethodInfo::new("finish_autofill", &[PropKind::Bool], None).params(&["save"]),
             MethodInfo::new("set_activation_token", &[PropKind::String], None).params(&["token"]),
             MethodInfo::new("window_scale", &[], Some(PropKind::Float)),
             MethodInfo::new("pointer_over", &[], Some(PropKind::Bool)),
@@ -714,6 +726,11 @@ impl Component for Form {
                 // O `monitor` acompanha: a tela cheia ligada depois vai para este monitor.
                 self.monitor = index;
                 ctx.ui.window_command(ctx.id, aylis_core::WindowCommand::MoveToMonitor(index as usize));
+                Ok(aylis_core::PropValue::Null)
+            }
+            "finish_autofill" => {
+                let save = args.first().and_then(|v| v.to_bool().ok()).ok_or("finish_autofill pede se o login foi aceito")?;
+                ctx.ui.finish_autofill(ctx.id, save);
                 Ok(aylis_core::PropValue::Null)
             }
             // Lugar e tamanho em pixels físicos, a partir do canto do monitor.
@@ -2785,15 +2802,22 @@ pub struct ProgressBar {
     pub max: f32,
     /// Cor da barra; vazio: o token `primary` do tema.
     pub color: Option<Color>,
+    /// Sem saber quanto falta: um trecho da barra anda sem parar, e o `value` não conta. Anima só
+    /// enquanto aparece.
+    pub indeterminate: bool,
 }
 
 impl Default for ProgressBar {
     fn default() -> Self {
-        Self { base: ControlBase::new(200.0, 8.0), value: 0.0, min: 0.0, max: 100.0, color: None }
+        Self { base: ControlBase::new(200.0, 8.0), value: 0.0, min: 0.0, max: 100.0, color: None, indeterminate: false }
     }
 }
 
 impl ProgressBar {
+    /// O trecho que anda no `indeterminate`: a parte da barra que ele ocupa e o tempo da volta (s).
+    const SLICE: f32 = 0.35;
+    const TURN: f64 = 1.6;
+
     /// Fração preenchida, de 0 a 1.
     pub fn fraction(&self) -> f32 {
         if self.max > self.min { ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0) } else { 0.0 }
@@ -2803,7 +2827,7 @@ impl ProgressBar {
 impl Component for ProgressBar {
     // O valor só muda a pintura: não refaz o layout da tela.
     fn paint_only_property(&self, name: &str) -> bool {
-        matches!(name, "value")
+        matches!(name, "value" | "indeterminate")
     }
 
     leaf_control!("ProgressBar");
@@ -2813,13 +2837,14 @@ impl Component for ProgressBar {
         min: f32 => "Data",
         max: f32 => "Data",
         color: Option<Color> => "Appearance",
+        indeterminate: bool => "Appearance",
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         let radius = ctx.style.radius.min(r.height / 2.0);
         canvas.fill_rect(r, radius, &Brush::Solid(ctx.style.fill));
-        let width = r.width * self.fraction();
+        let width = r.width * if self.indeterminate { Self::SLICE } else { self.fraction() };
         if width > 0.0 {
             // As variantes `success`, `danger` e `warning` mudam a cor da barra.
             let token = match ctx.variant() {
@@ -2829,9 +2854,20 @@ impl Component for ProgressBar {
                 _ => "primary",
             };
             let color = self.color.unwrap_or_else(|| ctx.theme.color(token));
-            let bar = RectF::new(r.x, r.y, width.max(radius * 2.0), r.height);
+            let mut bar = RectF::new(r.x, r.y, width.max(radius * 2.0), r.height);
+            canvas.save();
+            if self.indeterminate {
+                // Entra por um lado e sai pelo outro; no designer, parado no meio.
+                let turn = if ctx.design { 0.5 } else { (ctx.time / Self::TURN).fract() as f32 };
+                bar.x = r.x - bar.width + (r.width + bar.width) * turn;
+                canvas.clip_round_rect(r, radius);
+                if !ctx.design {
+                    ctx.request_frame();
+                }
+            }
             canvas.fill_rect(bar, radius, &Brush::Solid(color));
             crate::looks::paint_progress_gloss(canvas, ctx, bar);
+            canvas.restore();
         }
     }
 }
@@ -2856,6 +2892,35 @@ impl aylis_core::LayoutHooks for Frame {
     /// O conteúdo que entra prende o `form` (veja o `set_prop`).
     fn tracks_children(&self) -> bool {
         true
+    }
+
+    fn measures_client(&self) -> bool {
+        true
+    }
+
+    /// `auto_size`: a altura que o form de dentro pede. Ele ocupa a área toda (`client`), e a
+    /// conta dos contêineres não o media: o frame ficava com altura 0.
+    fn auto_height(&self, ui: &aylis_core::Ui, id: aylis_core::ComponentId, width: f32) -> Option<f32> {
+        let visible = |c: &&aylis_core::ComponentId| ui.control(**c).is_some_and(|cb| cb.visible());
+        let mut children = ui.children(id).iter().filter(visible);
+        let (&form, None) = (children.next()?, children.next()) else { return None };
+        let inner = ui.control(form).filter(|cb| cb.align() == aylis_core::Align::Client && !cb.auto_size())?;
+        let (pad, m) = (self.base.padding(), inner.margins());
+        let docked = ui.content_height(form, (width - pad.horizontal() - m.horizontal()).max(0.0))?;
+        // Os soltos do form vão até a borda de baixo de cada um. O que acompanha a altura do form
+        // (o memo no meio, o botão preso embaixo) não diz quanto ele pede: vale a do frame.
+        let (mut bottom, mut follows) = (0.0f32, false);
+        for &c in ui.children(form) {
+            let Some(cb) = ui.control(c).filter(|cb| cb.visible()) else { continue };
+            match cb.align() {
+                aylis_core::Align::None if cb.anchors().contains(aylis_core::Anchors::BOTTOM) => follows = true,
+                aylis_core::Align::None => bottom = bottom.max(cb.top() + cb.height() + inner.padding().bottom),
+                aylis_core::Align::Client if !cb.auto_size() => follows = true,
+                _ => {}
+            }
+        }
+        let content = docked.max(bottom) + pad.vertical() + m.vertical();
+        Some(if follows { content.max(self.base.height()) } else { content })
     }
 }
 

@@ -41,9 +41,8 @@ E o handler, um método do form (`self.ListHeader1` já é um `ListHeader`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn list_header1_sort(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ListHeader1.sort_part(ui);
-        self.ListHeader1.set_sort_part(ui, format!("{atual}!"));
+    pub fn list_header1_sort(&mut self, _ui: &mut Ui, _sender: crate::generated::ListHeader, valor: String) {
+        println!("{valor}");
     }
 }
 ```

@@ -20,8 +20,8 @@ Lê códigos de barras e QR Codes numa imagem ou ao vivo: `scan(image)` devolve 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_scanned` | — | — |  |
-| `on_error` | — | — |  |
+| `on_scanned` | a leitura da imagem terminou, com os códigos achados | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.BarcodeScanner1` já é um `BarcodeScanne
 
 ```rust
 impl FrmPrincipal {
-    pub fn barcode_scanner1_scanned(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.BarcodeScanner1.live(ui);
-        self.BarcodeScanner1.set_live(ui, !atual);
+    pub fn barcode_scanner1_scanned(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("BarcodeScanner1: on_scanned");
     }
 }
 ```

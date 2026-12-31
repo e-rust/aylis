@@ -17,7 +17,7 @@ Consulta e pede as permissões do aparelho (câmera, microfone, localização, n
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_result` | — | — |  |
+| `on_result` | o usuário respondeu o pedido: cada permissão com a resposta | — |  |
 
 ## Em código
 
@@ -31,8 +31,8 @@ E o handler, um método do form (`self.Permissions1` já é um `Permissions`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn permissions1_result(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.Permissions1;
+    pub fn permissions1_result(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Permissions1: on_result");
     }
 }
 ```

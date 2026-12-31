@@ -16,7 +16,7 @@ Arquivos para colar ou soltar em outro programa sem gravá-los antes: o app diz 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -30,8 +30,8 @@ E o handler, um método do form (`self.VirtualFiles1` já é um `VirtualFiles`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn virtual_files1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.VirtualFiles1;
+    pub fn virtual_files1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::VirtualFiles, valor: String) {
+        println!("{valor}");
     }
 }
 ```

@@ -13,11 +13,21 @@ O sensor de proximidade (o rosto encostado no telefone): `near` e `distance` (cm
 | `active` | Ativo | lógico | Lê o sensor de proximidade; desligado, para. |
 | `interval` | Intervalo | número | De quanto em quanto tempo lê, em segundos. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `near` | lógico | Algo está perto da tela (o rosto, numa ligação). |
+| `distance` | número | A distância até o que está na frente, em centímetros (muitos aparelhos só dizem perto ou longe). |
+| `available` | lógico | O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_change` | algo chegou perto do aparelho ou se afastou, ou o `available` mudou | — |  |
 
 ## Em código
 
@@ -32,8 +42,10 @@ E o handler, um método do form (`self.ProximitySensor1` já é um `ProximitySen
 ```rust
 impl FrmPrincipal {
     pub fn proximity_sensor1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ProximitySensor1.active(ui);
-        self.ProximitySensor1.set_active(ui, !atual);
+        let near = self.ProximitySensor1.near(ui);
+        let distance = self.ProximitySensor1.distance(ui);
+        let available = self.ProximitySensor1.available(ui);
+        println!("near: {near}, distance: {distance}, available: {available}");
     }
 }
 ```

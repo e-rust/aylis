@@ -37,9 +37,8 @@ E o handler, um método do form (`self.EventRecorder1` já é um `EventRecorder`
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EventRecorder1.active(ui);
-        self.EventRecorder1.set_active(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("EventRecorder1: on_show");
     }
 }
 ```

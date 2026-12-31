@@ -100,9 +100,8 @@ E o handler, um método do form (`self.Stepper1` já é um `Stepper`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn stepper1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Stepper1.step(ui);
-        self.Stepper1.set_step(ui, atual + 1);
+    pub fn stepper1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Stepper, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

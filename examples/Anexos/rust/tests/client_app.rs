@@ -88,7 +88,7 @@ fn the_screen_uses_the_api_by_the_generated_client() {
     wait(theirs, "a outra tela", |ui| text(ui, "lblSituacao", "text") == "0 anexos");
     let shared = dir.join("da outra tela.txt");
     std::fs::write(&shared, "oi").unwrap();
-    fire(theirs, "dlgEnviar", "on_select", &EventArgs::Text(shared.display().to_string()));
+    fire(theirs, "dlgEnviar", "on_select", &EventArgs::List(vec![shared.display().to_string()]));
     wait(theirs, "o envio da outra", |ui| text(ui, "lblSituacao", "text") == "1 anexos");
     wait(ui, "o aviso do envio", |ui| text(ui, "lstAnexos", "items").contains("da outra tela.txt"));
     set(theirs, "lstAnexos", "item_index", 0);
@@ -99,7 +99,7 @@ fn the_screen_uses_the_api_by_the_generated_client() {
     // O que o diálogo de arquivos entrega. Um nome com tudo o que um endereço estranha.
     let file = dir.join("ação & nota #1.txt");
     std::fs::write(&file, "olá").unwrap();
-    fire(ui, "dlgEnviar", "on_select", &EventArgs::Text(file.display().to_string()));
+    fire(ui, "dlgEnviar", "on_select", &EventArgs::List(vec![file.display().to_string()]));
     wait(ui, "o envio", |ui| text(ui, "lblSituacao", "text") == "1 anexos");
     assert!(text(ui, "lstAnexos", "items").contains("ação & nota #1.txt   (4 bytes, de admin)"), "{}", text(ui, "lstAnexos", "items"));
 
@@ -111,7 +111,7 @@ fn the_screen_uses_the_api_by_the_generated_client() {
     wait(ui, "a mensagem", |ui| text(ui, "lstConversa", "items").contains("admin: chegou?"));
 
     let copy = dir.join("copia.txt");
-    fire(ui, "dlgBaixar", "on_select", &EventArgs::Text(copy.display().to_string()));
+    fire(ui, "dlgBaixar", "on_select", &EventArgs::List(vec![copy.display().to_string()]));
     wait(ui, "o download", |ui| text(ui, "lblSituacao", "text").starts_with("Gravado"));
     assert_eq!(std::fs::read_to_string(&copy).unwrap(), "olá");
 

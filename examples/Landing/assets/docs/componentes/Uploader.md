@@ -2,7 +2,7 @@
 
 ![Uploader](img/Uploader.png)
 
-O envio de arquivos (`QUploader`): o cabeçalho com o título, o "+" (escolher, ou soltar arquivos em cima) e o "enviar"; embaixo, os arquivos com o tamanho e a barra de progresso. O envio é do app: `on_upload` traz os arquivos (`;`) e o app vai pondo o andamento em `progress` (uma fração de 0 a 1 por arquivo, `0.5;1`).
+O envio de arquivos (`QUploader`): o cabeçalho com o título, o "+" (escolher, ou soltar arquivos em cima) e o "enviar"; embaixo, os arquivos com o tamanho e a barra de progresso. O envio é do app: `on_upload` traz os arquivos (`;`) e o app vai pondo o andamento em `progress` (uma fração de 0 a 1 por arquivo, `0.5;1`). Tirar um arquivo (no x dele ou no de limpar tudo) dispara o `on_remove` com o caminho, antes do `on_change`: o app apaga o que já tinha enviado.
 
 **Paleta:** Quasar · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -35,6 +35,7 @@ O envio de arquivos (`QUploader`): o cabeçalho com o título, o "+" (escolher, 
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
 | `on_upload` | — | — |  |
+| `on_remove` | — | Ao remover |  |
 
 ## Em código
 
@@ -50,7 +51,7 @@ E o handler, um método do form (`self.Uploader1` já é um `Uploader`):
 impl FrmPrincipal {
     pub fn uploader1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Uploader1.title(ui);
-        self.Uploader1.set_title(ui, format!("{atual}!"));
+        println!("{atual}");
     }
 }
 ```

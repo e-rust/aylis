@@ -104,11 +104,18 @@ impl FrmDataNavigatorGuard {
 
 ## Propriedades
 
+### Aparência
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `visible_buttons` | Botões visíveis | vários de: `first`, `prior`, `next`, `last`, `insert`, `delete`, `edit`, `post`, `cancel`, `refresh` | Os botões que aparecem, sempre na ordem de sempre; vazio (o padrão): todos, menos o `refresh`. O `refresh` (atualizar) dispara o `on_refresh`, em que o app busca os dados de novo; ele fica desligado durante uma edição. |
+
 ### Comportamento
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `confirm_delete` | Confirmar exclusão | lógico | O "Excluir" pergunta antes (ligado por padrão). O `press`(Self::press) chamado por código não pergunta. |
+| `hints` | Dica nos botões | lógico | Mostra o nome do botão que está embaixo do mouse ("Primeiro", "Gravar"), na língua do app, no lugar da `hint` do navegador. |
 
 ### Dados
 
@@ -121,7 +128,8 @@ impl FrmDataNavigatorGuard {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `before_action` | — | Antes da ação | sim (recusar com a exceção) |
-| `on_error` | — | — |  |
+| `on_refresh` | — | Ao atualizar |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -135,9 +143,8 @@ E o handler, um método do form (`self.DataNavigator1` já é um `DataNavigator`
 
 ```rust
 impl FrmPrincipal {
-    pub fn data_navigator1_before_action(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DataNavigator1.confirm_delete(ui);
-        self.DataNavigator1.set_confirm_delete(ui, !atual);
+    pub fn data_navigator1_before_action(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DataNavigator1: before_action");
     }
 }
 ```

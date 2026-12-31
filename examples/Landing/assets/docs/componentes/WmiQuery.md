@@ -21,13 +21,24 @@ Consulta o WMI: `query` em WQL (`SELECT Name, Size, FreeSpace FROM Win32_Logical
 |---|---|---|---|
 | `data_set` | Conjunto de dados | componente | O `ClientDataSet` que recebe as linhas. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `busy` | lógico | A consulta está em andamento. |
+| `row_count` | inteiro | Quantas linhas a última consulta trouxe. |
+| `result` | texto | As linhas da última consulta, em JSON (uma lista de objetos). |
+| `last_event` | texto | O último evento da assinatura, em JSON. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_done` | — | — |  |
-| `on_event` | — | — |  |
-| `on_error` | — | — |  |
+| `on_done` | a consulta do `execute_async` terminou, com o número de linhas | — |  |
+| `on_event` | chegou um evento do WMI, em JSON | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -41,9 +52,8 @@ E o handler, um método do form (`self.WmiQuery1` já é um `WmiQuery`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn wmi_query1_done(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WmiQuery1.namespace(ui);
-        self.WmiQuery1.set_namespace(ui, format!("{atual}!"));
+    pub fn wmi_query1_done(&mut self, _ui: &mut Ui, _sender: crate::generated::WmiQuery, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

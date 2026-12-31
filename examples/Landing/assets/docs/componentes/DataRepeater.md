@@ -52,11 +52,19 @@ Lista virtual de registros: `data_source` dá a quantidade e os valores; `item_b
 | `item_aspect_ratio` | Proporção do item | número | A altura de cada item pela largura dele (0 = desligada, vale o `item_height`): a largura dividida pela altura, como o `aspect_ratio` (`1.7778` = 16:9). Só na vertical; um tamanho próprio (`sizes`, o sizer, o medido) vence. |
 | `item_extra_height` | Altura extra do item | número | Com `item_aspect_ratio`, a altura fixa somada à da proporção: o rodapé com o nome. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `scroll_offset` | número | Quanto a lista está rolada, em pontos. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 | `on_bind` | — | — |  |
 | `on_load_more` | — | — |  |
 | `on_load_previous` | — | — |  |
@@ -79,9 +87,8 @@ E o handler, um método do form (`self.DataRepeater1` já é um `DataRepeater`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn data_repeater1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DataRepeater1.move_cursor(ui);
-        self.DataRepeater1.set_move_cursor(ui, !atual);
+    pub fn data_repeater1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::DataRepeater, valor: String) {
+        println!("{valor}");
     }
 }
 ```

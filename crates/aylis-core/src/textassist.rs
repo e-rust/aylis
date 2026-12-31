@@ -57,6 +57,12 @@ pub trait TextAssist {
     fn available(&self) -> bool {
         true
     }
+    /// O que deu errado no [`prepare`](Self::prepare) (o dicionário que falta, o arquivo
+    /// quebrado), uma vez por idioma: o [`Ui::text_assist`] pega, escreve no console e dispara o
+    /// `on_error` do provedor.
+    fn take_error(&mut self) -> Option<String> {
+        None
+    }
 }
 
 /// O motor de um provedor do corretor, o mesmo para todos os campos ligados a ele.
@@ -170,6 +176,7 @@ impl Ui {
     /// nenhum motor.
     pub fn text_assist(&mut self, provider: Option<ComponentId>, language: &str) -> Option<Assist<'_>> {
         let mut engines: Vec<SharedAssist> = Vec::new();
+        let mut owners: Vec<ComponentId> = Vec::new();
         let mut system = provider.is_none();
         let mut owner = None;
         let mut seen: Vec<ComponentId> = Vec::new();
@@ -185,6 +192,7 @@ impl Ui {
                     if let Some(engine) = p.engine() {
                         owner.get_or_insert(id);
                         engines.push(engine);
+                        owners.push(id);
                     }
                     match p.fallback() {
                         SpellFallback::None => {}
@@ -196,17 +204,28 @@ impl Ui {
                 _ => system = true,
             }
         }
+        let poster = self.poster();
         let services = self.services_mut();
         let resources = services.resources.as_deref();
-        for engine in &engines {
+        for (engine, &owner) in engines.iter().zip(&owners) {
             if let Ok(mut engine) = engine.try_borrow_mut() {
                 engine.prepare(resources, language);
+                if let Some(error) = engine.take_error() {
+                    crate::stderr_line!("aylis: {error}");
+                    // Depois: quem pede a correção está pintando ou tratando uma tecla.
+                    poster.post(move |ui| {
+                        ui.fire(owner, "on_error", &crate::EventArgs::Text(error));
+                    });
+                }
             }
         }
         let mut open_end = false;
         let system = match services.text_assist.as_deref_mut().filter(|_| system) {
             Some(engine) => {
                 engine.prepare(resources, language);
+                if let Some(error) = engine.take_error() {
+                    crate::stderr_line!("aylis: {error}");
+                }
                 Some(engine)
             }
             None => {

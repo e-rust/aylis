@@ -109,9 +109,8 @@ E o handler, um método do form (`self.Switch1` já é um `Switch`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn switch1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Switch1.text(ui);
-        self.Switch1.set_text(ui, format!("{atual}!"));
+    pub fn switch1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Switch, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

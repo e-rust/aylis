@@ -20,17 +20,26 @@ Uma conexão WebSocket (componente não visual) com reconexão. `active` liga (f
 | `connect_timeout` | Tempo limite para conectar | duração (ms) | O prazo para abrir, em milissegundos. |
 | `max_message_size` | Maior mensagem | inteiro | A maior mensagem aceita, em bytes (acima disso a conexão fecha com 1009). |
 | `allow_insecure` | Aceitar sem TLS | lógico | Aceita `ws://` sem TLS para fora deste computador. |
+| `queue_while_connecting` | Guardar ao conectar | lógico | Guarda o que for mandado enquanto conecta ou espera para reconectar, e manda depois do `on_open`, na ordem. Guarda até `max_message_size` bytes; daí em diante recusa. |
 | `provider` | Provedor | componente | O provedor (vazio: o do Aylis). |
+
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `connected` | lógico | A conexão está aberta. |
 
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_open` | — | — |  |
-| `on_message` | — | — |  |
-| `on_binary` | — | — |  |
-| `on_close` | o form fechou | — |  |
-| `on_error` | — | — |  |
+| `on_open` | a conexão abriu | Ao abrir |  |
+| `on_message` | chegou uma mensagem de texto | — |  |
+| `on_binary` | chegou uma mensagem binária | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -45,8 +54,8 @@ E o handler, um método do form (`self.WebSocketClient1` já é um `WebSocketCli
 ```rust
 impl FrmPrincipal {
     pub fn web_socket_client1_open(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WebSocketClient1.url(ui);
-        self.WebSocketClient1.set_url(ui, format!("{atual}!"));
+        let connected = self.WebSocketClient1.connected(ui);
+        println!("connected: {connected}");
     }
 }
 ```

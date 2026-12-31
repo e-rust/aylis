@@ -255,6 +255,8 @@ impl Ui {
         let full = RectF::from_size(size);
         let mut area = full.deflate(padding).deflate(cb.safe_area);
         let scales = (cb.text_scale, cb.spacing_scale);
+        let bidi = cb.bidi_mode != BidiMode::Inherit;
+        self.bidi_used |= bidi;
         let children = self.children(id).to_vec();
         // As escalas da vista do form valem para todos os controles dele (um form embutido
         // com vistas próprias usa as dele).
@@ -1052,7 +1054,7 @@ impl Ui {
     ) -> bool {
         let root = self.root_of(id);
         let mut above = Some(id);
-        let mut pending = self.layout_dirty || self.dirty_forms.contains(&root) || (self.rtl && delta.x != 0.0);
+        let mut pending = self.layout_dirty || self.dirty_forms.contains(&root) || (delta.x != 0.0 && self.is_mirrored(id));
         while let Some(a) = above {
             pending |= self.dirty_parts.contains(&a);
             above = self.parent(a);
@@ -1151,6 +1153,28 @@ impl Ui {
     }
 }
 
+/// O sentido da leitura de um form ou de um contêiner (o `bidi_mode`): com `right_to_left`, os
+/// encaixes, o fluxo dos filhos e o alinhamento do começo (`leading`) ficam do outro lado, como
+/// no árabe e no hebraico.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BidiMode {
+    /// O do pai; no form, o do app ([`Ui::set_right_to_left`], que segue o idioma).
+    #[default]
+    Inherit,
+    LeftToRight,
+    RightToLeft,
+}
+
+impl crate::prop::PropEnum for BidiMode {
+    const NAMES: &'static [&'static str] = &["inherit", "left_to_right", "right_to_left"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Inherit, Self::LeftToRight, Self::RightToLeft].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// Os idiomas escritos da direita para a esquerda (árabe, hebraico, persa, urdu...).
 pub fn is_right_to_left_language(code: &str) -> bool {
     let base = code.split(['-', '_']).next().unwrap_or("").to_lowercase();
@@ -1174,20 +1198,28 @@ impl Ui {
         self.rtl
     }
 
-    /// O controle está espelhado: a interface está e nem ele nem um pai pediu para ficar
-    /// da esquerda para a direita.
+    /// O controle está espelhado: o sentido dele ou do pai mais próximo que escolheu um
+    /// ([`ControlBase::set_bidi_mode`], [`ControlBase::set_keep_left_to_right`]); sem nenhum, o
+    /// da interface.
     pub fn is_mirrored(&self, id: ComponentId) -> bool {
-        if !self.rtl {
+        if !self.rtl && !self.bidi_used {
             return false;
         }
         let mut current = Some(id);
         while let Some(c) = current {
-            if self.cb(c).is_some_and(|cb| cb.keep_left_to_right) {
-                return false;
+            if let Some(cb) = self.cb(c) {
+                if cb.keep_left_to_right {
+                    return false;
+                }
+                match cb.bidi_mode {
+                    BidiMode::Inherit => {}
+                    BidiMode::LeftToRight => return false,
+                    BidiMode::RightToLeft => return true,
+                }
             }
             current = self.parent(c);
         }
-        true
+        self.rtl
     }
 
     /// O desenho e o mouse do próprio controle espelhados (os campos de texto, não).

@@ -156,6 +156,8 @@ fn rail_side_sheet_page_control_and_up_down() {
 fn wheel_picker_snaps_to_the_middle_row() {
     let (mut ui, f) = setup("iOS 26 Light");
     let w = ui.add(WheelPicker::default(), f);
+    ui.set_prop(w, "items", ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]).unwrap();
+    ui.set_prop(w, "item_index", 9i64).unwrap();
     place(&mut ui, w, 0.0, 0.0, 200.0, 180.0);
     let changes = log(&mut ui, w, "on_change");
     ui.layout();

@@ -77,6 +77,7 @@ impl FrmMarkdownPreview {
 |---|---|---|---|
 | `highlight_mode` | Modo de destaque | um de: `phrase`, `words` | Como o `highlight` acha o texto: a frase inteira ou cada termo. |
 | `selectable` | Selecionável | lógico | O texto pode ser selecionado e copiado (o padrão). Desligado: sem seleção e sem foco. |
+| `tab_to_links` | Tab pelos links | lógico | O Tab passa pelos links do texto antes de sair do controle, e o Enter abre o que está com o foco. Desligado (o padrão): o Tab vai direto para o próximo controle. |
 | `spans` | Trechos com estilo | lista de textos (`["a", "b"]`) | Os esquemas de link que viram trecho com estilo (`mention` em `[Ana](mention:42)`): o estilo `Markdown.mention` do tema, e o clique dispara `on_span_click`. |
 | `code_renderers` | Desenhistas de bloco | lista de textos (`["a", "b"]`) | As linguagens que o app desenha (`["mermaid", "plantuml"]`): o bloco vira a área de um componente filho do `Markdown` (o primeiro filho no primeiro desses blocos, e assim por diante), na altura do componente. |
 | `csv_separator` | Separador do CSV | um de: `auto`, `comma`, `semicolon`, `tab` | O separador das colunas na prévia dos blocos `csv` (`auto`: achado pelo texto). |
@@ -116,9 +117,8 @@ E o handler, um método do form (`self.Markdown1` já é um `Markdown`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn markdown1_link(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Markdown1.text(ui);
-        self.Markdown1.set_text(ui, format!("{atual}!"));
+    pub fn markdown1_link(&mut self, _ui: &mut Ui, _sender: crate::generated::Markdown, valor: String) {
+        println!("{valor}");
     }
 }
 ```

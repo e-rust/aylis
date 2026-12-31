@@ -13,11 +13,20 @@ O sensor de luz ambiente: `lux`.
 | `active` | Ativo | lógico | Lê a luz ambiente; desligado, para. |
 | `interval` | Intervalo | número | De quanto em quanto tempo lê, em segundos. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `lux` | número | A luz do ambiente, em lux. |
+| `available` | lógico | O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_change` | a luz do ambiente mudou, ou o `available` mudou | — |  |
 
 ## Em código
 
@@ -32,8 +41,9 @@ E o handler, um método do form (`self.LightSensor1` já é um `LightSensor`):
 ```rust
 impl FrmPrincipal {
     pub fn light_sensor1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LightSensor1.active(ui);
-        self.LightSensor1.set_active(ui, !atual);
+        let lux = self.LightSensor1.lux(ui);
+        let available = self.LightSensor1.available(ui);
+        println!("lux: {lux}, available: {available}");
     }
 }
 ```

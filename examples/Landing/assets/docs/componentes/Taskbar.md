@@ -41,9 +41,8 @@ E o handler, um método do form (`self.Taskbar1` já é um `Taskbar`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn taskbar1_button(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Taskbar1.value(ui);
-        self.Taskbar1.set_value(ui, atual + 10.0);
+    pub fn taskbar1_button(&mut self, _ui: &mut Ui, _sender: crate::generated::Taskbar, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

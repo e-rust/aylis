@@ -32,9 +32,8 @@ E o handler, um método do form (`self.LoadingIndicator1` já é um `LoadingIndi
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LoadingIndicator1.contained(ui);
-        self.LoadingIndicator1.set_contained(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("LoadingIndicator1: on_show");
     }
 }
 ```

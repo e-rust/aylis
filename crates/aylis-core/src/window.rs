@@ -110,6 +110,10 @@ pub enum WindowCommand {
     UpdateCursorConfine,
     /// O `window_opacity` do form mudou: a janela inteira (com a moldura) fica translúcida.
     UpdateOpacity,
+    /// Abre o menu da janela do sistema (restaurar, mover, tamanho, minimizar, maximizar,
+    /// fechar) no ponto (x, y) do form: a barra de título própria (`TitleBar.window_menu`).
+    /// Windows e Wayland; nos outros, sem efeito (o X11 e o macOS não deixam o app abri-lo).
+    ShowMenu(i32, i32),
 }
 
 impl Ui {

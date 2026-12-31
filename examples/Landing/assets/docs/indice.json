@@ -1352,8 +1352,20 @@
           "arquivo": "componentes/AylisWebSocketProvider.md"
         },
         {
+          "titulo": "CalamineSheets",
+          "arquivo": "componentes/CalamineSheets.md"
+        },
+        {
           "titulo": "CsvProvider",
           "arquivo": "componentes/CsvProvider.md"
+        },
+        {
+          "titulo": "FirebirdDriver",
+          "arquivo": "componentes/FirebirdDriver.md"
+        },
+        {
+          "titulo": "HayroPdf",
+          "arquivo": "componentes/HayroPdf.md"
         },
         {
           "titulo": "HunspellSpellChecker",
@@ -1384,8 +1396,20 @@
           "arquivo": "componentes/OfficeConverter.md"
         },
         {
+          "titulo": "OfficeText",
+          "arquivo": "componentes/OfficeText.md"
+        },
+        {
+          "titulo": "OracleDriver",
+          "arquivo": "componentes/OracleDriver.md"
+        },
+        {
           "titulo": "PostgresDriver",
           "arquivo": "componentes/PostgresDriver.md"
+        },
+        {
+          "titulo": "RxingProvider",
+          "arquivo": "componentes/RxingProvider.md"
         },
         {
           "titulo": "SqlServerDriver",

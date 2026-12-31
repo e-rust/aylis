@@ -51,6 +51,10 @@ fn received(args: &PushNotificationReceivedEventArgs) {
 }
 
 impl PushService for WnsPush {
+    fn needs_polling(&self) -> bool {
+        false
+    }
+
     fn available(&self) -> bool {
         packaged()
     }

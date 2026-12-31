@@ -312,7 +312,7 @@ pub fn set_language(ui: &mut Ui, state: &Shared, code: &str) {
     crate::lang::apply(ui, crate::lang::resolve(code));
 }
 
-fn save_config(state: &Shared) {
+pub(crate) fn save_config(state: &Shared) {
     let recent: Vec<String> = state.borrow().recent.iter().map(|p| p.display().to_string()).collect();
     update_config("recent", serde_json::json!(recent));
 }
@@ -483,6 +483,11 @@ pub use aylis_designer::project_tools::{form_file_in, new_source, new_source_pat
 use aylis_designer::project::{module_layouts, project_themes};
 
 pub fn new_project(ui: &mut Ui, state: &Shared, ids: &Ids) {
+    new_project_in(ui, state, ids, false);
+}
+
+/// O assistente do projeto novo; com `in_group`, o criado entra no grupo aberto.
+pub fn new_project_in(ui: &mut Ui, state: &Shared, ids: &Ids, in_group: bool) {
     let ids = *ids;
     let start = state.borrow().project.as_ref().and_then(|p| p.dir().parent().map(Path::to_path_buf)).or_else(|| {
         std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(|h| PathBuf::from(h).join("Documents"))
@@ -497,7 +502,11 @@ pub fn new_project(ui: &mut Ui, state: &Shared, ids: &Ids) {
             Ok(project) => {
                 // Criado aqui: confiável sem perguntar.
                 let _ = aylis_tools::trust::trust(&project.dir());
-                open_project(ui, &state2, &ids, &project.path)
+                if in_group {
+                    crate::group::add(ui, &state2, &ids, &project.path);
+                } else {
+                    open_project(ui, &state2, &ids, &project.path)
+                }
             }
             Err(e) => state2.borrow_mut().status = format!("⚠ {e}"),
         }
@@ -508,11 +517,11 @@ pub fn new_project(ui: &mut Ui, state: &Shared, ids: &Ids) {
 pub fn open_project_dialog(state: &Shared, ids: &Ids) {
     let (state2, ids) = (state.clone(), *ids);
     spawn(state, async move {
-        let file = crate::files::AsyncFileDialog::new().add_filter("Projeto do Aylis", &[aylis_project::EXTENSION]).pick_file().await;
+        let file = crate::files::AsyncFileDialog::new().add_filter("Projeto ou grupo do Aylis", &[aylis_project::EXTENSION, aylis_project::group::GROUP_EXTENSION]).pick_file().await;
         if let Some(file) = file {
             let path = file.path().to_path_buf();
             let state3 = state2.clone();
-            state2.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| open_project(ui, &state3, &ids, &path)));
+            state2.borrow_mut().after_task = Some(Box::new(move |ui: &mut Ui| open_recent(ui, &state3, &ids, &path)));
         }
     });
 }
@@ -521,6 +530,11 @@ pub fn open_project_dialog(state: &Shared, ids: &Ids) {
 pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     // O caminho sem "..": os pontos de parada e as janelas de código comparam por ele.
     let path = &crate::debugger::norm(path);
+    // Do grupo aberto: ele fica ativo, e os outros continuam.
+    if state.borrow().group.as_ref().is_some_and(|g| g.projects.iter().any(|p| aylis_tools::instances::same_path(&crate::debugger::norm(p), path))) {
+        crate::group::activate(ui, state, ids, path);
+        return;
+    }
     let mut project = match Project::open(path) {
         Ok(p) => p,
         // De um aylis anterior: a IDE não abre (só o próprio formato), mas oferece converter
@@ -546,27 +560,18 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     };
     // Outro projeto: o que era do anterior sai (as abas de código, as mensagens, o servidor de
     // linguagem); o mesmo projeto de novo fica como está.
-    let other = state.borrow().project.as_ref().is_some_and(|p| !aylis_tools::instances::same_path(&p.path, path));
+    let other = state.borrow().group.is_some() || state.borrow().project.as_ref().is_some_and(|p| !aylis_tools::instances::same_path(&p.path, path));
     if other && !leave_project(ui, state) {
         return;
     }
     crate::host::prefetch_gpu_adapters();
     crate::aylis_version::hold(&mut project);
-    let main = project.main_form.clone();
-    let doc = project_document(&project, &main, None);
+    let doc = main_document(&project);
     let mut st = state.borrow_mut();
+    st.forget_group();
     st.close_all();
     match doc {
-        Ok(mut doc) => {
-            // O tema do projeto (o do app rodando) manda, e o resolvido já diz se é claro ou
-            // escuro: `"dark"`, `"Aylis Dark"`, `"Material 3 Dark"`, `themes/noobs-dark.json`.
-            // Antes, só o `"Aylis Dark"`/`"Aylis Light"` e os arquivos contavam: com `"dark"`
-            // valia a escolha anterior da IDE, e o form abria claro no designer com o app escuro
-            // (relatório de 21/11).
-            let dark = project_theme_is_dark(&project, &doc);
-            doc.set_dark(dark);
-            st.doc = doc;
-        }
+        Ok(doc) => st.doc = doc,
         Err(e) => st.status = format!("⚠ {e}"),
     }
     st.status = format!("Projeto {} aberto", project.name);
@@ -586,6 +591,18 @@ pub fn open_project(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
     }
     // Um projeto de fora pergunta antes de rodar qualquer coisa dele.
     crate::trust::check(ui, state, ids, &dir);
+}
+
+/// O form principal do projeto, no designer. O tema do projeto (o do app rodando) manda, e o resolvido
+/// já diz se é claro ou escuro: `"dark"`, `"Aylis Dark"`, `"Material 3 Dark"`,
+/// `themes/noobs-dark.json`. Antes, só o `"Aylis Dark"`/`"Aylis Light"` e os arquivos contavam: com
+/// `"dark"` valia a escolha anterior da IDE, e o form abria claro no designer com o app escuro
+/// (relatório de 21/11).
+pub(crate) fn main_document(project: &Project) -> Result<Document, String> {
+    let mut doc = project_document(project, &project.main_form, None)?;
+    let dark = project_theme_is_dark(project, &doc);
+    doc.set_dark(dark);
+    Ok(doc)
 }
 
 /// O form do projeto abre escuro no designer: o tema resolvido do projeto (o que o app usa) é
@@ -622,17 +639,20 @@ pub fn leave_project(ui: &mut Ui, state: &Shared) -> bool {
     true
 }
 
-/// Fecha o projeto. `false`: há algo alterado sem salvar (o aviso está na barra de estado).
+/// Fecha o projeto (com um grupo aberto, o grupo inteiro). `false`: há algo alterado sem salvar (o
+/// aviso está na barra de estado).
 pub fn close_project(ui: &mut Ui, state: &Shared) -> bool {
     if !leave_project(ui, state) {
         return false;
     }
     let mut st = state.borrow_mut();
+    let group = st.group.is_some();
+    st.forget_group();
     st.project = None;
     st.restricted = false;
     st.close_all();
     st.home = true;
-    st.status = "Projeto fechado".into();
+    st.status = if group { "Grupo fechado".into() } else { "Projeto fechado".into() };
     true
 }
 
@@ -1412,7 +1432,9 @@ pub fn open_recent(ui: &mut Ui, state: &Shared, ids: &Ids, path: &Path) {
         crate::packagesview::install_file(ui, state, ids, path);
         return;
     }
-    if path.extension().is_some_and(|e| e == aylis_project::EXTENSION) {
+    if aylis_project::group::is_group(path) {
+        crate::group::open(ui, state, ids, path);
+    } else if path.extension().is_some_and(|e| e == aylis_project::EXTENSION) {
         open_project(ui, state, ids, path);
     } else {
         open_form_path(state, path);
@@ -1547,26 +1569,6 @@ pub fn save_modified_forms(state: &Shared) -> usize {
     save_forms(state, false)
 }
 
-/// Passa a array as listas com `;` dos forms que não estão abertos (e dos abertos sem mudança, que
-/// o Salvar não regrava). Uma vez por projeto aberto: lê todos os forms.
-fn convert_old_lists(st: &mut crate::state::State) -> Result<(), String> {
-    let Some(project) = st.project.as_ref() else { return Ok(()) };
-    if st.lists_converted.as_ref() == Some(&project.path) {
-        return Ok(());
-    }
-    let found = aylis_project::lists::convert_project(project)?;
-    let changed: std::collections::HashSet<PathBuf> = found.iter().map(|l| project.file(&l.file)).collect();
-    st.lists_converted = Some(project.path.clone());
-    // O que está na memória já tem o array: a mudança do arquivo não é de outro programa.
-    let active = std::iter::once(&mut st.doc);
-    for doc in active.chain(st.tabs.iter_mut().flatten()) {
-        if let Some(path) = doc.path.as_ref().filter(|p| changed.contains(*p)) {
-            doc.disk = aylis_project::FileStamp::read(path);
-        }
-    }
-    Ok(())
-}
-
 /// Salva as abas modificadas. Com `project`, também o projeto, os ícones e as animações;
 /// sem, só se algum form foi salvo (o F12 não regrava o `.aylisproj` à toa).
 fn save_forms(state: &Shared, project: bool) -> usize {
@@ -1608,11 +1610,6 @@ fn save_forms(state: &Shared, project: bool) -> usize {
     }
     sync_form_name(&mut st);
     refresh_frames(&mut st);
-    if project {
-        if let Err(e) = convert_old_lists(&mut st) {
-            errors.push(e);
-        }
-    }
     if let Some(project) = st.project.as_ref().filter(|_| project || saved > 0) {
         if let Err(e) = project.save() {
             errors.push(e);
@@ -1626,7 +1623,9 @@ fn save_forms(state: &Shared, project: bool) -> usize {
             }
         }
     }
-    st.status = match (errors.first(), unsaved) {
+    // Os outros projetos do grupo. O form novo de um deles conta no aviso, e não impede executar o ativo.
+    let parked_unsaved = crate::group::save_parked(&mut st, &mut errors);
+    st.status = match (errors.first(), unsaved + parked_unsaved) {
         (Some(e), _) => format!("⚠ {e}"),
         (None, 0) => "Tudo salvo".into(),
         (None, n) => format!("Salvo; {n} form(s) novo(s) ainda sem arquivo (use Salvar)"),

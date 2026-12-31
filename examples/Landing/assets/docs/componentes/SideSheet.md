@@ -20,6 +20,8 @@ Folha lateral (o "side sheet" do Material 3): um contêiner à direita com títu
 |---|---|---|---|
 | `open` | Aberto | lógico | Aberta (visível); o botão de fechar desliga. |
 | `light_dismiss` | Fecha com clique fora | lógico | Aberta, fecha também com o clique fora dela (a folha modal); o Esc fecha sempre que o foco está nela. Desligado por padrão. |
+| `modal` | Modal | lógico | Aberta, fica por cima do form inteiro, com o fundo escurecido, em vez de encaixada ao lado do conteúdo (o que está atrás não recebe o clique nem o foco). Com `light_dismiss`, o clique no fundo e o Esc fecham. |
+| `animated` | Animado | lógico | Entra e sai deslizando. |
 
 ### Posição e tamanho
 
@@ -31,7 +33,7 @@ Folha lateral (o "side sheet" do Material 3): um contêiner à direita com títu
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_close` | o form fechou | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
 
 ## Em código
 

@@ -29,9 +29,9 @@ As tags de um arquivo ou de um player, com provedor. Não visual.
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_loaded` | — | — |  |
-| `on_probe` | — | — |  |
-| `on_error` | — | — |  |
+| `on_loaded` | a leitura do `source` terminou: o título, o artista, a duração e a capa já valem | — |  |
+| `on_probe` | o `probe` de um arquivo terminou, com os dados dele | — |  |
+| `on_error` | o arquivo não pôde ser lido, com o motivo | Ao falhar |  |
 
 ## Em código
 
@@ -46,8 +46,8 @@ E o handler, um método do form (`self.MediaInfo1` já é um `MediaInfo`):
 ```rust
 impl FrmPrincipal {
     pub fn media_info1_loaded(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.MediaInfo1.file(ui);
-        self.MediaInfo1.set_file(ui, format!("{atual}!"));
+        let atual = self.MediaInfo1.title(ui);
+        self.MediaInfo1.set_title(ui, format!("{atual}!"));
     }
 }
 ```

@@ -541,6 +541,7 @@ Section "Aylis IDE e Rust (obrigatório)" SecIde
   ; Os arquivos do aylis abrem com dois cliques (só deste usuário, sem administrador): o projeto,
   ; o pacote de componentes (instala), a gravação de uso e o relato de problema (os visualizadores).
   !insertmacro AylisFileType "aylisproj" "aylis.Projeto" "Projeto do Aylis"
+  !insertmacro AylisFileType "aylisgroup" "aylis.Grupo" "Grupo de projetos do Aylis"
   !insertmacro AylisFileType "aylispkg" "aylis.Pacote" "Pacote de componentes do Aylis"
   !insertmacro AylisFileType "aylisrec" "aylis.Gravacao" "Gravação de uso da IDE do Aylis"
   !insertmacro AylisFileType "aylisreport" "aylis.Relato" "Relato de problema do Aylis"
@@ -686,6 +687,7 @@ Section "Uninstall"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "Software\Aylis"
   !insertmacro AylisFileTypeRemove "aylisproj" "aylis.Projeto"
+  !insertmacro AylisFileTypeRemove "aylisgroup" "aylis.Grupo"
   !insertmacro AylisFileTypeRemove "aylispkg" "aylis.Pacote"
   !insertmacro AylisFileTypeRemove "aylisrec" "aylis.Gravacao"
   !insertmacro AylisFileTypeRemove "aylisreport" "aylis.Relato"

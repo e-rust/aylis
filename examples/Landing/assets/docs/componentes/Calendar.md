@@ -84,6 +84,8 @@ impl FrmCalendarDelivery {
 |---|---|---|---|
 | `range` | Intervalo de datas | lógico | Intervalo (o `v-date-picker` com `multiple="range"`): o 1º clique é `date`, o 2º `end_date`; `on_change` recebe `início;fim`. |
 | `month_mode` | Escolhendo o mês | lógico | Escolhe o mês (o `v-month-picker`): `date` fica no dia 1. |
+| `min` | Mínimo | data (ISO, `2026-10-24`) | O primeiro dia que se escolhe (ISO); os de antes ficam apagados. Vazio = sem limite. |
+| `max` | Máximo | data (ISO, `2026-10-24`) | O último dia que se escolhe (ISO); os de depois ficam apagados. Vazio = sem limite. |
 
 ### Dados
 
@@ -111,9 +113,8 @@ E o handler, um método do form (`self.Calendar1` já é um `Calendar`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn calendar1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Calendar1.range(ui);
-        self.Calendar1.set_range(ui, !atual);
+    pub fn calendar1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Calendar1: on_change");
     }
 }
 ```

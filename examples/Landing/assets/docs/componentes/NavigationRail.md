@@ -2,7 +2,7 @@
 
 ![NavigationRail](img/NavigationRail.png)
 
-Trilho de navegação (o "navigation rail" do Material 3, para telas largas): ícones com o nome embaixo, o escolhido com a pílula; um FAB opcional em cima (`fab_icon`, `on_fab`). `item_index`, `on_change`. Com o foco, ↑/↓ e Home/End trocam de destino.
+Trilho de navegação (o "navigation rail" do Material 3, para telas largas): ícones com o nome embaixo, o escolhido com a pílula; um FAB opcional em cima (`fab_icon`, `on_fab`). `item_index`, `on_change`. Com o foco, ↑/↓ e Home/End trocam de destino. Os destinos que não cabem na altura rolam com a roda (ou o dedo), com o botão parado.
 
 **Paleta:** Layouts · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -41,9 +41,8 @@ E o handler, um método do form (`self.NavigationRail1` já é um `NavigationRai
 
 ```rust
 impl FrmPrincipal {
-    pub fn navigation_rail1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.NavigationRail1.item_index(ui);
-        self.NavigationRail1.set_item_index(ui, atual + 1);
+    pub fn navigation_rail1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::NavigationRail, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

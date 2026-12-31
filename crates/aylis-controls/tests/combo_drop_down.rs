@@ -126,7 +126,7 @@ fn the_bar_is_painted_only_when_the_list_scrolls() {
         let (mut ui, form, combo) = combo_at(10.0);
         ui.set_prop(combo, "drop_down_count", count).unwrap();
         if !items.is_empty() {
-            ui.set_prop(combo, "items", items).unwrap();
+            ui.set_prop(combo, "items", aylis_core::texts(items.chars().map(String::from))).unwrap();
         }
         open(&mut ui, form, combo);
         let list = popup(&mut ui, form);
@@ -145,6 +145,6 @@ fn the_bar_is_painted_only_when_the_list_scrolls() {
     };
     let (thumb, track) = paint(5, "");
     assert_ne!(thumb, track, "o polegar em cima, a calha vazia embaixo");
-    let (top, bottom) = paint(10, "a;b;c;d;e");
+    let (top, bottom) = paint(10, "abcde");
     assert_eq!(top, bottom, "todas à vista: sem barra");
 }

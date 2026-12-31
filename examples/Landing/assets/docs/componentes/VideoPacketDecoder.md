@@ -20,9 +20,9 @@ Decodifica o H.264, o H.265 e o AV1 que o app recebe por pacotes, numa thread pr
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_start` | — | — |  |
-| `on_keyframe_needed` | — | — |  |
-| `on_error` | — | — |  |
+| `on_start` | o primeiro quadro foi decodificado | — |  |
+| `on_keyframe_needed` | a imagem se perdeu: peça um quadro inteiro a quem manda o vídeo | — |  |
+| `on_error` | os pacotes não puderam ser decodificados, com o motivo | Ao falhar |  |
 
 ## Em código
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.VideoPacketDecoder1` já é um `VideoPack
 
 ```rust
 impl FrmPrincipal {
-    pub fn video_packet_decoder1_start(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.VideoPacketDecoder1.low_latency(ui);
-        self.VideoPacketDecoder1.set_low_latency(ui, !atual);
+    pub fn video_packet_decoder1_start(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("VideoPacketDecoder1: on_start");
     }
 }
 ```

@@ -39,9 +39,8 @@ E o handler, um método do form (`self.BlockEditor1` já é um `BlockEditor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn block_editor1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.BlockEditor1.placeholder(ui);
-        self.BlockEditor1.set_placeholder(ui, format!("{atual}!"));
+    pub fn block_editor1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("BlockEditor1: on_change");
     }
 }
 ```

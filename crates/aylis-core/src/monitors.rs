@@ -56,6 +56,67 @@ pub struct VideoMode {
     pub refresh_hz: f64,
 }
 
+/// Os modos de vídeo de um monitor: uma lista (`iter`, `len`, `[i]`) que o sistema só lê quando
+/// alguém a pede. No Windows são centenas de perguntas ao driver, que às vezes demora segundos, e
+/// quase nenhum app usa os modos.
+#[derive(Clone, Default)]
+pub struct VideoModes(std::sync::Arc<LazyModes>);
+
+#[derive(Default)]
+struct LazyModes {
+    list: std::sync::OnceLock<Vec<VideoMode>>,
+    read: Option<Box<dyn Fn() -> Vec<VideoMode> + Send + Sync>>,
+}
+
+impl VideoModes {
+    /// Os modos que `read` dá, lidos na primeira vez que forem pedidos.
+    pub fn lazy(read: impl Fn() -> Vec<VideoMode> + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(LazyModes { list: Default::default(), read: Some(Box::new(read)) }))
+    }
+}
+
+impl From<Vec<VideoMode>> for VideoModes {
+    fn from(list: Vec<VideoMode>) -> Self {
+        Self(std::sync::Arc::new(LazyModes { list: list.into(), read: None }))
+    }
+}
+
+impl std::ops::Deref for VideoModes {
+    type Target = [VideoMode];
+
+    fn deref(&self) -> &[VideoMode] {
+        self.0.list.get_or_init(|| self.0.read.as_ref().map(|read| read()).unwrap_or_default())
+    }
+}
+
+impl<'a> IntoIterator for &'a VideoModes {
+    type Item = &'a VideoMode;
+    type IntoIter = std::slice::Iter<'a, VideoMode>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// Compara sem ler: os ainda não pedidos não fazem diferença.
+impl PartialEq for VideoModes {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.0.list.get(), other.0.list.get()) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }
+    }
+}
+
+impl std::fmt::Debug for VideoModes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0.list.get() {
+            Some(list) => list.fmt(f),
+            None => f.write_str("(não lidos)"),
+        }
+    }
+}
+
 /// Um monitor.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Monitor {
@@ -84,10 +145,38 @@ pub struct Monitor {
     pub scale: f64,
     /// A taxa de atualização (0 = o sistema não diz, como no navegador).
     pub refresh_hz: f64,
-    pub modes: Vec<VideoMode>,
+    /// Os modos de vídeo que ele aceita, lidos só quando pedidos.
+    pub modes: VideoModes,
 }
 
 impl Monitor {
+    /// Os campos que mudaram desde `before` (sem os modos), para o registro.
+    pub fn changes(&self, before: &Monitor) -> Vec<&'static str> {
+        let rect = |m: &Monitor| (m.x, m.y, m.width, m.height);
+        [
+            ("name", self.name != before.name),
+            ("device", self.device != before.device),
+            ("device_path", self.device_path != before.device_path),
+            ("primary", self.primary != before.primary),
+            ("bounds", rect(self) != rect(before)),
+            ("work_area", self.work_area() != before.work_area()),
+            ("scale", self.scale != before.scale),
+            ("refresh_hz", self.refresh_hz != before.refresh_hz),
+        ]
+        .into_iter()
+        .filter_map(|(name, changed)| changed.then_some(name))
+        .collect()
+    }
+
+    /// Aproveita os modos já conhecidos quando é o mesmo aparelho, no mesmo tamanho e taxa: uma
+    /// área útil ou escala diferente não relê nada.
+    pub fn keep_modes(&mut self, before: &Monitor) {
+        let key = |m: &Monitor| (m.device.clone(), m.device_path.clone(), m.width, m.height, m.refresh_hz);
+        if key(self) == key(before) {
+            self.modes = before.modes.clone();
+        }
+    }
+
     /// A área útil, em pixels físicos: `(x, y, largura, altura)`.
     pub fn work_area(&self) -> (i32, i32, u32, u32) {
         (self.work_x, self.work_y, self.work_width, self.work_height)

@@ -6,7 +6,7 @@ use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
 use aylis_core::messages::t;
 use aylis_core::{
     Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx,
-    PointF, PointerEvent, RectF, Stroke, Ui, properties,
+    PointF, PointerEvent, PropEnum, RectF, Stroke, Ui, properties,
 };
 use aylis_data::{DataEvent, DataMessage, DataSource, data_set, view};
 
@@ -22,10 +22,27 @@ pub enum NavButton {
     Edit,
     Post,
     Cancel,
+    /// Atualizar: só aparece quando o `visible_buttons` o pede.
+    Refresh,
+}
+
+/// Os botões que o navegador mostra (`visible_buttons`).
+pub type NavButtons = aylis_core::providers::EnumSet<NavButton>;
+
+impl PropEnum for NavButton {
+    const NAMES: &'static [&'static str] = &["first", "prior", "next", "last", "insert", "delete", "edit", "post", "cancel", "refresh"];
+
+    fn from_index(index: usize) -> Option<Self> {
+        Self::ALL.get(index).copied()
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
 }
 
 impl NavButton {
-    pub const ALL: [NavButton; 9] = [
+    pub const ALL: [NavButton; 10] = [
         NavButton::First,
         NavButton::Prior,
         NavButton::Next,
@@ -35,20 +52,21 @@ impl NavButton {
         NavButton::Edit,
         NavButton::Post,
         NavButton::Cancel,
+        NavButton::Refresh,
     ];
 
     /// O nome do botão no `before_action` (`"first"`, `"post"`...).
     pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    /// O grupo do botão (um traço separa os grupos): andar, mudar, gravar e atualizar.
+    fn group(self) -> u8 {
         match self {
-            NavButton::First => "first",
-            NavButton::Prior => "prior",
-            NavButton::Next => "next",
-            NavButton::Last => "last",
-            NavButton::Insert => "insert",
-            NavButton::Delete => "delete",
-            NavButton::Edit => "edit",
-            NavButton::Post => "post",
-            NavButton::Cancel => "cancel",
+            NavButton::First | NavButton::Prior | NavButton::Next | NavButton::Last => 0,
+            NavButton::Insert | NavButton::Delete | NavButton::Edit => 1,
+            NavButton::Post | NavButton::Cancel => 2,
+            NavButton::Refresh => 3,
         }
     }
 
@@ -64,6 +82,7 @@ impl NavButton {
             NavButton::Edit => "Editar",
             NavButton::Post => "Gravar",
             NavButton::Cancel => "Cancelar",
+            NavButton::Refresh => "Atualizar",
         })
     }
 }
@@ -94,24 +113,59 @@ pub struct DataNavigator {
     /// O "Excluir" pergunta antes (ligado por padrão). O [`press`](Self::press)
     /// chamado por código não pergunta.
     pub confirm_delete: bool,
+    /// Os botões que aparecem, sempre na ordem de sempre; vazio (o padrão): todos, menos o
+    /// `refresh`. O `refresh` (atualizar) dispara o `on_refresh`, em que o app busca os dados de
+    /// novo; ele fica desligado durante uma edição.
+    pub visible_buttons: NavButtons,
+    /// Mostra o nome do botão que está embaixo do mouse ("Primeiro", "Gravar"), na língua do
+    /// app, no lugar da `hint` do navegador.
+    pub hints: bool,
     state: NavState,
     hovered: Option<usize>,
     pressed: Option<usize>,
     /// O botão escolhido pelo teclado.
     focused: usize,
+    /// A `hint` do app, enquanto a do botão está no lugar dela.
+    own_hint: Option<String>,
 }
 
 impl Default for DataNavigator {
     fn default() -> Self {
-        let mut base = ControlBase::new(NavButton::ALL.len() as f32 * 34.0, 32.0);
+        let mut base = ControlBase::new(9.0 * 34.0, 32.0);
         base.set_cursor(CursorShape::Pointer);
-        Self { base, data_source: None, confirm_delete: true, state: NavState::default(), hovered: None, pressed: None, focused: 0 }
+        Self { base, data_source: None, confirm_delete: true, visible_buttons: NavButtons::default(), hints: false, state: NavState::default(), hovered: None, pressed: None, focused: 0, own_hint: None }
     }
 }
 
 impl DataNavigator {
     pub fn new(data_source: ComponentId) -> Self {
         Self { data_source: Some(data_source), ..Default::default() }
+    }
+
+    /// Os botões que aparecem, na ordem.
+    pub fn buttons(&self) -> Vec<NavButton> {
+        let all = self.visible_buttons.is_empty();
+        NavButton::ALL.into_iter().filter(|&b| if all { b != NavButton::Refresh } else { self.visible_buttons.contains(b) }).collect()
+    }
+
+    /// A dica do botão em cima do qual o mouse está (`hints`), ou a do app de volta.
+    fn update_hint(&mut self) {
+        let caption = self.hovered.filter(|_| self.hints).and_then(|i| self.buttons().get(i).copied()).map(NavButton::caption);
+        match caption {
+            Some(caption) => {
+                if self.own_hint.is_none() {
+                    self.own_hint = Some(self.base.hint().to_string());
+                }
+                if self.base.hint() != caption {
+                    self.base.set_hint(caption);
+                }
+            }
+            None => {
+                if let Some(own) = self.own_hint.take() {
+                    self.base.set_hint(own);
+                }
+            }
+        }
     }
 
     fn data_set(&self, ui: &Ui) -> Option<ComponentId> {
@@ -158,18 +212,24 @@ impl DataNavigator {
             NavButton::Insert => !s.read_only && !s.editing,
             NavButton::Delete | NavButton::Edit => !s.read_only && !s.empty && !s.editing,
             NavButton::Post | NavButton::Cancel => s.editing,
+            NavButton::Refresh => !s.editing,
         }
     }
 
     fn index_at(&self, x: f32) -> Option<usize> {
-        let width = self.base.bounds().width / NavButton::ALL.len() as f32;
-        (x >= 0.0 && width > 0.0).then(|| (x / width) as usize).filter(|&i| i < NavButton::ALL.len())
+        let count = self.buttons().len();
+        let width = self.base.bounds().width / count as f32;
+        (x >= 0.0 && width > 0.0).then(|| (x / width) as usize).filter(|&i| i < count)
     }
 
     /// Executa a ação de um botão (também pode ser chamado por código).
     pub fn press(&mut self, ui: &mut Ui, id: ComponentId, button: NavButton) {
         self.refresh(ui);
         if !self.is_enabled(button) {
+            return;
+        }
+        if button == NavButton::Refresh {
+            ui.queue_event(id, "on_refresh", EventArgs::None);
             return;
         }
         let Some(ds) = self.data_set(ui) else { return };
@@ -183,7 +243,7 @@ impl DataNavigator {
             NavButton::Delete => ds.delete(),
             NavButton::Edit => ds.edit(),
             NavButton::Post => ds.post(),
-            NavButton::Cancel => ds.cancel(),
+            NavButton::Cancel | NavButton::Refresh => ds.cancel(),
         };
         if let Err(e) = result {
             ui.queue_event(id, "on_error", EventArgs::Text(e.message));
@@ -246,8 +306,10 @@ impl Component for DataNavigator {
 
     properties! {
         data_source: Option<ComponentId> => "Data",
-        confirm_delete: bool => "Behavior";
-        events: before_action, on_error: String
+        confirm_delete: bool => "Behavior",
+        visible_buttons: NavButtons => "Appearance",
+        hints: bool => "Behavior";
+        events: before_action, on_refresh: (), on_error: String
     }
 
     fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
@@ -265,6 +327,16 @@ impl Component for DataNavigator {
             self.refresh(ctx.ui);
             ctx.repaint();
         }
+        // Outros botões: o do teclado e o do mouse podem ter saído.
+        if name == "visible_buttons" {
+            self.focused = self.focused.min(self.buttons().len().saturating_sub(1));
+            self.hovered = None;
+            self.pressed = None;
+            ctx.repaint();
+        }
+        if matches!(name, "hints" | "visible_buttons") {
+            self.update_hint();
+        }
     }
 
     fn resized(&mut self, ctx: &mut EventCtx<'_>) {
@@ -272,7 +344,8 @@ impl Component for DataNavigator {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let last = NavButton::ALL.len() - 1;
+        let buttons = self.buttons();
+        let last = buttons.len() - 1;
         let focused = match event.key {
             Key::Left | Key::Up => self.focused.saturating_sub(1),
             Key::Right | Key::Down => (self.focused + 1).min(last),
@@ -281,7 +354,7 @@ impl Component for DataNavigator {
             Key::Enter | Key::Space => {
                 let id = ctx.id;
                 self.refresh(ctx.ui);
-                self.activate(ctx.ui, id, NavButton::ALL[self.focused]);
+                self.activate(ctx.ui, id, buttons[self.focused.min(last)]);
                 ctx.repaint();
                 ctx.set_handled();
                 return;
@@ -310,12 +383,14 @@ impl Component for DataNavigator {
         let hovered = self.index_at(event.position.x);
         if hovered != self.hovered {
             self.hovered = hovered;
+            self.update_hint();
             ctx.repaint();
         }
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
         self.hovered = None;
+        self.update_hint();
         ctx.repaint();
     }
 
@@ -338,10 +413,10 @@ impl Component for DataNavigator {
     }
 
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        if let Some(i) = self.pressed.take() {
+        if let Some((i, button)) = self.pressed.take().and_then(|i| Some((i, *self.buttons().get(i)?))) {
             let id = ctx.id;
             self.focused = i;
-            self.activate(ctx.ui, id, NavButton::ALL[i]);
+            self.activate(ctx.ui, id, button);
             ctx.repaint();
         }
         ctx.fire("on_click", EventArgs::None);
@@ -352,16 +427,17 @@ impl Component for DataNavigator {
         let theme = ctx.theme;
         canvas.fill_rect(r, 6.0, &Brush::Solid(theme.color("surface")));
         canvas.stroke_rect(r, 6.0, &Stroke::new(theme.color("border"), 1.0));
-        let width = r.width / NavButton::ALL.len() as f32;
+        let buttons = self.buttons();
+        let width = r.width / buttons.len() as f32;
         let state = self.state_of(ctx.ui);
-        for (i, &button) in NavButton::ALL.iter().enumerate() {
+        for (i, &button) in buttons.iter().enumerate() {
             let cell = RectF::new(r.x + i as f32 * width, r.y, width, r.height);
             let enabled = self.enabled_in(state, button);
             if enabled && self.hovered == Some(i) {
                 let overlay = if ctx.state.pressed && self.pressed == Some(i) { 0.16 } else { 0.08 };
                 canvas.fill_rect(cell.inflate(-3.0), 4.0, &Brush::Solid(theme.color("text").with_opacity(overlay)));
             }
-            if i == 4 || i == 7 {
+            if i > 0 && buttons[i - 1].group() != button.group() {
                 let x = cell.x.round() + 0.5;
                 canvas.draw_line(PointF::new(x, r.y + 6.0), PointF::new(x, r.bottom() - 6.0), &Stroke::new(theme.color("border"), 1.0));
             }
@@ -385,9 +461,10 @@ impl Component for DataNavigator {
 impl aylis_core::AccessibleItems for DataNavigator {
     fn access_items(&self, ui: &Ui, _: ComponentId) -> Vec<AccessItem> {
         let state = self.state_of(ui);
-        let width = self.base.bounds().width / NavButton::ALL.len() as f32;
+        let buttons = self.buttons();
+        let width = self.base.bounds().width / buttons.len() as f32;
         let height = self.base.bounds().height;
-        NavButton::ALL
+        buttons
             .iter()
             .enumerate()
             .map(|(i, &b)| {
@@ -400,7 +477,7 @@ impl aylis_core::AccessibleItems for DataNavigator {
     }
 
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, action: ItemAction) -> bool {
-        let Some(&button) = NavButton::ALL.get(index) else { return false };
+        let Some(&button) = self.buttons().get(index) else { return false };
         self.focused = index;
         if action == ItemAction::Click {
             self.refresh(ctx.ui);
@@ -458,6 +535,20 @@ fn draw_icon(canvas: &mut dyn Canvas, button: NavButton, c: PointF, color: Color
         NavButton::Cancel => {
             line(-4.5, -4.5, 4.5, 4.5);
             line(4.5, -4.5, -4.5, 4.5);
+        }
+        // Um círculo aberto com a ponta da seta, em segmentos.
+        NavButton::Refresh => {
+            let point = |step: usize| {
+                let a = (-40.0 + step as f32 * 28.0).to_radians();
+                (5.2 * a.cos(), 5.2 * a.sin())
+            };
+            for step in 0..10 {
+                let ((x1, y1), (x2, y2)) = (point(step), point(step + 1));
+                line(x1, y1, x2, y2);
+            }
+            let (x, y) = point(0);
+            line(x, y, x + 0.6, y - 4.0);
+            line(x, y, x - 4.0, y - 0.6);
         }
     }
 }

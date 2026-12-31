@@ -28,9 +28,8 @@ E o handler, um método do form (`self.CsvProvider1` já é um `CsvProvider`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CsvProvider1.separator(ui);
-        self.CsvProvider1.set_separator(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("CsvProvider1: on_show");
     }
 }
 ```

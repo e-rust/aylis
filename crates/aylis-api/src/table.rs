@@ -188,6 +188,8 @@ fn quote(dialect: &str, name: &str) -> String {
     match dialect {
         "mysql" => format!("`{}`", name.replace('`', "``")),
         "sqlserver" => format!("[{}]", name.replace(']', "]]")),
+        // O nome criado sem aspas está em maiúsculas no banco, e o `aylis-db` o devolve em minúsculas.
+        "firebird" | "oracle" if !name.chars().any(char::is_uppercase) => format!("\"{}\"", name.to_uppercase().replace('"', "\"\"")),
         _ => format!("\"{}\"", name.replace('"', "\"\"")),
     }
 }
@@ -360,7 +362,7 @@ impl Plan {
         let (limit, offset) = (request.required::<i64>("limit")?, request.required::<i64>("offset")?);
         // Um a mais, só para saber se há.
         let (count, skip) = (sql.param(DbValue::Int(limit + 1)), sql.param(DbValue::Int(offset)));
-        let page = if db.dialect() == "sqlserver" { format!("offset {skip} rows fetch next {count} rows only") } else { format!("limit {count} offset {skip}") };
+        let page = if matches!(db.dialect(), "sqlserver" | "firebird" | "oracle") { format!("offset {skip} rows fetch next {count} rows only") } else { format!("limit {count} offset {skip}") };
         let filter = if wheres.is_empty() { String::new() } else { format!(" where {}", wheres.join(" and ")) };
         sql.text = format!("{}{filter} order by {} {page}", self.select(&db, i, "")?, order.join(", "));
         let mut rows = sql.with(|text, params| db.query(text, params)).map_err(|e| refused(e, from_caller))?;
@@ -385,7 +387,8 @@ impl Plan {
         wheres.extend(self.key_is(db, i, key, "t0", &mut sql)?);
         let (hint, end) = match (lock, db.dialect()) {
             (true, "sqlserver") => (" with (updlock, rowlock)", ""),
-            (true, "postgres" | "mysql") => ("", " for update"),
+            (true, "postgres" | "mysql" | "oracle") => ("", " for update"),
+            (true, "firebird") => ("", " with lock"),
             // O SQLite já deixa um gravar por vez.
             _ => ("", ""),
         };
@@ -552,6 +555,8 @@ impl Plan {
         let marks: Vec<String> = new.into_iter().map(|(_, value)| sql.param(value)).collect();
         let (names, values) = match (names.is_empty(), dialect) {
             (true, "mysql") => ("()".to_string(), "values ()".to_string()),
+            // O Oracle não tem o `default values`: uma coluna qualquer com o padrão dela.
+            (true, "oracle") => (format!("({})", quote(dialect, generated.or(columns.all.first()).map_or("", String::as_str))), "values (default)".to_string()),
             (true, _) => (String::new(), "default values".to_string()),
             _ => (format!("({})", names.join(", ")), format!("values ({})", marks.join(", "))),
         };

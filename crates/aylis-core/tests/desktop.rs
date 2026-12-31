@@ -66,7 +66,7 @@ fn monitors() -> Vec<Monitor> {
         work_height: 2100,
         scale,
         refresh_hz: 60.0,
-        modes: Vec::new(),
+        modes: Default::default(),
     };
     vec![m("A", 0, 1.5, true), m("B", 3840, 2.0, false)]
 }

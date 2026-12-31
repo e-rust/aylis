@@ -182,17 +182,17 @@ pub mod prelude {
         BLOCK_PART, block_end, BlockEditor, Bluetooth, BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothValue, Bookmark, BorderStyle,
         BottomNavigation, BottomSheet, Breadcrumb, Button, ButtonGroup, Calendar, FolderChange, FolderChangeEvent, FolderChangeKind, FolderWatcher, HelperProcess, ProcessWatcher,
         CalendarEventClick, CalendarView, CALL_RECORD, Card, CaretStyle, Carousel, Chart, CHART_SERIES,
-        ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, Chip, ChipGroup,
+        ChartKind, ChartSync, ChatBubble, ChatMessage, ChatView, check_rules, CheckBox, CheckState, Chip, ChipGroup,
         Clipboard, CloseAction, CodeEditor, ColorEdit, COLOR_PICK, ColorPick, ColorPicker, ComboArrow, ComboBox, ComboSearch, CommandPalette, CrashReportEvent,
         Compass, confirm, confirm_with, confirm_with_icon, Conveyor, CropBox, CropSelection, CursorConfine, DataModule, DateEdit, DateTimeEdit,
-        Day, days_in_month, Diagnostic, DialogKind, DirectionPad, Divider, DlgKind, docking, DragImage,
+        Day, days_in_month, Diagnostic, DialDirection, DialogKind, DirectionPad, Divider, DlgKind, docking, DragImage,
         DrawMode, EasingEditor, Edit, ElectricalSymbol, EmergencyStop, EMOJI_HINT, emoji_groups, emoji_list, emoji_name, EmojiGroups, EmojiHint, EmojiInfo,
         EmojiPicker, EmptyState, EventCalendar, EventInterceptor, EventRecorder, ExceptionEvent, Expander,
         Fan, field, FileDropZone, FileInput, find_matches, FlowLayout, FlowMeter, fold, Form, format_time,
-        FormPosition, FpsMeter, Frame, FrameTimer, FrameView, FullScreenMode, Gamepad, GATT_CHARACTERISTIC,
+        FormPosition, FpsMeter, Frame, FrameTimer, FrameView, FullScreenMode, Gamepad, GAMEPAD_DEVICE, GamepadDevice, GATT_CHARACTERISTIC,
         Gauge, GraphSelection, GridLayout, GroupBox, HEADER_COLUMN, HOVER_WORD, HoverWord, hotkey_text,
         HotkeyEdit, IconPosition, IconView, image_list, IMAGE_LIST_ITEM, IMAGE_SIZE, ImageList, ImageView, ZoomBounds,
-        industrial, InnerLoading, InterceptScope, InputSimulator, Joystick, KeepAwake, KeyboardCapture, Kinder, Knob, Label, Layout,
+        industrial, InnerLoading, InterceptScope, InputSimulator, Joystick, JoystickPosition, KeepAwake, KeyboardCapture, Kinder, Knob, Label, Layout,
         LegendPosition, LevelMeter, LightSensor, LINE_COLOR, LineDirection, list_header, LIST_VIEW_ITEM, ListBox, LocalStorage,
         ListHeader, ListItem, ListAnchor, HighlightMode, ListOrientation, LoadMoreAt, ListView, LoadingIndicator, Location, LockScreen, looks,
         LowerPanel, MainMenu, Manometer, MAP_MARKER, MAP_POINT, MapView, markup_plain, markup_runs,
@@ -202,7 +202,7 @@ pub mod prelude {
         OptionGroup, OptionKind, OtpInput, PageControl, Pagination, paint_glass, paint_spinner, PaintCanvas, PAINT_CURSOR, PaintCursor,
         PaintTool, PAIRED_DEVICE, PALETTE_SELECTION, PaletteSelection, Panel, Parallax, parse_events,
         parse_filter, parse_hex, parse_shortcut, parse_time, PERMISSION_ANSWER, PERMISSION_REASON,
-        PERMISSION_RESULT, PermissionAnswer, PermissionResult, Permissions, Phone, Picture, PictureInPicture, Pipe, PointStyle,
+        PERMISSION_RESULT, PermissionAnswer, PermissionResult, Permissions, Phone, Picture, PictureInPicture, Pipe, PivotSeparator, PointStyle,
         Popover, PopoverPlacement, PopupEdit, PopupMenu, PropertyInspector, Port, Presence, ProgressBar, ProgressCircle, project,
         prompt, ProximitySensor, Pump, PUSH_BUTTON, PushButtons, PushNotifications, PushTrigger, quasar,
         RadioButton, RadioGroup, RangeSlider, Rating, RecordButton, recorder, Recording, RECORDING_EXTENSION,
@@ -236,7 +236,7 @@ pub mod prelude {
         FieldValue, GetTextRequest, MasterChange, ServerQuery, SetTextRequest,
     };
     #[cfg(feature = "dbcontrols")]
-    pub use aylis_dbcontrols::{BandKind, Column, ColumnKind, ColumnLayout, DBChart, DBImage, DataGrid, DataNavigator, DataRepeater, GridColumn, HorizontalWheel, NavButton};
+    pub use aylis_dbcontrols::{BandKind, Column, ColumnKind, ColumnLayout, DBChart, DBImage, DataGrid, DataNavigator, DataRepeater, GridColumn, HorizontalWheel, NavButton, NavButtons};
     #[cfg(feature = "media")]
     pub use aylis_core::platform::AudioContent;
     #[cfg(feature = "media")]
@@ -258,7 +258,7 @@ pub mod prelude {
     #[cfg(all(feature = "api", not(target_arch = "wasm32")))]
     pub use aylis_api::{ApiChange, ApiChangeKind, ApiFile, ApiMessage, ApiSocket, ApiSockets};
     #[cfg(feature = "db")]
-    pub use aylis_db::{Database, Db, DbError, DbErrorKind, DbIsolation, DbLog, DbPool, DbRow, DbStatementLog, DbTls, MySqlDriver, PostgresDriver, SqlServerDriver, SqliteDriver};
+    pub use aylis_db::{Database, Db, DbError, DbErrorKind, DbIsolation, DbLog, DbPool, DbRow, DbStatementLog, DbTls, FirebirdDriver, MySqlDriver, OracleDriver, PostgresDriver, SqlServerDriver, SqliteDriver};
     #[cfg(feature = "http")]
     pub use aylis_core::providers::{HttpRequest, HttpResponse};
     #[cfg(feature = "http")]
@@ -278,7 +278,7 @@ pub mod prelude {
     #[cfg(feature = "providers")]
     pub use aylis_providers::ml::{
         BarcodeScanner, CodeScanner, DecisionModel, DocumentScanner, EntityExtractor, FaceDetector, FaceMeshDetector, ImageDescriber, ImageLabeler, InkRecognizer,
-        LanguageAgent, LanguageIdentifier, LanguageModel, MlKitModels, MlKitOcr, MlKitProvider, ObjectDetector, OcrScript, PoseDetector, SelfieSegmenter, SmartReply,
+        LanguageAgent, LanguageIdentifier, LanguageModel, MlKitModels, MlKitOcr, MlKitProvider, ObjectDetector, OcrScript, PoseDetector, RxingProvider, SelfieSegmenter, SmartReply,
         SpeechRecognizer, SpeechSynthesizer, SpeechTranslator, SubjectSegmenter, TextEmbedder, TextProofreader, TextRewriter, TextSummarizer, Translator,
     };
     #[cfg(feature = "http")]
@@ -552,6 +552,7 @@ pub mod classes {
         #[cfg(feature = "providers")] TesseractOcr: aylis_providers::TesseractOcr => "Providers",
         #[cfg(feature = "providers")] MlKitOcr: aylis_providers::ml::MlKitOcr => "Providers",
         #[cfg(feature = "providers")] MlKitProvider: aylis_providers::ml::MlKitProvider => "Providers",
+        #[cfg(feature = "providers")] RxingProvider: aylis_providers::ml::RxingProvider => "Providers",
         #[cfg(feature = "providers")] BarcodeScanner: aylis_providers::ml::BarcodeScanner => "Machine Learning",
         #[cfg(feature = "providers")] FaceDetector: aylis_providers::ml::FaceDetector => "Machine Learning",
         #[cfg(feature = "providers")] FaceMeshDetector: aylis_providers::ml::FaceMeshDetector => "Machine Learning",
@@ -643,6 +644,8 @@ pub mod classes {
         #[cfg(feature = "db")] PostgresDriver: aylis_db::PostgresDriver => "Providers",
         #[cfg(feature = "db")] MySqlDriver: aylis_db::MySqlDriver => "Providers",
         #[cfg(feature = "db")] SqlServerDriver: aylis_db::SqlServerDriver => "Providers",
+        #[cfg(feature = "db")] FirebirdDriver: aylis_db::FirebirdDriver => "Providers",
+        #[cfg(feature = "db")] OracleDriver: aylis_db::OracleDriver => "Providers",
         #[cfg(feature = "db")] SqliteDriver: aylis_db::SqliteDriver => "Providers",
         #[cfg(feature = "http")] HttpClient: aylis_providers::net::HttpClient => "System",
         #[cfg(feature = "http")] EventStreamClient: aylis_providers::net::events::EventStreamClient => "System",

@@ -51,13 +51,13 @@ Na ordem, e o primeiro que tiver o arquivo com o hash certo vence:
    Desligada nas Opções (`package_official = off` no `tools.json`), para a empresa que só
    aceita as origens dela.
 
-5. **O espelho do Aylis** (`settings::AYLIS_MIRROR`, a pasta do Drive do autor), junto da
-   origem oficial e com a mesma chave: só para os arquivos que o Aylis monta e que não têm
-   fabricante (veja "Pacote feito pelo Aylis" abaixo). O que tem fabricante nunca pergunta a
+5. **O espelho do Aylis** (`settings::AYLIS_MIRROR`, a pasta do Drive do autor), com a mesma chave
+   da origem oficial: a reserva dos arquivos que o Aylis monta, que desde a 0.35.0 vêm da release do
+   `aylis-tool` no GitHub (veja "Pacote feito pelo Aylis" abaixo). O que tem fabricante nunca pergunta a
    ele. Para baixar **tudo** dele (uma rede que bloqueia os fabricantes e libera o Drive),
    ponha o link da pasta como espelho nas Opções (aba Pacotes) ou em
    `aylis-tool packages sources --add-mirror <link>`. A pasta guarda o `pacotes.json` e os
-   arquivos do `pack`; os dois feitos pelo Aylis não podem sair dela.
+   arquivos do `pack`.
 
 Decidido pelo autor em 20/11, mudando a decisão de 12/11 (que não usava a URL oficial e tinha
 como espelho padrão uma pasta do Google Drive): "eu não queria depender do meu google drive.. foi
@@ -78,12 +78,16 @@ ao lado do instalador numa máquina sem internet, ou para um espelho da empresa.
 
 O download respeita o proxy do sistema e tem prazo; um erro diz qual arquivo, de onde e por quê.
 
-**Pacote feito pelo Aylis.** O que não tem origem oficial leva, no lugar da `url`, o comando que
-o gera (`"built": "aylis-tool skia-android"`): o `pack` o leva do cache, e o `packages update`
-o pula (o comando grava o hash). É o `skia-android-armv7`: o Skia do Android de 32 bits, que o
-projeto do Skia não publica pronto (o publicar com `armeabi-v7a` o instala).
+**Pacote feito pelo Aylis.** O que não tem fabricante leva o comando que o gera
+(`"built": "aylis-tool skia-android"`) e, na `url`, a release do `aylis-tool` no GitHub com o arquivo
+anexado: o `packages update` o pula, porque o comando grava o hash e o endereço. É o `skia-android-armv7`: o Skia do Android de 32 bits, que o
+projeto do Skia não publica pronto (o publicar com `armeabi-v7a` o instala). E o
+`skia-windows-static` (`aylis-tool skia-static`, uns 12 minutos): o Skia do Windows com o runtime do
+Visual C++ dentro, instalado ao publicar com essa opção e o Skia no lugar do Direct2D.
 
-Quem distribui roda o comando, depois o `pack`, e sobe o arquivo com os outros.
+Quem distribui roda o comando e anexa o arquivo à release da versão do `aylis-tool` que está no
+`Cargo.toml`. As versões seguintes continuam apontando para ela, até o arquivo ser refeito: por isso,
+uma release com esses arquivos não se apaga.
 
 **O WiX** é o pacote `wix`: o `.nupkg` da ferramenta do .NET, extraído, roda com `dotnet wix.dll`
 (o .NET do pacote `dotnet` ou o instalado). A verificação de ambiente instala o pacote, sem o

@@ -12,7 +12,8 @@ use crate::leaf_control;
 /// gira um arco verde em volta (o arquivo ainda está sendo fechado) e ignora o clique;
 /// `countdown` > 0 mostra os segundos no meio e um anel âmbar que esvazia
 /// (`countdown_fraction` de 1 a 0). Desabilitado (`enabled: false`) fica cinza.
-/// `on_click` no clique.
+/// `on_click` no clique. O tema troca as cores com `record`, `record_hover`, `record_idle`,
+/// `record_idle_hover` e `level_warning` (a contagem).
 pub struct RecordButton {
     pub base: ControlBase,
     /// Gravando: o ponto vira o quadrado de parar e o brilho pulsa.
@@ -101,14 +102,16 @@ impl Component for RecordButton {
         let dark = ctx.theme.dark;
         let disabled = ctx.state.disabled && !self.recording;
         let hover = ctx.state.hover && !disabled && !self.finalizing;
+        // As cores do aparelho de gravar; o tema troca as que quiser.
+        let part = |token: &str, real: u32| ctx.theme.color_if_any(token).unwrap_or(rgb(real));
         let base = if disabled {
             ctx.theme.color("border")
         } else if self.recording {
-            rgb(if hover { 0xF87171 } else { 0xEF4444 })
+            part(if hover { "record_hover" } else { "record" }, if hover { 0xF87171 } else { 0xEF4444 })
         } else {
-            rgb(if hover { 0xC43A37 } else { 0xB1322F })
+            part(if hover { "record_idle_hover" } else { "record_idle" }, if hover { 0xC43A37 } else { 0xB1322F })
         };
-        let ring = if disabled { ctx.theme.color("border") } else if self.recording { rgb(0xEF4444) } else { base };
+        let ring = if disabled { ctx.theme.color("border") } else if self.recording { part("record", 0xEF4444) } else { base };
         // Pulso gravando (o brilho cresce e volta).
         let pulse = if self.recording && !self.paused {
             ctx.request_frame();
@@ -164,7 +167,7 @@ impl Component for RecordButton {
             canvas.stroke_path(&arc, &Stroke::new(ctx.theme.color("success"), 3.0));
         }
         if self.countdown > 0 {
-            let amber = rgb(0xF59E0B);
+            let amber = part("level_warning", 0xF59E0B);
             let rr = d / 2.0 + 10.5;
             let track = RectF::new(c.x - rr, c.y - rr, 2.0 * rr, 2.0 * rr);
             canvas.stroke_ellipse(track, &Stroke::new(amber.with_opacity(0.18), 3.0));

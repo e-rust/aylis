@@ -171,3 +171,86 @@ fn the_context_menu_has_copy_and_select_all() {
     ui.fire(got[0].0, "on_click", &EventArgs::None);
     assert_eq!(clipboard::text(&mut ui).as_deref(), Some("Produto\tQtd\tValor\nCaneta\t10\t2.5\nCaderno\t3\t19.9"));
 }
+
+fn html(ui: &mut Ui, id: ComponentId) -> String {
+    match ui.invoke(id, "selected_html", &[]).unwrap() {
+        PropValue::String(s) => s,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// O DOCX e o PDF também vão em HTML: os títulos, os parágrafos inteiros (sem as quebras da
+/// tela), as tabelas e as linhas do PDF.
+#[test]
+fn the_text_and_the_pdf_are_copied_as_html() {
+    let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
+    let id = opened(&mut ui, "sample.docx");
+    assert_eq!(html(&mut ui, id), "", "sem seleção");
+    // Estreito: o parágrafo quebra em várias linhas e volta inteiro.
+    ui.control_mut(id).unwrap().set_rect(0.0, 0.0, 160.0, 300.0);
+    ui.layout();
+    paint(&mut ui, id);
+    ui.invoke(id, "select_all", &[]).unwrap();
+    let all = html(&mut ui, id);
+    assert!(all.starts_with("<h1>"), "{all}");
+    let plain: String = all.replace("</h1>", "\n").replace("</p>", "\n").replace("</td>", "\t").replace("</tr>", "\n");
+    let mut text = String::new();
+    let mut tag = false;
+    for c in plain.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            c if !tag => text.push(c),
+            _ => {}
+        }
+    }
+    assert!(text.contains("Contrato\nEste documento foi aberto pelo aylis, sem o Word.\n"), "{all}");
+    assert_eq!((all.matches("<table").count(), all.matches("<tr>").count(), all.matches("<td>").count()), (1, 2, 4), "{all}");
+    // Só um pedaço do título.
+    click(&mut ui, id, 24.0, 22.0, 1, false);
+    for _ in 0..3 {
+        key(&mut ui, id, Key::Right, true, false);
+    }
+    let part = html(&mut ui, id);
+    assert!(part.contains("Con") && !part.contains("Contrato") && part.ends_with("</h1>"), "{part}");
+
+    let id = opened(&mut ui, "sample.pdf");
+    ui.invoke(id, "select_all", &[]).unwrap();
+    assert_eq!(html(&mut ui, id), "<p>Relatorio do aylis</p><p>Pagina 2</p>");
+    key(&mut ui, id, Key::Char('c'), false, true);
+    let copied = clipboard::html(&mut ui);
+    assert_eq!(copied.as_deref(), Some("<p>Relatorio do aylis</p><p>Pagina 2</p>"));
+}
+
+#[test]
+fn the_keyboard_zooms_and_the_arrows_scroll_sideways_with_the_cell() {
+    let mut ui = Ui::new();
+    aylis_providers::install_documents(&mut ui);
+    let id = opened(&mut ui, "sample.xlsx");
+    let zoom = |ui: &Ui| ui.get_prop(id, "zoom").unwrap().to_f64().unwrap();
+    key(&mut ui, id, Key::Char('+'), false, true);
+    key(&mut ui, id, Key::Char('='), false, true);
+    assert!((zoom(&ui) - 1.21).abs() < 1e-3, "{}", zoom(&ui));
+    key(&mut ui, id, Key::Char('-'), false, true);
+    assert!((zoom(&ui) - 1.1).abs() < 1e-3, "{}", zoom(&ui));
+    key(&mut ui, id, Key::Char('0'), false, true);
+    assert_eq!(zoom(&ui), 1.0);
+    // Estreita: a coluna ativa entra inteira na tela, à direita dos números das linhas.
+    ui.control_mut(id).unwrap().set_rect(0.0, 0.0, 170.0, 300.0);
+    ui.layout();
+    paint(&mut ui, id);
+    click(&mut ui, id, 60.0, 37.0, 1, false);
+    let active = |ui: &mut Ui| {
+        let mut canvas = RecordingCanvas::new(None);
+        ui.paint(id, &mut canvas);
+        let primary = ui.theme().color("primary");
+        canvas.ops.iter().find_map(|op| if let pages::Op::StrokeRect { rect, color, .. } = op { (*color == primary && rect.width < 169.0).then_some(*rect) } else { None }).expect("a célula ativa")
+    };
+    assert!(active(&mut ui).x < 60.0);
+    for step in [Key::Right, Key::Right, Key::Left, Key::Left] {
+        key(&mut ui, id, step, false, false);
+        let cell = active(&mut ui);
+        assert!(cell.x >= 47.0 && cell.right() <= 171.0, "{step:?}: {cell:?}");
+    }
+}

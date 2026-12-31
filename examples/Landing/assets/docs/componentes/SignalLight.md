@@ -28,9 +28,8 @@ E o handler, um método do form (`self.SignalLight1` já é um `SignalLight`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SignalLight1.blink(ui);
-        self.SignalLight1.set_blink(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SignalLight1: on_show");
     }
 }
 ```

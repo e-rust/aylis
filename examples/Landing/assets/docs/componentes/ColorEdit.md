@@ -38,9 +38,8 @@ E o handler, um método do form (`self.ColorEdit1` já é um `ColorEdit`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn color_edit1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ColorEdit1.alpha(ui);
-        self.ColorEdit1.set_alpha(ui, !atual);
+    pub fn color_edit1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ColorEdit1: on_change");
     }
 }
 ```

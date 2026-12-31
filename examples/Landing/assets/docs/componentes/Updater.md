@@ -18,10 +18,10 @@ Atualiza o app publicado no Windows (o `.exe` que se troca), pelo manifesto que 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_update_available` | — | — |  |
-| `on_no_update` | — | — |  |
-| `on_downloaded` | — | — |  |
-| `on_error` | — | — |  |
+| `on_update_available` | o `check` achou uma versão nova: a versão, o endereço, o SHA-256 e o tamanho | — |  |
+| `on_no_update` | o `check` respondeu que esta já é a versão mais nova | — |  |
+| `on_downloaded` | o instalador baixou e a assinatura conferiu | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.Updater1` já é um `Updater`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn updater1_update_available(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Updater1.manifest_url(ui);
-        self.Updater1.set_manifest_url(ui, format!("{atual}!"));
+    pub fn updater1_update_available(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Updater1: on_update_available");
     }
 }
 ```

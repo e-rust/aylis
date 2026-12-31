@@ -24,9 +24,8 @@ E o handler, um método do form (`self.OfficeConverter1` já é um `OfficeConver
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.OfficeConverter1.timeout(ui);
-        self.OfficeConverter1.set_timeout(ui, atual + 1);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("OfficeConverter1: on_show");
     }
 }
 ```

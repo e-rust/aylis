@@ -24,9 +24,8 @@ E o handler, um método do form (`self.FfmpegPacketDecoder1` já é um `FfmpegPa
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FfmpegPacketDecoder1.library_path(ui);
-        self.FfmpegPacketDecoder1.set_library_path(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FfmpegPacketDecoder1: on_show");
     }
 }
 ```

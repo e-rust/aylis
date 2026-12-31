@@ -118,6 +118,7 @@ impl FrmTabControlLazy {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_show` | o form abriu | — |  |
+| `on_first_show` | a página apareceu pela primeira vez, antes do `on_show`: a hora de montar o conteúdo pesado | Ao aparecer pela primeira vez |  |
 
 ## Em código
 

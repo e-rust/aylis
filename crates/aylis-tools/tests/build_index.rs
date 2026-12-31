@@ -76,3 +76,48 @@ fn check(new_layout: bool) {
     assert_eq!(hashes(&profile), [] as [&str; 0], "nada do projeto ficou: {:?}", project.units);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// O `.aylis/sdk` do projeto passa a apontar para outra cópia do Aylis, da mesma versão e com
+/// arquivos mais antigos que a compilação anterior: o cargo compara só as datas e dava os crates por
+/// compilados, e o projeto não achava o que só a outra cópia tem.
+#[test]
+fn another_aylis_behind_the_same_link_is_compiled_again() {
+    let root = std::env::temp_dir().join(format!("aylis_sdk_swap_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (project, target) = (root.join("meu projeto"), root.join("target"));
+    let dir = project.join("rust");
+    let link = project.join(".aylis").join("sdk");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 24 * 3600);
+    for (copy, function) in [("a", "only_in_a"), ("b", "only_in_b")] {
+        let krate = root.join(copy).join("crates").join("aylis");
+        write(&krate.join("Cargo.toml"), "[package]\nname = \"aylis\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n");
+        write(&krate.join("build.rs"), "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n");
+        write(&krate.join("src/lib.rs"), &format!("pub fn {function}() -> u8 {{ 1 }}\n"));
+        for file in ["Cargo.toml", "build.rs", "src/lib.rs"] {
+            std::fs::File::options().write(true).open(krate.join(file)).unwrap().set_modified(long_ago).unwrap();
+        }
+    }
+    write(&dir.join("Cargo.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\naylis = { path = \"../.aylis/sdk/crates/aylis\" }\n\n[workspace]\n");
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    let mut lines = Vec::new();
+    let mut build = |copy: &str, function: &str| {
+        let _ = std::fs::remove_dir(&link).or_else(|_| std::fs::remove_file(&link));
+        aylis_project::codegen::link_folder(&root.join(copy), &link).unwrap();
+        write(&dir.join("src/main.rs"), &format!("fn main() {{ aylis::{function}(); }}\n"));
+        lines.clear();
+        let result = cargo("cargo", &["build"], &dir, &[("CARGO_TARGET_DIR", target.as_path())], &Control::new(), &mut |e| {
+            lines.push(format!("{e:?}"));
+        });
+        result.unwrap_or_else(|e| panic!("com o Aylis {copy}: {e}\n{}", lines.join("\n")));
+        lines.iter().any(|l| l.contains("Compiling aylis"))
+    };
+    assert!(build("a", "only_in_a"));
+    assert!(build("b", "only_in_b"), "o outro Aylis compila");
+    assert!(build("a", "only_in_a"), "e o primeiro, de volta");
+    // A junção refeita para a mesma cópia pode compilar de novo; sem mexer nela, nada recompila.
+    write(&dir.join("src/main.rs"), "fn main() { aylis::only_in_a(); }\n");
+    let mut again = Vec::new();
+    cargo("cargo", &["build"], &dir, &[("CARGO_TARGET_DIR", target.as_path())], &Control::new(), &mut |e| again.push(format!("{e:?}"))).unwrap();
+    assert!(!again.iter().any(|l| l.contains("Compiling aylis")), "{again:?}");
+    let _ = std::fs::remove_dir_all(&root);
+}

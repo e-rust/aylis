@@ -277,7 +277,7 @@ fn each_control_can_change_only_its_own_bar() {
     with_style(&mut ui, "ListBox", list);
     let l = ui.create("ListBox", Some(f)).unwrap();
     place(&mut ui, l, 0.0, 0.0, 200.0, 100.0);
-    ui.set_prop(l, "items", (0..50).map(|i| format!("item {i}")).collect::<Vec<_>>().join(";")).unwrap();
+    ui.set_prop(l, "items", (0..50).map(|i| format!("item {i}")).collect::<Vec<_>>()).unwrap();
     let m = ui.create("Memo", Some(f)).unwrap();
     place(&mut ui, m, 300.0, 0.0, 200.0, 100.0);
     ui.set_prop(m, "text", (0..50).map(|i| format!("linha {i}")).collect::<Vec<_>>().join("\n")).unwrap();

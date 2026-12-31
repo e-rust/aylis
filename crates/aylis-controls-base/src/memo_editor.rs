@@ -581,7 +581,9 @@ impl Memo {
                 let right = event.key == Key::Right;
                 self.move_all(|m| {
                     let (a, b) = m.selection();
-                    let to = if m.has_selection() && !shift {
+                    let to = if let Some(to) = m.bidi_arrow(ctx.ui, right, false, shift) {
+                        to
+                    } else if m.has_selection() && !shift {
                         if right { b } else { a }
                     } else if right {
                         (m.caret + 1).min(m.text.chars().count())

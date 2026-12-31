@@ -4,42 +4,13 @@
 //! outros formatos, só os valores (o `calamine` não lê mais que isso deles).
 
 use std::io::{Cursor, Read};
-use std::sync::Arc;
 
+use aylis_core::Color;
 use aylis_core::providers::{
-    BorderLine, CellBorder, CellBorders, CellHAlign, CellKind, CellRange, CellStyle, CellVAlign, DocumentError, Provided, RunFormat, Sheet,
-    SheetCell, SheetReader, SpreadsheetProvider, Workbook,
+    BorderLine, CellBorder, CellBorders, CellHAlign, CellKind, CellRange, CellStyle, CellVAlign, DocumentError, RunFormat, Sheet,
+    SheetCell, Workbook,
 };
-use aylis_core::{Color, Component};
 use calamine::{Data, DataRef, Reader};
-
-/// As planilhas pelo `calamine`, como componente: o provedor de planilhas padrão do `DocViewer`
-/// (sem provedor ligado, o visualizador já usa este).
-#[derive(Default)]
-pub struct CalamineSheets;
-
-impl Component for CalamineSheets {
-    fn class_name(&self) -> &'static str {
-        "CalamineSheets"
-    }
-
-    fn provided(&self) -> Option<Provided<'_>> {
-        Some(Provided::Spreadsheet(self))
-    }
-}
-
-/// As extensões que o `CalamineSheets` lê.
-pub const SHEET_EXTENSIONS: [&str; 7] = ["xlsx", "xlsm", "xls", "xlsb", "ods", "csv", "tsv"];
-
-impl SpreadsheetProvider for CalamineSheets {
-    fn extensions(&self) -> Vec<String> {
-        SHEET_EXTENSIONS.iter().map(|e| e.to_string()).collect()
-    }
-
-    fn sheet_reader(&self) -> SheetReader {
-        Arc::new(read_workbook)
-    }
-}
 
 /// O padrão do maior conteúdo descompactado de uma planilha (todas as entradas do ZIP).
 pub const MAX_SHEETS: usize = 256 * 1024 * 1024;
@@ -75,6 +46,9 @@ pub fn read_workbook(bytes: &[u8], extension: &str, max: usize) -> Result<Workbo
         return Err(DocumentError::too_big());
     }
     if text {
+        if is_binary(bytes) {
+            return Err(DocumentError::corrupt("não é um arquivo de texto"));
+        }
         return Ok(Workbook { sheets: vec![Sheet::from_text("CSV", parse_csv(&decode_text(bytes)))], styles: Vec::new() });
     }
     if zipped && matches!(extension, "xlsx" | "xlsm") {
@@ -449,9 +423,29 @@ pub fn excel_date(serial: f64) -> String {
     if minutes == 0 { format!("{d:02}/{m:02}/{y}") } else { format!("{d:02}/{m:02}/{y} {:02}:{:02}", minutes / 60, minutes % 60) }
 }
 
-/// O texto do CSV: sem o BOM, em UTF-8 ou, não sendo, em Latin-1 (o CSV do Excel em
+/// As unidades de um texto em UTF-16 com o BOM (o "Texto Unicode" do Excel); `None`: não é.
+fn utf16_units(bytes: &[u8]) -> Option<Vec<u16>> {
+    let read: fn([u8; 2]) -> u16 = match bytes {
+        [0xFF, 0xFE, ..] => u16::from_le_bytes,
+        [0xFE, 0xFF, ..] => u16::from_be_bytes,
+        _ => return None,
+    };
+    Some(bytes[2..].chunks_exact(2).map(|c| read([c[0], c[1]])).collect())
+}
+
+/// Uma planilha, um PDF ou uma imagem com a extensão `.csv`: abria como texto embaralhado. O CSV
+/// que começa com "PK" (a coluna da chave primária) é texto.
+fn is_binary(bytes: &[u8]) -> bool {
+    const SIGNATURES: [&[u8]; 5] = [b"PK\x03\x04", b"\xD0\xCF\x11\xE0", b"%PDF-", b"\x89PNG", b"\xFF\xD8\xFF"];
+    SIGNATURES.iter().any(|s| bytes.starts_with(s)) || (utf16_units(bytes.get(..2).unwrap_or_default()).is_none() && bytes.iter().take(8192).any(|&b| b == 0))
+}
+
+/// O texto do CSV: em UTF-16 (com o BOM), em UTF-8 ou, não sendo, em Latin-1 (o CSV do Excel em
 /// português, em Windows-1252, abre com os acentos).
 fn decode_text(bytes: &[u8]) -> String {
+    if let Some(units) = utf16_units(bytes) {
+        return String::from_utf16_lossy(&units);
+    }
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     match std::str::from_utf8(bytes) {
         Ok(text) => text.to_string(),

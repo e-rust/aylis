@@ -64,6 +64,8 @@ jobs:
       - name: Testes (com a cobertura)
         run: cargo llvm-cov --no-report --workspace --exclude aylis-platform-winit --no-fail-fast
       - name: Cobertura comparada com a base
+        # Também com um teste reprovado (o job já falhou no passo dele): a medida não se perde.
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           cargo llvm-cov report --lcov --output-path lcov-windows.info
@@ -78,6 +80,7 @@ jobs:
       # Os tempos dos handlers dos exemplos em Rust (o rastro dos roteiros, `--profile`) contra
       # medicoes/handler_times.json: só avisam (decisão de 08/11), por isso não reprovam o job.
       - name: Tempos dos handlers dos exemplos
+        if: ${{ !cancelled() }}
         continue-on-error: true
         shell: bash
         run: |
@@ -112,12 +115,12 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Bibliotecas do sistema (as do aylis-tools/src/wsl.rs)
+      - name: Bibliotecas do sistema (as do aylis-tools/src/wsl.rs e o WebKitGTK do WebView)
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config curl libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
             libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libfreetype-dev \
-            libgl1-mesa-dev libegl1-mesa-dev libasound2-dev libudev-dev
+            libgl1-mesa-dev libegl1-mesa-dev libasound2-dev libudev-dev libwebkit2gtk-4.1-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Compilar tudo
@@ -156,7 +159,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@cargo-llvm-cov
       - name: Medir
-        run: cargo llvm-cov --no-fail-fast -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-automation --lcov --output-path lcov-linux.info
+        # Um teste que falha reprova o job do Linux; aqui a medida sai assim mesmo.
+        run: cargo llvm-cov --ignore-run-fail --no-fail-fast -p aylis-core -p aylis-controls -p aylis-json -p aylis-data -p aylis-dbcontrols -p aylis-project -p aylis-automation --lcov --output-path lcov-linux.info
       - name: lcov do Linux
         if: always()
         uses: actions/upload-artifact@v4
@@ -192,6 +196,5 @@ jobs:
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Compilar para o celular
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: cargo ndk -t arm64-v8a -P 26 check -p aylis-controls -p aylis-media -p aylis-platform-winit -p aylis-3d
+        # A variável é da máquina, não do contexto `env` da execução (lá ela vem vazia).
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" cargo ndk -t arm64-v8a -P 26 check -p aylis-controls -p aylis-media -p aylis-platform-winit -p aylis-3d

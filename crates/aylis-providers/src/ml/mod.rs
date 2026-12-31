@@ -1,7 +1,8 @@
 //! O aprendizado de máquina no aparelho: um componente (não visual) por item, com o provedor em
 //! `provider` ([`MlProvider`], do núcleo). Sem provedor ligado, vale o ML Kit do Google, no Android
 //! e no iPhone; nas outras plataformas (e nos itens que o ML Kit não tem no iPhone), o pedido volta
-//! com o erro que diz isso, e um provedor do app entra pelo mesmo trait.
+//! com o erro que diz isso, e um provedor do app entra pelo mesmo trait. O `BarcodeScanner` lê em
+//! todas: fora do celular, pelo [`RxingProvider`].
 //!
 //! Nada trava a tela: o método devolve o número do pedido na hora, o trabalho roda numa thread e o
 //! resultado volta num evento com o mesmo número (ou no `on_error`). Os que leem imagem também leem
@@ -10,6 +11,7 @@
 
 #[cfg(all(target_os = "android", feature = "ml"))]
 mod android;
+mod barcodes;
 mod components;
 #[cfg(any(test, all(any(target_os = "android", target_os = "ios"), feature = "ml")))]
 #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
@@ -18,6 +20,7 @@ mod wire;
 mod ios;
 mod ocr;
 
+pub use barcodes::RxingProvider;
 pub use components::*;
 pub use ocr::{MlKitOcr, OcrScript};
 
@@ -79,6 +82,11 @@ impl MlProvider for MlKitProvider {
     fn runner(&self) -> MlRunner {
         ml_kit()
     }
+}
+
+/// Quem faz `task` sem provedor ligado.
+fn default_runner(task: MlTask) -> MlRunner {
+    if task == MlTask::Barcodes && !cfg!(any(target_os = "android", target_os = "ios")) { Arc::new(barcodes::run) } else { ml_kit() }
 }
 
 /// O ML Kit desta plataforma.
@@ -260,7 +268,7 @@ fn start<T: MlComponent>(ui: &mut Ui, id: ComponentId, request: MlRequest) -> i6
 fn launch<T: MlComponent>(ui: &mut Ui, id: ComponentId, provider: Option<ComponentId>, number: i64, job: MlJob, mut request: MlRequest) {
     let run = match provider.and_then(|p| ui.provided(p)) {
         Some(Provided::Ml(p)) => p.runner(),
-        _ => ml_kit(),
+        _ => default_runner(request.task()),
     };
     // O modelo do app, lido aqui: quem faz o pedido não alcança os arquivos do projeto.
     if let MlRequest::Labels { model, .. } | MlRequest::Objects { model, .. } = &mut request
@@ -459,6 +467,7 @@ fn records<R: Record>(text: &str) -> Result<Vec<R>, String> {
 
 pub(crate) fn register(ui: &mut Ui) {
     ui.register_class::<MlKitProvider>("Providers");
+    ui.register_class::<RxingProvider>("Providers");
     ui.register_class::<MlKitOcr>("Providers");
     components::register(ui);
 }

@@ -31,7 +31,7 @@ impl Ui {
         // (no campo, dentro de um método) apareceria aqui.
         if cfg!(debug_assertions) {
             let fresh = self.build_references().remove(&target).unwrap_or_default();
-            if fresh != found {
+            if fresh != self.readable(&found) {
                 crate::stderr_line!("aylis: índice de referências desatualizado para {}: {found:?} ≠ {fresh:?}", self.path_of(target));
                 *self.references.borrow_mut() = None;
                 return fresh;
@@ -50,13 +50,19 @@ impl Ui {
         let found = self.references.borrow().as_ref().map(of).unwrap_or_default();
         if cfg!(debug_assertions) {
             let fresh = of(&self.build_references());
-            if fresh != found {
+            if fresh != self.readable(&found) {
                 crate::stderr_line!("aylis: índice de referências desatualizado ao liberar: {found:?} ≠ {fresh:?}");
                 *self.references.borrow_mut() = None;
                 return fresh;
             }
         }
         found
+    }
+
+    /// Sem os que estão no meio de um evento: a busca completa não os lê (o índice os guarda, e o
+    /// fim do evento os relê), e isso não é um índice desatualizado.
+    fn readable(&self, found: &[(ComponentId, &'static str)]) -> Vec<(ComponentId, &'static str)> {
+        found.iter().copied().filter(|(source, _)| self.component(*source).is_some()).collect()
     }
 
     /// Joga o índice fora (as referências de muitos podem ter mudado).

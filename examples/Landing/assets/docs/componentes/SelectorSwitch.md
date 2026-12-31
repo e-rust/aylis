@@ -33,9 +33,8 @@ E o handler, um método do form (`self.SelectorSwitch1` já é um `SelectorSwitc
 
 ```rust
 impl FrmPrincipal {
-    pub fn selector_switch1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SelectorSwitch1.item_index(ui);
-        self.SelectorSwitch1.set_item_index(ui, atual + 1);
+    pub fn selector_switch1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::SelectorSwitch, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

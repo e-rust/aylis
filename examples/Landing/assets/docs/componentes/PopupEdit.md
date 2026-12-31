@@ -38,9 +38,8 @@ E o handler, um método do form (`self.PopupEdit1` já é um `PopupEdit`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn popup_edit1_save(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PopupEdit1.text(ui);
-        self.PopupEdit1.set_text(ui, format!("{atual}!"));
+    pub fn popup_edit1_save(&mut self, _ui: &mut Ui, _sender: crate::generated::PopupEdit, valor: String) {
+        println!("{valor}");
     }
 }
 ```

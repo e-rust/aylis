@@ -29,9 +29,8 @@ E o handler, um método do form (`self.Polygon1` já é um `Polygon`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Polygon1.stroke_width(ui);
-        self.Polygon1.set_stroke_width(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Polygon1: on_show");
     }
 }
 ```

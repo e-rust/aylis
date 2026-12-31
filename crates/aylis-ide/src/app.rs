@@ -392,7 +392,8 @@ pub fn build(state: Shared) -> Ide {
 
     let file_menu = ui.add(MenuItem::new("Arquivo"), menu);
     add_item(&mut ui, file_menu, "Novo projeto…", "Ctrl+Shift+N", Some(actions::new_project), &ids);
-    add_item(&mut ui, file_menu, "Abrir projeto…", "Ctrl+Shift+O", Some(|_, s, i| actions::open_project_dialog(s, i)), &ids);
+    add_item(&mut ui, file_menu, "Novo grupo de projetos…", "", Some(crate::group::new_dialog), &ids);
+    add_item(&mut ui, file_menu, "Abrir projeto ou grupo…", "Ctrl+Shift+O", Some(|_, s, i| actions::open_project_dialog(s, i)), &ids);
     add_item(&mut ui, file_menu, "Abrir form…", "Ctrl+O", Some(|_, s, _| actions::open_form_dialog(s)), &ids);
     // Outra IDE (para dois projetos lado a lado): abre na tela inicial.
     add_item(&mut ui, file_menu, "Nova janela", "Ctrl+Shift+W", Some(|_, s, _| {
@@ -426,6 +427,13 @@ pub fn build(state: Shared) -> Ide {
     add_item(&mut ui, file_menu, "Fechar projeto", "", Some(|ui, s, _| {
         actions::close_project(ui, s);
     }), &ids);
+    if crate::lite::can(crate::lite::Capability::Disk) {
+        let add = add_item(&mut ui, file_menu, "Adicionar projeto ao grupo…", "", Some(crate::group::add_dialog), &ids);
+        let close = add_item(&mut ui, file_menu, "Fechar grupo", "", Some(|ui, s, _| {
+            actions::close_project(ui, s);
+        }), &ids);
+        GROUP_ITEMS.with(|g| g.set([add, close].map(Some)));
+    }
     separator(&mut ui, file_menu);
     add_item(&mut ui, file_menu, "Sair", "Ctrl+Q", Some(|ui, s, i| actions::quit(ui, s, i)), &ids);
 
@@ -634,7 +642,7 @@ pub fn build(state: Shared) -> Ide {
     // menus de edição, projeto e execução, a barra de ferramentas e os painéis dos lados.
     {
         let mut off = vec![toolbar, left, left_splitter, right, right_splitter, edit_menu, project_menu, run_menu];
-        let keep = ["Novo projeto…", "Abrir projeto…", "Abrir form…", "Nova janela", "Abrir gravação…", "Recentes", "Sair"];
+        let keep = ["Novo projeto…", "Novo grupo de projetos…", "Abrir projeto ou grupo…", "Abrir form…", "Nova janela", "Abrir gravação…", "Recentes", "Sair"];
         let file_items = ui.children(file_menu).to_vec();
         let last_separator = file_items.iter().rposition(|&c| ui.get::<MenuItem>(c).is_some_and(|m| m.text == "-"));
         for (i, &c) in file_items.iter().enumerate() {
@@ -894,6 +902,7 @@ pub fn build(state: Shared) -> Ide {
         // entra nos forms e fontes abertos; com alteração dos dois lados, pergunta.
         let (state, ids) = (state.clone(), ids.clone());
         ui.on(form, "on_activate", move |ui, _, _| {
+            crate::group::reload(&state);
             let (_, conflicts) = crate::disk::check(ui, &state);
             if !conflicts.is_empty() {
                 crate::disk::ask(ui, &state, &ids, conflicts);
@@ -1114,6 +1123,8 @@ pub fn defer_refresh(on: bool) -> bool {
 }
 
 thread_local! {
+    /// Os itens do Arquivo que só valem com um grupo de projetos aberto.
+    static GROUP_ITEMS: std::cell::Cell<[Option<ComponentId>; 2]> = const { std::cell::Cell::new([None; 2]) };
     /// Os itens que só valem num tipo de projeto, com a condição, e se estão escondidos por ela.
     static BY_KIND: std::cell::RefCell<Vec<(ComponentId, fn(ProjectKind) -> bool, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -1147,6 +1158,8 @@ pub fn refresh(ui: &mut Ui, state: &Shared, ids: &Ids) {
         return;
     }
     let desktop = crate::lite::can(crate::lite::Capability::Disk);
+    // Antes do resto: o código à vista pode ser de outro projeto do grupo, que passa a ser o ativo.
+    crate::group::follow_code(ui, state, ids);
     if desktop {
         crate::instance::sync(state);
         actions::sync_project_device(state);
@@ -1234,6 +1247,9 @@ pub fn refresh(ui: &mut Ui, state: &Shared, ids: &Ids) {
             Some(p) => format!("Aylis IDE — {}", p.name),
             None => "Aylis IDE".to_string(),
         };
+        if let Some(g) = &st.group {
+            caption = format!("{caption} ({})", g.name());
+        }
         // A sessão de agente ligada pelo MCP (pedido do autor em 08/11: mostrar no Aylis a sessão do
         // Claude conectada nele).
         for (_, client, title) in &st.agents {
@@ -1256,6 +1272,12 @@ pub fn refresh(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let _ = ui.set_prop(ids.tab_events, "style", if events { "" } else { "flat" });
     let _ = ui.set_prop(ids.mi_lock, "checked", locked);
     let _ = ui.set_prop(ids.mi_hidden, "checked", state.borrow().show_hidden);
+    let has_group = state.borrow().group.is_some();
+    for item in GROUP_ITEMS.with(|g| g.get()).into_iter().flatten() {
+        if ui.control(item).is_some_and(|c| c.enabled() != has_group) {
+            let _ = ui.set_prop(item, "enabled", has_group);
+        }
+    }
     let (has_project, project_only) = {
         let st = state.borrow();
         (st.project.is_some(), st.project_only.clone())

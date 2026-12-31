@@ -46,9 +46,8 @@ E o handler, um método do form (`self.ReportPreview1` já é um `ReportPreview`
 
 ```rust
 impl FrmPrincipal {
-    pub fn report_preview1_export(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ReportPreview1.page(ui);
-        self.ReportPreview1.set_page(ui, atual + 1);
+    pub fn report_preview1_export(&mut self, _ui: &mut Ui, _sender: crate::generated::ReportPreview, valor: String) {
+        println!("{valor}");
     }
 }
 ```

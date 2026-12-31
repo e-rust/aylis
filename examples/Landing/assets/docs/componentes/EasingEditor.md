@@ -43,9 +43,8 @@ E o handler, um método do form (`self.EasingEditor1` já é um `EasingEditor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn easing_editor1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EasingEditor1.x1(ui);
-        self.EasingEditor1.set_x1(ui, atual + 10.0);
+    pub fn easing_editor1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("EasingEditor1: on_change");
     }
 }
 ```

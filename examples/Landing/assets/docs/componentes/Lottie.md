@@ -28,7 +28,8 @@ Animação Lottie (o JSON do After Effects/Bodymovin). Desenha vetor: nítida em
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_end` | — | — |  |
+| `on_end` | a animação chegou ao fim, sem o `repeat`: ela para no último quadro | — |  |
+| `on_error` | a `source` não existe no projeto ou não é uma animação Lottie, com o motivo (uma vez por `source`) | Ao falhar |  |
 
 ## Em código
 
@@ -43,8 +44,8 @@ E o handler, um método do form (`self.Lottie1` já é um `Lottie`):
 ```rust
 impl FrmPrincipal {
     pub fn lottie1_end(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Lottie1.source(ui);
-        self.Lottie1.set_source(ui, format!("{atual}!"));
+        let atual = self.Lottie1.position(ui);
+        self.Lottie1.set_position(ui, atual + 1.0);
     }
 }
 ```

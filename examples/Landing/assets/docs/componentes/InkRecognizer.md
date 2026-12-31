@@ -20,11 +20,11 @@ Lê a escrita à mão pelos traços (não pela imagem), em mais de 300 línguas,
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_recognized` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_recognized` | o texto escrito à mão foi lido | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -38,9 +38,8 @@ E o handler, um método do form (`self.InkRecognizer1` já é um `InkRecognizer`
 
 ```rust
 impl FrmPrincipal {
-    pub fn ink_recognizer1_recognized(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.InkRecognizer1.language(ui);
-        self.InkRecognizer1.set_language(ui, format!("{atual}!"));
+    pub fn ink_recognizer1_recognized(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("InkRecognizer1: on_recognized");
     }
 }
 ```

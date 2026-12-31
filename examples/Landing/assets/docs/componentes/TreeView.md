@@ -91,7 +91,7 @@ impl FrmTreeViewCategories {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de `TreeNode` | Os nós em JSON (o registro `TreeNode`: `text`, `icon`, `data`, `expanded`, `children`): `[{"text": "Brasil", "icon": "flag", "children": [{"text": "São Paulo"}]}]`. |
+| `items` | Itens | lista de `TreeNode` | Os nós em JSON (o registro `TreeNode`: `text`, `icon`, `data`, `expanded`, `bold`, `children`): `[{"text": "Brasil", "icon": "flag", "children": [{"text": "São Paulo"}]}]`. |
 
 ## Eventos
 
@@ -99,7 +99,7 @@ impl FrmTreeViewCategories {
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
 | `on_expand` | — | — |  |
-| `on_collapse` | — | — |  |
+| `on_collapse` | o painel foi recolhido ou reaberto pelo usuário | Ao recolher ou reabrir |  |
 
 ## Em código
 
@@ -113,9 +113,8 @@ E o handler, um método do form (`self.TreeView1` já é um `TreeView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn tree_view1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TreeView1.item_height(ui);
-        self.TreeView1.set_item_height(ui, atual + 10.0);
+    pub fn tree_view1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::TreeView, valor: String) {
+        println!("{valor}");
     }
 }
 ```

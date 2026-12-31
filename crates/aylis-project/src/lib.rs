@@ -25,8 +25,8 @@ pub mod catalog;
 pub mod check;
 pub mod codegen;
 pub mod coverage;
+pub mod group;
 pub mod i18n;
-pub mod lists;
 pub mod new_project;
 pub mod packages;
 pub mod render;
@@ -891,6 +891,45 @@ impl AndroidOptions {
     }
 }
 
+/// As opções do app de iOS.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IosOptions {
+    /// Os domínios associados (`webcredentials:empresa.com`), que vão para os direitos do app: com o
+    /// do servidor do login, o iPhone oferece guardar a senha. O perfil de provisionamento precisa da
+    /// capacidade Associated Domains, e o site, do arquivo `apple-app-site-association`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub associated_domains: Vec<String>,
+    /// O texto que o iPhone mostra ao pedir para o app falar com os aparelhos da rede local
+    /// (`NSLocalNetworkUsageDescription`): diga o porquê. Vazio: o texto padrão da Apple.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub local_network_usage: String,
+    /// Chaves próprias do `Info.plist` (`{"NSBonjourServices": ["_http._tcp"]}`): texto, número,
+    /// sim/não, lista ou objeto. As que o Aylis escreve são recusadas, menos a `UIBackgroundModes`,
+    /// que soma os modos.
+    #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+    pub info_plist: serde_json::Map<String, serde_json::Value>,
+}
+
+impl IosOptions {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Os domínios como vão para os direitos: sem o serviço, é o das senhas (`empresa.com` →
+    /// `webcredentials:empresa.com`). Um endereço no lugar do domínio é erro.
+    pub fn domains(&self) -> Result<Vec<String>, String> {
+        let one = |text: &String| {
+            let text = text.trim();
+            let (service, domain) = text.split_once(':').unwrap_or(("webcredentials", text));
+            let host = domain.split_once('?').map_or(domain, |(d, _)| d);
+            let valid = !service.is_empty() && host.contains('.') && !host.starts_with(['.', '-']) && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*'));
+            if valid { Ok(format!("{service}:{domain}")) } else { Err(format!("o domínio associado é como webcredentials:empresa.com, e não '{text}'")) }
+        };
+        self.associated_domains.iter().filter(|d| !d.trim().is_empty()).map(one).collect()
+    }
+}
+
 /// Como o aplicativo aparece quando publicado (Projeto → Opções).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PublishOptions {
@@ -944,6 +983,9 @@ pub struct PublishOptions {
     /// As opções do Android (Projeto → Android…).
     #[serde(default, skip_serializing_if = "AndroidOptions::is_default")]
     pub android: AndroidOptions,
+    /// As opções do iOS.
+    #[serde(default, skip_serializing_if = "IosOptions::is_default")]
+    pub ios: IosOptions,
     /// Identificador do aplicativo no Android e no iOS (`com.empresa.vendas`). Vazio =
     /// `dev.aylis.<nome>`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1802,7 +1844,9 @@ fn empty_form(name: &str, caption: &str) -> String {
 
 /// Um caminho relativo que não sai da pasta (nada de absoluto, `C:`, nem `..`).
 pub fn inside_project(relative: &str) -> bool {
-    !relative.is_empty() && Path::new(relative).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+    // O `C:` é uma pasta comum fora do Windows, mas o projeto é o mesmo em todos os sistemas.
+    let drive = relative.as_bytes().get(1) == Some(&b':') && relative.as_bytes()[0].is_ascii_alphabetic();
+    !relative.is_empty() && !drive && Path::new(relative).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
 }
 
 /// Identificador: letra ou `_`, depois letras, dígitos ou `_`.

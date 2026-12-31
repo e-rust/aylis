@@ -12,7 +12,7 @@ Só as comuns.
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -26,8 +26,8 @@ E o handler, um método do form (`self.Vibration1` já é um `Vibration`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn vibration1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.Vibration1;
+    pub fn vibration1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::Vibration, valor: String) {
+        println!("{valor}");
     }
 }
 ```

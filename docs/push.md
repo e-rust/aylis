@@ -138,12 +138,31 @@ servidor. O `on_timeout` registra a chamada perdida.
 | Plataforma | Com o app fechado | Com o app aberto |
 |---|---|---|
 | Android | as regras ficam gravadas no aparelho e o próprio Android executa a ação: o app abre por cima do bloqueio (notificação de tela cheia) e toca até a resposta; os eventos chegam quando o app roda | igual |
+| iOS | só o `SystemCall` e o `WakeAppAction`, pelo push de chamada (veja abaixo): a tela de chamada do sistema, por cima do bloqueio; o resto, a notificação comum | o push de chamada, igual; a mensagem comum, como nas outras |
 | Outras | a notificação comum do sistema | o `PushTrigger` casa a mensagem; o `WakeAppAction` mostra o form, traz a janela para a frente e avisa por uma notificação; no Windows, no Linux e no macOS (com o `aylis-media`), toca o `ringtone` em repetição até o `stop()` ou o `timeout` (o toque do sistema; sem ele, um sintetizado); o `NotifyAction` usa a notificação do sistema |
 
 No Android 14, a Play Store só deixa um app usar a tela cheia (`USE_FULL_SCREEN_INTENT`) se ele
 for de chamadas ou de alarme; nos outros, o usuário libera nas configurações e, sem isso, a
-chamada aparece como uma faixa no alto. No iOS, abrir por cima do bloqueio só existe pelo
-CallKit com push de VoIP (ainda não feito).
+chamada aparece como uma faixa no alto.
+
+### O push de chamada do iPhone
+
+No iOS, aparecer por cima do bloqueio só existe pela chamada do sistema (o CallKit), com o push de
+chamada (VoIP), que é outro:
+
+- o `PushNotifications` avisa um segundo endereço, o `call_token` (evento `on_call_token`): mande os
+  dois ao servidor. Ele só existe com um `PushTrigger` ligado a um `SystemCall` ou a um
+  `WakeAppAction`;
+- o servidor manda a chamada ao `call_token`, com os cabeçalhos `apns-push-type: voip` e
+  `apns-topic: <bundle id>.voip`; o corpo são os dados (`{"kind": "call", "caller": "Ana"}`), sem
+  `aps`;
+- **todo push desses vira uma chamada na tela**: o iOS fecha o app que recebe um e não mostra. Mande
+  só chamadas; a mensagem que não casa com nenhuma regra aparece e acaba na hora;
+- atender dá, no `WakeAppAction`, o `on_open` e o `on_button` com `answer`; recusar, o `reject` (ou
+  `decline`, o que existir nos `buttons`); o fim do tempo, o `on_timeout`. Chame `stop()` quando a
+  chamada acabar: até lá, o sistema a mostra em curso;
+- com a tela bloqueada, atender não abre o app: ele roda por trás, com o som, até o usuário tocar no
+  ícone dele na tela de chamada.
 
 ## O que o servidor manda
 

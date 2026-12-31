@@ -16,8 +16,8 @@ Sugere até três respostas curtas para uma conversa (só em inglês).
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_suggested` | — | — |  |
-| `on_error` | — | — |  |
+| `on_suggested` | as respostas sugeridas ficaram prontas | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -31,8 +31,8 @@ E o handler, um método do form (`self.SmartReply1` já é um `SmartReply`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn smart_reply1_suggested(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.SmartReply1;
+    pub fn smart_reply1_suggested(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SmartReply1: on_suggested");
     }
 }
 ```

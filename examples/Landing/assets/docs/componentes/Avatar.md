@@ -18,6 +18,14 @@ Foto ou iniciais de uma pessoa, redondo (ou quadrado arredondado com a variante 
 | `initials` | Iniciais | um de: `two`, `one` | Quantas iniciais sem foto: `two` (a do primeiro e a do último nome) ou `one`. |
 | `image_quality` | Qualidade das imagens | um de: `auto`, `fast` | `fast`: a foto reduzida sai pelo filtro linear, mais barato e serrilhado na redução forte; `auto` (o padrão) segue o `image_quality` do form. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `has_picture` | lógico | Tem uma foto para mostrar: a posta por código ou a de `image` que carregou (o `image` gravado por nome carrega na hora; mudado só pelo Rust, carrega na pintura e até lá conta como foto). |
+
 ## Em código
 
 No form, o `Avatar1` com o evento ligado (no Object Inspector, na aba Eventos):
@@ -31,8 +39,8 @@ E o handler, um método do form (`self.Avatar1` já é um `Avatar`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Avatar1.display_name(ui);
-        self.Avatar1.set_display_name(ui, format!("{atual}!"));
+        let has_picture = self.Avatar1.has_picture(ui);
+        println!("has_picture: {has_picture}");
     }
 }
 ```

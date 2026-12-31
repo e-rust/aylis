@@ -190,7 +190,7 @@ fn monitor(device: &str, x: i32, width: u32, primary: bool) -> aylis_core::monit
         work_height: 2100,
         scale: 1.5,
         refresh_hz: if primary { 160.0 } else { 60.0 },
-        modes: Vec::new(),
+        modes: Default::default(),
     }
 }
 
@@ -217,6 +217,37 @@ fn the_monitor_list_tracks_changes_and_goes_out_as_json() {
     assert_eq!(ui.monitors_version(), version, "a mesma lista não conta como mudança");
     let json = ui.monitors()[0].to_json(0);
     assert!(json.contains(r#""device":"\\\\.\\DISPLAY1""#) && json.contains("\"refresh_hz\":160") && json.contains("\"primary\":true"), "{json}");
+}
+
+/// Os modos de vídeo só são lidos quando pedidos, uma vez, e o monitor que só mudou de área útil
+/// fica com os já lidos.
+#[test]
+fn the_video_modes_are_read_on_demand_and_kept() {
+    use aylis_core::monitors::{VideoMode, VideoModes};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let lazy = || {
+        let reads = reads.clone();
+        VideoModes::lazy(move || {
+            reads.fetch_add(1, Ordering::Relaxed);
+            vec![VideoMode { width: 1920, height: 1080, bit_depth: 32, refresh_hz: 60.0 }]
+        })
+    };
+    let mut ui = Ui::new();
+    ui.set_monitors(vec![aylis_core::monitors::Monitor { modes: lazy(), ..monitor(r"\\.\DISPLAY1", 0, 3840, true) }]);
+    let mut next = aylis_core::monitors::Monitor { modes: lazy(), work_height: 2000, ..monitor(r"\\.\DISPLAY1", 0, 3840, true) };
+    assert_eq!(next.changes(&ui.monitors()[0]), ["work_area"]);
+    next.keep_modes(&ui.monitors()[0]);
+    ui.set_monitors(vec![next]);
+    assert_eq!(reads.load(Ordering::Relaxed), 0, "guardar, comparar e trocar não leem");
+    assert_eq!((ui.monitors()[0].modes.len(), ui.monitors()[0].modes[0].width), (1, 1920));
+    assert_eq!(ui.monitors()[0].modes.iter().count(), 1);
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    // Outra resolução: os modos são os do aparelho novo.
+    let mut other = aylis_core::monitors::Monitor { modes: lazy(), ..monitor(r"\\.\DISPLAY1", 0, 2560, true) };
+    other.keep_modes(&ui.monitors()[0]);
+    assert_eq!((other.modes.len(), reads.load(Ordering::Relaxed)), (1, 2));
 }
 
 /// Fechar pelo código um form que não tem o foco (um timer, outra thread) não ativa outra

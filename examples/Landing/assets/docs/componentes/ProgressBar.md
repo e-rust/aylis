@@ -91,6 +91,7 @@ impl FrmTimerProgress {
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `color` | Cor | cor | Cor da barra; vazio: o token `primary` do tema. |
+| `indeterminate` | Sem progresso definido | lógico | Sem saber quanto falta: um trecho da barra anda sem parar, e o `value` não conta. Anima só enquanto aparece. |
 
 ### Dados
 
@@ -114,7 +115,7 @@ E o handler, um método do form (`self.ProgressBar1` já é um `ProgressBar`):
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.ProgressBar1.value(ui);
-        self.ProgressBar1.set_value(ui, atual + 10.0);
+        self.ProgressBar1.set_value(ui, atual + 1.0);
     }
 }
 ```

@@ -21,8 +21,8 @@ Acha os 33 pontos do corpo de uma pessoa (ombros, cotovelos, joelhos...), com a 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_detected` | — | — |  |
-| `on_error` | — | — |  |
+| `on_detected` | a análise da imagem terminou, com a pose do corpo | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.PoseDetector1` já é um `PoseDetector`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn pose_detector1_detected(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PoseDetector1.tracking(ui);
-        self.PoseDetector1.set_tracking(ui, !atual);
+    pub fn pose_detector1_detected(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("PoseDetector1: on_detected");
     }
 }
 ```

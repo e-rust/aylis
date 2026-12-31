@@ -25,9 +25,9 @@ fn load(server: Value, route: Value) -> (Ui, Calls) {
     let server = merge(json!({ "class": "ApiServer", "name": "apiServer", "port": 0, "base_path": "/api", "log": false, "auth": ["api_key"], "auth_handler": "conferir", "metrics": true }), &server);
     let cache = merge(json!({ "cache_time": 60_000, "cache_names": ["clientes", "cliente {id}"] }), &route);
     let params = json!([{ "name": "id" }, { "name": "X-Idioma", "place": "header" }]);
-    let read = merge(json!({ "class": "ApiRoute", "name": "rotLer", "path": "/clientes/{id}", "handler": "ler", "permission": "ler", "params": params }), &cache);
+    let read = merge(json!({ "class": "ApiRoute", "name": "rotLer", "path": "/clientes/{id}", "handler": "ler", "permission": ["ler"], "params": params }), &cache);
     let free = merge(json!({ "class": "ApiRoute", "name": "rotLivre", "path": "/livre/{id}", "handler": "ler", "access": "public", "params": params }), &cache);
-    let write = |name: &str, path: &str, clear: &str| json!({ "class": "ApiRoute", "name": name, "methods": "post", "path": path, "handler": "gravar", "cache_clear": clear });
+    let write = |name: &str, path: &str, clear: &str| json!({ "class": "ApiRoute", "name": name, "methods": "post", "path": path, "handler": "gravar", "cache_clear": clear.split(';').map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>() });
     let layout = json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dm", "children": [server, { "class": "ApiModule", "name": "mod", "children": [
         read, free,
         write("rotGravar", "/clientes/{id}", "cliente {id}"),
@@ -278,9 +278,9 @@ fn the_wrong_registers() {
     for (route, what) in [
         (json!({ "methods": "post" }), "o cache_time é para as rotas GET"),
         (json!({ "cache_time": 0 }), "diga no cache_time por quanto tempo"),
-        (json!({ "cache_names": "cliente {codigo}" }), "a rota não tem o parâmetro 'codigo'"),
-        (json!({ "cache_names": "cliente {id" }), "falta fechar a chave"),
-        (json!({ "cache_names": "outros" }), "nenhuma rota guarda com o nome 'cliente {id}'"),
+        (json!({ "cache_names": ["cliente {codigo}"] }), "a rota não tem o parâmetro 'codigo'"),
+        (json!({ "cache_names": ["cliente {id"] }), "falta fechar a chave"),
+        (json!({ "cache_names": ["outros"] }), "nenhuma rota guarda com o nome 'cliente {id}'"),
     ] {
         let (mut ui, _) = load(json!({}), route);
         let error = start(&mut ui).unwrap_err();

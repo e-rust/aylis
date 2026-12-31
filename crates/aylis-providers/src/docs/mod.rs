@@ -1,6 +1,6 @@
 //! Os leitores de documentos do `DocViewer` (decidido em 09/12: o visualizador é só a vista e
-//! quem lê é um provedor trocável, pelos contratos de `aylis_core::providers::documents`). Cada
-//! motor fica atrás da feature dele, e o app só leva o que liga:
+//! quem lê é um provedor trocável, pelos contratos de `aylis_core::providers::documents`). Os
+//! componentes existem sempre; o motor de cada um fica atrás da feature dele, e o app só leva o que liga:
 //!
 //! - [`HayroPdf`] (feature `docs-pdf`): o PDF pelo `hayro`;
 //! - [`CalamineSheets`] (feature `docs-sheets`): XLSX, XLSM, XLS, XLSB e ODS pelo `calamine`,
@@ -17,12 +17,9 @@ pub mod hayro_pdf;
 #[cfg(feature = "docs-text")]
 pub mod office_text;
 
-#[cfg(feature = "docs-sheets")]
-pub use calamine_sheets::CalamineSheets;
-#[cfg(feature = "docs-pdf")]
-pub use hayro_pdf::HayroPdf;
-#[cfg(feature = "docs-text")]
-pub use office_text::OfficeText;
+mod readers;
+
+pub use readers::{CalamineSheets, HayroPdf, OfficeText, SHEET_EXTENSIONS};
 
 use aylis_core::Ui;
 
@@ -47,11 +44,8 @@ pub fn install_documents(ui: &mut Ui) {
 
 /// Registra as classes dos leitores (aba "Providers") e põe os padrões.
 pub fn register_documents(ui: &mut Ui) {
-    #[cfg(feature = "docs-pdf")]
     ui.register_class::<HayroPdf>("Providers");
-    #[cfg(feature = "docs-sheets")]
     ui.register_class::<CalamineSheets>("Providers");
-    #[cfg(feature = "docs-text")]
     ui.register_class::<OfficeText>("Providers");
     install_documents(ui);
 }

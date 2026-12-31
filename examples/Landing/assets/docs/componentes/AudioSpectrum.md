@@ -34,9 +34,8 @@ E o handler, um método do form (`self.AudioSpectrum1` já é um `AudioSpectrum`
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.AudioSpectrum1.bands(ui);
-        self.AudioSpectrum1.set_bands(ui, atual + 1);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("AudioSpectrum1: on_show");
     }
 }
 ```

@@ -23,14 +23,22 @@ Uma conexão de eventos do servidor (SSE, componente não visual), com reconexã
 | `allow_http` | Aceitar HTTP sem TLS | lógico | Aceita `http://` sem TLS para fora deste computador (o `http_client` também pode aceitar). |
 | `last_event_id` | Último evento recebido | texto | O `id` do último evento recebido. Guarde-o para continuar de onde parou em outra execução. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `connected` | lógico | A conexão está aberta. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_open` | — | — |  |
-| `on_event` | — | — |  |
-| `on_close` | o form fechou | — |  |
-| `on_error` | — | — |  |
+| `on_open` | o servidor aceitou a conexão | Ao abrir |  |
+| `on_event` | chegou um evento do servidor | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -45,8 +53,8 @@ E o handler, um método do form (`self.EventStreamClient1` já é um `EventStrea
 ```rust
 impl FrmPrincipal {
     pub fn event_stream_client1_open(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EventStreamClient1.url(ui);
-        self.EventStreamClient1.set_url(ui, format!("{atual}!"));
+        let connected = self.EventStreamClient1.connected(ui);
+        println!("connected: {connected}");
     }
 }
 ```

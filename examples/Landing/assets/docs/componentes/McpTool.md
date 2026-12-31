@@ -39,8 +39,8 @@ E o handler, um método do form (`self.McpTool1` já é um `McpTool`):
 ```rust
 impl FrmPrincipal {
     pub fn mcp_tool1_execute(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.McpTool1.tool_name(ui);
-        self.McpTool1.set_tool_name(ui, format!("{atual}!"));
+        let atual = self.McpTool1.title(ui);
+        self.McpTool1.set_title(ui, format!("{atual}!"));
     }
 }
 ```

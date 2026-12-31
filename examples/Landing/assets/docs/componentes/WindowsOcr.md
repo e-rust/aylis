@@ -20,8 +20,8 @@ E o handler, um método do form (`self.WindowsOcr1` já é um `WindowsOcr`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.WindowsOcr1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("WindowsOcr1: on_show");
     }
 }
 ```

@@ -366,10 +366,15 @@ impl Ui {
     fn translate_for(&self, id: ComponentId, prop: &str, original: &PropValue) -> PropValue {
         if !self.translations.map.is_empty() {
             if let Some(own) = self.component_translation_key(id, prop).and_then(|k| self.translations.map.get(&k)).filter(|t| !t.is_empty()) {
-                return match original {
-                    PropValue::List(_) => PropValue::List(crate::list_from_text(own)),
-                    _ => PropValue::String(own.clone()),
-                };
+                match original {
+                    // A lista vem como o array; outro texto não serve a ela, e vale a da frase.
+                    PropValue::List(_) => {
+                        if let Some(items) = crate::list_from_text(own) {
+                            return PropValue::List(items);
+                        }
+                    }
+                    _ => return PropValue::String(own.clone()),
+                }
             }
         }
         self.translate_value(original)

@@ -30,7 +30,7 @@ Texto com efeitos animados (entrada, saída, contínuos), por letra, palavra ou 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_finish` | — | — |  |
+| `on_finish` | — | Ao terminar |  |
 
 ## Em código
 

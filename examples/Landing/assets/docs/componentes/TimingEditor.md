@@ -44,9 +44,8 @@ E o handler, um método do form (`self.TimingEditor1` já é um `TimingEditor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn timing_editor1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TimingEditor1.auto_reverse(ui);
-        self.TimingEditor1.set_auto_reverse(ui, !atual);
+    pub fn timing_editor1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::TimingEditor, valor: String) {
+        println!("{valor}");
     }
 }
 ```

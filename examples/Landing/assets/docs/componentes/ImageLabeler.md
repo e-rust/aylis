@@ -22,8 +22,8 @@ Diz o que aparece numa imagem (mais de 400 categorias, em inglês), ou as catego
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_labeled` | — | — |  |
-| `on_error` | — | — |  |
+| `on_labeled` | a análise da imagem terminou, com o que há nela | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -37,9 +37,8 @@ E o handler, um método do form (`self.ImageLabeler1` já é um `ImageLabeler`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn image_labeler1_labeled(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ImageLabeler1.model(ui);
-        self.ImageLabeler1.set_model(ui, format!("{atual}!"));
+    pub fn image_labeler1_labeled(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ImageLabeler1: on_labeled");
     }
 }
 ```

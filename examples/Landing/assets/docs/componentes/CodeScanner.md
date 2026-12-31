@@ -19,8 +19,8 @@ A tela do Google para ler um código de barras: abre a câmera, lê e devolve, s
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_scanned` | — | — |  |
-| `on_error` | — | — |  |
+| `on_scanned` | a tela do sistema leu um código | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -34,9 +34,8 @@ E o handler, um método do form (`self.CodeScanner1` já é um `CodeScanner`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn code_scanner1_scanned(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CodeScanner1.auto_zoom(ui);
-        self.CodeScanner1.set_auto_zoom(ui, !atual);
+    pub fn code_scanner1_scanned(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("CodeScanner1: on_scanned");
     }
 }
 ```

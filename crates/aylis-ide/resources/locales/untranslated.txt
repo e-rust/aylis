@@ -327,3 +327,50 @@ Security
 Limits
 OpenAPI (Swagger)
 Documentation
+Ana
+Battery
+Biometrics
+Compass
+Device
+Gamepad
+Location
+Microphone
+Network
+Nfc
+Permissions
+Phone
+Playlist
+Rui
+Screen
+String
+Translator
+Updater
+Waveform
+atual + 1.0
+O servidor está no ar.
+O nome da saída de som padrão do sistema.
+Os nomes das saídas de som ligadas agora.
+O aparelho tem Bluetooth e ele está ligado.
+A característica do último valor recebido.
+O aparelho do último valor recebido.
+O último valor recebido, como texto.
+A procura por aparelhos está ligada.
+Os desenhos feitos sobre o gráfico (linhas, retas, Fibonacci), em JSON: grave este texto e devolva-o para mostrá-los de novo.
+A primeira linha que aparece, a partir de 0.
+Quanto a lista está rolada, em pontos.
+O sistema deixa simular o teclado e o mouse (Windows, macOS e Linux).
+A posição na horizontal, de -1 (esquerda) a 1 (direita).
+A posição na vertical, de -1 (para cima) a 1 (para baixo).
+O sistema deixa prender o teclado (Windows e Linux).
+Quantas letras estão selecionadas.
+O texto selecionado.
+A lista de sugestões está aberta.
+O aparelho tem NFC e ele está ligado.
+A última tag encostada aceita gravação.
+Há uma gravação esperando a próxima tag.
+O objeto está criado e aceita comandos.
+Quanto o conteúdo está rolado, em pontos.
+O sistema deixa mudar as barras (Android, iPhone e navegador).
+As abas em JSON: o título, o ícone, a dica e se há alteração sem salvar.
+A consulta está em andamento.
+Quantas linhas a última consulta trouxe.

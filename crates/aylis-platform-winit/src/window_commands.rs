@@ -163,9 +163,20 @@ impl App {
                 self.bring_window_to_front(form);
                 continue;
             }
+            if let WindowCommand::ShowMenu(x, y) = command {
+                let zoom = f64::from(self.ui.form_zoom(form));
+                if let Some(w) = self.window_of(form) {
+                    let system = if self.ui.physical_pixels(form) { 1.0 } else { w.window.scale_factor() };
+                    let scale = system * zoom;
+                    w.window.show_window_menu(winit::dpi::PhysicalPosition::new(f64::from(x) * scale, f64::from(y) * scale));
+                }
+                continue;
+            }
             let Some(w) = self.window_of(form) else { continue };
             let window = &w.window;
             match command {
+                // Tratado acima (precisa da escala).
+                WindowCommand::ShowMenu(..) => {}
                 WindowCommand::Minimize => window.set_minimized(true),
                 WindowCommand::Maximize => window.set_maximized(true),
                 WindowCommand::Restore => {
@@ -254,6 +265,8 @@ impl App {
                         crate::window_reports::set_window_opacity(window, self.form_opacity(form));
                         window.request_redraw();
                     }
+                    #[cfg(target_os = "macos")]
+                    crate::mac_window::set_opacity(window, self.form_opacity(form));
                 }
                 WindowCommand::Hide => {
                     window.set_visible(false);
@@ -578,7 +591,7 @@ impl App {
     }
 
     /// O `window_opacity` do form (1 sem a propriedade).
-    #[cfg_attr(not(any(windows, all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android")))), allow(dead_code))]
     pub(crate) fn form_opacity(&self, form: ComponentId) -> f32 {
         match self.ui.get_prop(form, "window_opacity") {
             Ok(PropValue::Float(v)) => (v as f32).clamp(0.05, 1.0),
@@ -590,7 +603,8 @@ impl App {
     /// modo de vídeo do monitor mais perto do pedido (`video_width`, `video_height`,
     /// `video_refresh`; zero: o atual). Sem modos (o monitor não diz), sem bordas. No Linux, o
     /// X11 troca o modo pelo XRandR (o winit); no Wayland o cliente não troca o modo de vídeo (o
-    /// winit ignora o `Exclusive`), e a tela cheia é a sem bordas.
+    /// winit ignora o `Exclusive`), e a tela cheia é a sem bordas. No macOS, o winit toma o monitor
+    /// (`CGDisplayCapture`) e troca o modo (`CGDisplaySetDisplayMode`).
     pub(crate) fn full_screen(&self, form: ComponentId, monitor: Option<winit::monitor::MonitorHandle>) -> winit::window::Fullscreen {
         use winit::window::Fullscreen;
         if self.enum_prop(form, "full_screen_mode") != "exclusive" {
@@ -643,6 +657,9 @@ impl App {
             // Linux: o portal de inibição (ou o `ScreenSaver`), numa thread própria.
             #[cfg(all(target_os = "linux", not(target_os = "android")))]
             crate::linux_session::keep_awake(level);
+            // macOS: a asserção de energia do IOKit.
+            #[cfg(target_os = "macos")]
+            crate::mac_window::keep_awake(level);
         }
     }
 

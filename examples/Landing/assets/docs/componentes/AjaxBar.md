@@ -26,9 +26,8 @@ E o handler, um método do form (`self.AjaxBar1` já é um `AjaxBar`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.AjaxBar1.active(ui);
-        self.AjaxBar1.set_active(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("AjaxBar1: on_show");
     }
 }
 ```

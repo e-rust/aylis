@@ -304,7 +304,7 @@ fn playlist_without_player_refuses_without_moving() {
     let dir = TempDir::new("pl_no_player");
     let (mut ui, f) = setup();
     let pl = ui.add(Playlist::default(), f);
-    ui.set_prop(pl, "items", dir.wav("a.wav", 0.3).as_str()).unwrap();
+    ui.set_prop(pl, "items", vec![dir.wav("a.wav", 0.3)]).unwrap();
     assert!(Playlist::play_index(&mut ui, pl, 0).is_err());
     assert!(Playlist::next(&mut ui, pl).is_err());
     assert!(Playlist::previous(&mut ui, pl).is_err());
@@ -491,4 +491,54 @@ fn microphone_names_a_missing_device() {
     let start = Instant::now();
     pump(&mut ui, f, 3.0, start, |_| !err.borrow().is_empty());
     assert!(err.borrow().iter().any(|e| e.contains("dispositivo que não existe")), "{:?}", err.borrow());
+}
+
+/// O `seek` custa o mesmo numa tela pequena e numa de 20 mil componentes: quem segue o player vem
+/// da lista guardada (`links.rs`), sem percorrer a árvore. O arraste do `SeekBar` busca a cada
+/// passo.
+#[test]
+fn seek_does_not_walk_a_large_screen() {
+    let dir = TempDir::new("seek_large");
+    let file = dir.wav("tone.wav", 5.0);
+    let measure = |extra: usize| {
+        let (mut ui, f) = setup();
+        for _ in 0..extra {
+            ui.add(Layout::default(), f);
+        }
+        let mp = audio_player(&mut ui, f);
+        let list = ui.add(Playlist::default(), f);
+        ui.set_prop(list, "player", PropValue::Component(Some(mp))).unwrap();
+        let session = ui.add(MediaSession::default(), f);
+        ui.set_prop(session, "player", PropValue::Component(Some(mp))).unwrap();
+        ui.set_prop(mp, "file", file.as_str()).unwrap();
+        // O arquivo só abre quando se pede para tocar.
+        MediaPlayer::play(&mut ui, mp).unwrap();
+        let start = Instant::now();
+        while !MediaPlayer::is_ready(&ui, mp) {
+            assert!(start.elapsed() < Duration::from_secs(10), "o arquivo não abriu");
+            ui.process_posted();
+            ui.run_timers();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        MediaPlayer::pause(&mut ui, mp);
+        // A primeira busca monta a lista (uma passada só).
+        MediaPlayer::seek(&mut ui, mp, 0.1);
+        let mut times: Vec<f64> = (0..400)
+            .map(|i| {
+                let start = Instant::now();
+                MediaPlayer::seek(&mut ui, mp, (i % 40) as f64 / 10.0);
+                start.elapsed().as_secs_f64() * 1e6
+            })
+            .collect();
+        times.sort_by(f64::total_cmp);
+        // O que era feito a cada busca: a árvore inteira.
+        let start = Instant::now();
+        let followers = ui.components().filter(|&c| ui.get::<Playlist>(c).is_some() || ui.get::<MediaSession>(c).is_some()).count();
+        (times[200], start.elapsed().as_secs_f64() * 1e6, followers)
+    };
+    let (small, _, _) = measure(10);
+    let (large, walk, followers) = measure(20_000);
+    println!("seek: {small:.1} µs com 10 componentes, {large:.1} µs com 20 mil; percorrer a árvore: {walk:.1} µs");
+    assert_eq!(followers, 2);
+    assert!(large < small * 5.0 + 50.0, "a busca cresceu com a tela: {small:.1} → {large:.1} µs");
 }

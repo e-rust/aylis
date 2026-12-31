@@ -20,13 +20,13 @@ Um agente no aparelho: além de responder, ele chama funções do app. Declare e
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_answer` | — | — |  |
-| `on_partial` | — | — |  |
+| `on_answer` | a resposta inteira ficou pronta | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
 | `on_call` | — | — | sim (recusar com a exceção) |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -40,9 +40,8 @@ E o handler, um método do form (`self.LanguageAgent1` já é um `LanguageAgent`
 
 ```rust
 impl FrmPrincipal {
-    pub fn language_agent1_answer(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LanguageAgent1.instructions(ui);
-        self.LanguageAgent1.set_instructions(ui, format!("{atual}!"));
+    pub fn language_agent1_answer(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("LanguageAgent1: on_answer");
     }
 }
 ```

@@ -111,6 +111,10 @@ fn register(state: &Mutex<Option<(zbus::blocking::Connection, String, String)>>)
 }
 
 impl PushService for UnifiedPush {
+    fn needs_polling(&self) -> bool {
+        false
+    }
+
     fn available(&self) -> bool {
         zbus::blocking::Connection::session().ok().and_then(|c| distributors(&c).ok()).is_some_and(|l| !l.is_empty())
     }

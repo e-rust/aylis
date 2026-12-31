@@ -35,9 +35,8 @@ E o handler, um método do form (`self.DragImage1` já é um `DragImage`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DragImage1.image(ui);
-        self.DragImage1.set_image(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DragImage1: on_show");
     }
 }
 ```

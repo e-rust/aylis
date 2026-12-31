@@ -1,4 +1,6 @@
 {
+  "NavigationRail": { "size": [88, 400] },
+  "WheelPicker": { "size": [200, 180], "props": { "items": ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"], "item_index": 9 } },
   "HttpClient": { "props": { "base_url": "https://api.exemplo.com/v1", "headers": [{"name": "Accept", "value": "application/json"}], "request_timeout": 15000 } },
   "VirtualFiles": { "props": { "files": [{ "path": "relatorios/dezembro.pdf", "source": "assets/dezembro.pdf" }] } },
   "HelperProcess": { "props": { "program": "ffmpeg", "arguments": ["-version"] } },
@@ -120,7 +122,8 @@
   "TesseractOcr": {},
   "MlKitOcr": { "props": { "script": "japanese" } },
   "MlKitProvider": { "props": { "models": "play_services" } },
-  "BarcodeScanner": { "props": { "formats": ["ean13", "qr_code"] } },
+  "RxingProvider": {},
+  "BarcodeScanner": { "props": { "formats": ["ean13", "qr"] } },
   "FaceDetector": { "props": { "landmarks": true, "classify": true } },
   "FaceMeshDetector": {},
   "ImageLabeler": { "props": { "min_confidence": 0.6 } },

@@ -46,9 +46,8 @@ E o handler, um método do form (`self.FileInput1` já é um `FileInput`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn file_input1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FileInput1.filter(ui);
-        self.FileInput1.set_filter(ui, format!("{atual}!"));
+    pub fn file_input1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FileInput1: on_change");
     }
 }
 ```

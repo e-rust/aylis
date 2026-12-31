@@ -23,12 +23,12 @@ Um modelo de linguagem no aparelho: `generate(prompt)` responde pedaço a pedaç
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_answer` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_answer` | a resposta inteira ficou pronta | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -42,9 +42,8 @@ E o handler, um método do form (`self.LanguageModel1` já é um `LanguageModel`
 
 ```rust
 impl FrmPrincipal {
-    pub fn language_model1_answer(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LanguageModel1.instructions(ui);
-        self.LanguageModel1.set_instructions(ui, format!("{atual}!"));
+    pub fn language_model1_answer(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("LanguageModel1: on_answer");
     }
 }
 ```

@@ -45,9 +45,8 @@ E o handler, um método do form (`self.Fan1` já é um `Fan`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn fan1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Fan1.running(ui);
-        self.Fan1.set_running(ui, !atual);
+    pub fn fan1_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Fan1: on_click");
     }
 }
 ```

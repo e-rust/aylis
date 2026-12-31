@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
@@ -63,6 +64,8 @@ pub type Sink<'a> = &'a mut dyn FnMut(Event);
 #[derive(Default)]
 pub struct Control {
     cancelled: AtomicBool,
+    /// Interromper pede ao programa que feche, antes de encerrá-lo ([`Control::set_gentle`]).
+    gentle: AtomicBool,
     child: Mutex<Option<Child>>,
 }
 
@@ -75,9 +78,20 @@ impl Control {
         self.cancelled.store(true, Ordering::SeqCst);
         if let Ok(mut child) = self.child.lock() {
             if let Some(c) = child.as_mut() {
+                // Quem não fechar no prazo é encerrado por quem espera por ele (`run_lines`).
+                if self.gentle.load(Ordering::SeqCst) && ask_to_close(c.id()) {
+                    return;
+                }
                 let _ = c.kill();
             }
         }
+    }
+
+    /// Com `true`, interromper fecha a janela do programa como o usuário faria, e só o encerra se
+    /// ele não sair em [`CLOSE_LIMIT`]: o que o programa grava ao terminar (a cobertura) não se
+    /// perde. Só no Windows; nos outros sistemas, encerra na hora.
+    pub(crate) fn set_gentle(&self, gentle: bool) {
+        self.gentle.store(gentle, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -88,6 +102,15 @@ impl Control {
     pub fn check(&self) -> Result<(), String> {
         if self.is_cancelled() { Err(CANCELLED.into()) } else { Ok(()) }
     }
+}
+
+/// Quanto um programa tem para fechar sozinho depois do pedido.
+const CLOSE_LIMIT: Duration = Duration::from_secs(5);
+
+/// Pede às janelas do processo que fechem (o `WM_CLOSE`, pelo `taskkill` sem o `/F`). `false`: não
+/// havia a quem pedir.
+fn ask_to_close(pid: u32) -> bool {
+    cfg!(windows) && quiet(Command::new("taskkill").args(["/PID", &pid.to_string()])).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 /// Mensagem de erro de um trabalho interrompido.
@@ -141,6 +164,34 @@ pub fn without_package_env(command: &mut Command) -> &mut Command {
     }
     command
 }
+
+/// A saída deste programa não passa para o que ele abre sem querer: o servidor do `adb` (e o que
+/// mais ficar rodando) a segurava, e quem lia por um cano (a CI, um `| more`) esperava para sempre
+/// pelo fim dela. O `Command` com a saída herdada continua valendo: ele dá uma cópia ao filho.
+#[cfg(windows)]
+pub fn keep_output_private() {
+    unsafe extern "system" {
+        fn GetStdHandle(which: u32) -> isize;
+        fn SetHandleInformation(handle: isize, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    // A entrada, a saída e a saída de erro.
+    for which in [-10i32, -11, -12] {
+        // SAFETY: as duas só recebem valores; com um identificador nulo ou inválido, devolvem erro.
+        unsafe {
+            let handle = GetStdHandle(which as u32);
+            if handle != 0 && handle != -1 {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn keep_output_private() {}
+
+/// Quanto a saída pode ficar calada depois que o programa acabou, antes de deixar de esperar por ela.
+const QUIET_AFTER_END: Duration = Duration::from_secs(2);
 
 /// Roda o comando até o fim, mandando cada linha (stdout e stderr) para `on_line`.
 /// Devolve o código de saída (`None` se o processo foi morto).
@@ -204,8 +255,29 @@ pub fn run_lines_announced(
     if control.is_cancelled() {
         control.cancel();
     }
-    for (line, is_err) in rx {
-        on_line(line, is_err);
+    let mut asked: Option<Instant> = None;
+    let mut ended: Option<Instant> = None;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(250)) {
+            Ok((line, is_err)) => {
+                ended = None;
+                on_line(line, is_err);
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            // O programa acabou, e algo que ele deixou rodando (o servidor do `adb`) segura a saída.
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let over = control.child.lock().map_err(|_| "controle")?.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))));
+                if over && ended.get_or_insert_with(Instant::now).elapsed() >= QUIET_AFTER_END {
+                    break;
+                }
+            }
+        }
+        // Pediram para o programa fechar, e ele não fechou.
+        if control.is_cancelled() && asked.get_or_insert_with(Instant::now).elapsed() >= CLOSE_LIMIT {
+            if let Some(c) = control.child.lock().map_err(|_| "controle")?.as_mut() {
+                let _ = c.kill();
+            }
+        }
     }
     let child = control.child.lock().map_err(|_| "controle")?.take();
     let status = child.map(|mut c| c.wait()).transpose().map_err(|e| e.to_string())?;
@@ -318,6 +390,10 @@ fn cargo_once(
             }
         }
     }
+    let again = crate::sdk_change::prepare(&target, &main, dir);
+    if again > 0 {
+        sink(Event::Line(format!("o projeto passou para outra cópia do Aylis: {again} unidades dela compilam de novo"), LineKind::Tool));
+    }
     let mut command = Command::new(program);
     without_package_env(&mut command);
     // O que vem depois do `--` (os argumentos do compilador, no `cargo rustc`) tem de ir no fim.
@@ -339,6 +415,10 @@ fn cargo_once(
     let static_crt = project_static_crt(dir);
     if !write_cargo_config(dir, &main, static_crt) && static_crt {
         command.args(["--config", &format!("target.'{STATIC_CRT_TARGET}'.{STATIC_CRT_FLAGS}")]);
+    }
+    // O Skia pronto com esse runtime, se o pacote dele está instalado.
+    if let Some(url) = static_crt.then(|| crate::skia_static::binaries_url(args)).flatten() {
+        command.env("SKIA_BINARIES_URL", url);
     }
     command.args(last);
     let mut out = CargoOutput::default();
@@ -459,6 +539,65 @@ mod progress_tests {
             }
         }
         assert!(removed.iter().all(|r| is_package_env(r)), "{removed:?}");
+    }
+}
+
+#[cfg(test)]
+mod left_running_tests {
+    use super::*;
+
+    /// O programa acaba e deixa outro com a saída dele aberta (o servidor do `adb`): não se espera por ele.
+    #[test]
+    fn a_program_left_running_does_not_hold_the_output() {
+        let mut command = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "echo pronto& start /b ping -n 25 127.0.0.1 >nul"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "echo pronto; sleep 25 &"]);
+            c
+        };
+        let (started, mut lines) = (Instant::now(), Vec::new());
+        let code = run_lines(&mut command, &Control::new(), |line, _| lines.push(line)).unwrap();
+        assert_eq!((code, lines), (Some(0), vec!["pronto".to_string()]));
+        assert!(started.elapsed() < Duration::from_secs(15), "esperou {:?}", started.elapsed());
+    }
+}
+
+/// O Parar da cobertura: a janela recebe o pedido de fechar, e só quem não atende é encerrado.
+#[cfg(all(test, windows))]
+mod gentle_tests {
+    use super::*;
+
+    /// Um programa com uma janela fora da tela, que escreve ao fechar; interrompido assim que ela
+    /// aparece. Devolve as linhas e quanto demorou depois do pedido.
+    fn stop(gentle: bool, on_closing: &str) -> (Vec<String>, Duration) {
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.StartPosition = 'Manual'; $f.Left = -9000; $f.Top = -9000; \
+             $f.add_Shown({{ [Console]::WriteLine('aberta') }}); $f.add_FormClosing({{ param($s, $e) {on_closing} }}); [void]$f.ShowDialog(); [Console]::WriteLine('gravou')"
+        );
+        let control = Control::new();
+        control.set_gentle(gentle);
+        let (mut lines, mut asked) = (Vec::new(), None);
+        let ended = run_lines(Command::new("powershell").args(["-NoProfile", "-Command", &script]), &control.clone(), |line, _| {
+            if line == "aberta" {
+                asked = Some(Instant::now());
+                control.cancel();
+            }
+            lines.push(line);
+        });
+        assert_eq!(ended.unwrap_err(), CANCELLED);
+        (lines, asked.expect("a janela abriu").elapsed())
+    }
+
+    #[test]
+    fn stopping_closes_the_window_before_ending_the_program() {
+        assert_eq!(stop(true, "").0, ["aberta", "gravou"], "o que ele grava ao fechar não se perde");
+        assert_eq!(stop(false, "").0, ["aberta"], "sem o pedido, encerra na hora, como sempre");
+        let (lines, waited) = stop(true, "$e.Cancel = $true");
+        assert_eq!(lines, ["aberta"], "a janela que não fecha é encerrada");
+        assert!(waited >= CLOSE_LIMIT && waited < CLOSE_LIMIT * 3, "{waited:?}");
     }
 }
 

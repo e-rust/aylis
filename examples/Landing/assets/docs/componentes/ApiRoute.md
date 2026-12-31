@@ -73,9 +73,8 @@ E o handler, um método do form (`self.ApiRoute1` já é um `ApiRoute`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ApiRoute1.path(ui);
-        self.ApiRoute1.set_path(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ApiRoute1: on_show");
     }
 }
 ```

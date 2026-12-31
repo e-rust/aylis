@@ -116,7 +116,7 @@ impl FrmMessageDialogDelete {
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_close` | o form fechou | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
 
 ## Em código
 
@@ -131,8 +131,8 @@ E o handler, um método do form (`self.MessageDialog1` já é um `MessageDialog`
 ```rust
 impl FrmPrincipal {
     pub fn message_dialog1_close(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.MessageDialog1.title(ui);
-        self.MessageDialog1.set_title(ui, format!("{atual}!"));
+        let atual = self.MessageDialog1.text(ui);
+        self.MessageDialog1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

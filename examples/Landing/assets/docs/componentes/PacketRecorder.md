@@ -32,9 +32,8 @@ E o handler, um método do form (`self.PacketRecorder1` já é um `PacketRecorde
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PacketRecorder1.record_video(ui);
-        self.PacketRecorder1.set_record_video(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("PacketRecorder1: on_show");
     }
 }
 ```

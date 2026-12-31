@@ -98,7 +98,7 @@ fn commit(ui: &mut Ui, state: &Shared, ids: &Ids, targets: &[ComponentId], name:
             st.doc.set_prop_many(targets, name, &value)
         };
         st.status = match result {
-            Ok(()) => String::new(),
+            Ok(()) => st.doc.prop_warning(targets[0], name).map(|w| format!("⚠ {w}")).unwrap_or_default(),
             Err(e) => format!("⚠ {name}: {e}"),
         };
     }
@@ -164,6 +164,16 @@ fn timing_of(state: &Shared, target: ComponentId, name: &str, value: &Value) -> 
 /// O recuo das propriedades dentro de um grupo: o nome do grupo fica na borda do painel (como
 /// a busca e o título do componente) e as propriedades dele, à frente (pedido do autor em 09/11).
 const GROUP_INDENT: f32 = 16.0;
+
+/// A faixa que a propriedade aceita, para a dica: ` (1 … 100)`, ` (≥ 0)` ou nada.
+fn range_text(limits: &aylis_core::PropLimits) -> String {
+    match (limits.min, limits.max) {
+        (Some(min), Some(max)) => format!(" ({min} … {max})"),
+        (Some(min), None) => format!(" (≥ {min})"),
+        (None, Some(max)) => format!(" (≤ {max})"),
+        (None, None) => String::new(),
+    }
+}
 
 /// O recuo de uma parte de propriedade (os lados de `margins`), à frente da propriedade.
 const PART_INDENT: f32 = GROUP_INDENT + 14.0;
@@ -613,7 +623,8 @@ pub fn rebuild(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let l = if events_tab { line(ui, ids.inspector, &name, 4.0) } else { line(ui, ids.inspector, &crate::lang::property_label(&name), GROUP_INDENT) };
         if !events_tab {
             if let Some(&label) = ui.children(l).first() {
-                let _ = ui.set_prop(label, "hint", name.clone());
+                let limits = state.borrow().doc.ui.prop_info(targets[0], &name).map(|i| i.limits).unwrap_or(aylis_core::PropLimits::NONE);
+                let _ = ui.set_prop(label, "hint", format!("{name}{}", range_text(&limits)));
             }
         }
         // Botão direito: ligar a propriedade a um campo.
@@ -1245,3 +1256,17 @@ pub fn relative_asset(project_dir: &Path, file: &Path, folder: &str) -> Result<S
 }
 
 use std::path::PathBuf;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hint_shows_the_accepted_range() {
+        let limits = aylis_core::PropLimits::NONE;
+        assert_eq!(range_text(&limits), "");
+        assert_eq!(range_text(&limits.min(1.0)), " (≥ 1)");
+        assert_eq!(range_text(&limits.max(0.5)), " (≤ 0.5)");
+        assert_eq!(range_text(&limits.min(3.0).max(1000.0)), " (3 … 1000)");
+    }
+}

@@ -834,6 +834,21 @@ enum WsState {
     Refused,
 }
 
+/// Uma mensagem à espera da conexão.
+enum Queued {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+impl Queued {
+    fn len(&self) -> usize {
+        match self {
+            Queued::Text(t) => t.len(),
+            Queued::Binary(b) => b.len(),
+        }
+    }
+}
+
 /// Uma conexão WebSocket (componente não visual) com reconexão. `active` liga (fora do
 /// designer) e desligado fecha; `url` é o `wss://` (o `ws://` sem TLS só para este computador,
 /// ou com `allow_insecure`); `protocols` os subprotocolos; `headers` os cabeçalhos da abertura
@@ -845,6 +860,7 @@ enum WsState {
 /// Eventos, na thread da tela: `on_open`, `on_message` (o texto), `on_binary` (os bytes em
 /// base64), `on_close` (um [`WebSocketClose`]) e `on_error`. Mandar: `send(texto)` e
 /// `send_binary(base64)` (no Rust, [`WebSocketClient::send_text`] e [`WebSocketClient::send_bytes`]).
+/// Sem conexão, a mensagem é recusada; com `queue_while_connecting`, espera a conexão abrir.
 pub struct WebSocketClient {
     /// O endereço (`wss://`; `ws://` só para este computador, salvo `allow_insecure`).
     pub url: String,
@@ -867,9 +883,14 @@ pub struct WebSocketClient {
     pub max_message_size: u32,
     /// Aceita `ws://` sem TLS para fora deste computador.
     pub allow_insecure: bool,
+    /// Guarda o que for mandado enquanto conecta ou espera para reconectar, e manda depois do
+    /// `on_open`, na ordem. Guarda até `max_message_size` bytes; daí em diante recusa.
+    pub queue_while_connecting: bool,
     /// O provedor (vazio: o do Aylis).
     pub provider: Option<ComponentId>,
     conn: Option<Box<dyn WebSocketConnection>>,
+    /// As mensagens à espera da conexão (o `queue_while_connecting`).
+    queue: Vec<Queued>,
     state: WsState,
     /// A conexão atual (eventos de uma conexão antiga são descartados).
     generation: u64,
@@ -891,8 +912,10 @@ impl Default for WebSocketClient {
             connect_timeout: 10_000,
             max_message_size: 16 * 1024 * 1024,
             allow_insecure: false,
+            queue_while_connecting: false,
             provider: None,
             conn: None,
+            queue: Vec::new(),
             state: WsState::Idle,
             generation: 0,
             failures: 0,
@@ -933,7 +956,7 @@ impl WebSocketClient {
     pub fn send_text(&mut self, text: &str) -> Result<(), String> {
         match (&mut self.conn, self.state) {
             (Some(c), WsState::Open) => c.send_text(text),
-            _ => Err("WebSocket: a conexão não está aberta".into()),
+            _ => self.enqueue(Queued::Text(text.to_string())),
         }
     }
 
@@ -941,8 +964,34 @@ impl WebSocketClient {
     pub fn send_bytes(&mut self, data: &[u8]) -> Result<(), String> {
         match (&mut self.conn, self.state) {
             (Some(c), WsState::Open) => c.send_binary(data),
-            _ => Err("WebSocket: a conexão não está aberta".into()),
+            _ => self.enqueue(Queued::Binary(data.to_vec())),
         }
+    }
+
+    /// Guarda a mensagem até a conexão abrir, ou recusa.
+    fn enqueue(&mut self, message: Queued) -> Result<(), String> {
+        if !self.queue_while_connecting || !matches!(self.state, WsState::Connecting | WsState::Waiting) {
+            return Err("WebSocket: a conexão não está aberta".into());
+        }
+        let waiting: usize = self.queue.iter().map(Queued::len).sum();
+        if waiting + message.len() > self.max_message_size as usize {
+            return Err("WebSocket: a fila de espera da conexão encheu".into());
+        }
+        self.queue.push(message);
+        Ok(())
+    }
+
+    /// Manda o que esperava a conexão. Uma falha para aqui: o resto continua na fila.
+    fn flush(&mut self) -> Result<(), String> {
+        while self.state == WsState::Open && !self.queue.is_empty() {
+            let Some(c) = self.conn.as_mut() else { break };
+            match &self.queue[0] {
+                Queued::Text(t) => c.send_text(t)?,
+                Queued::Binary(b) => c.send_binary(b)?,
+            }
+            self.queue.remove(0);
+        }
+        Ok(())
     }
 
     /// Abre (fecha a anterior, se houver), com o componente fora do `Ui` (dentro dos métodos
@@ -991,6 +1040,7 @@ impl WebSocketClient {
             ui.clear_timeout(t);
         }
         self.failures = 0;
+        self.queue.clear();
         match self.conn.as_mut() {
             Some(c) if matches!(self.state, WsState::Open | WsState::Connecting) => {
                 self.state = WsState::Closing;
@@ -1039,6 +1089,9 @@ fn ws_event(ui: &mut Ui, id: ComponentId, generation: u64, event: WebSocketEvent
             client.state = WsState::Open;
             client.failures = 0;
             ui.fire(id, "on_open", &EventArgs::None);
+            if let Some(Err(e)) = ui.get_mut::<WebSocketClient>(id).map(WebSocketClient::flush) {
+                ui.fire(id, "on_error", &EventArgs::Text(e));
+            }
         }
         WebSocketEvent::Text(text) => {
             ui.fire(id, "on_message", &EventArgs::Text(text));
@@ -1071,6 +1124,7 @@ fn ws_event(ui: &mut Ui, id: ComponentId, generation: u64, event: WebSocketEvent
             } else if let Some(c) = ui.get_mut::<WebSocketClient>(id) {
                 c.state = if refused && !by_app { WsState::Refused } else { WsState::Idle };
                 c.failures = 0;
+                c.queue.clear();
             }
             let close = WebSocketClose { code: i64::from(code), reason, reconnecting: reconnect, retry_ms: retry_ms as i64 };
             ui.fire(id, "on_close", &EventArgs::Text(to_json(&close)));
@@ -1104,6 +1158,7 @@ impl Component for WebSocketClient {
         connect_timeout: u32 as Duration => "Behavior",
         max_message_size: u32 => "Behavior",
         allow_insecure: bool => "Behavior",
+        queue_while_connecting: bool => "Behavior",
         provider: Option<ComponentId> => "Behavior";
         events: on_open: (), on_message: String, on_binary: String, on_close: WebSocketClose, on_error: String;
         computed: connected: bool => connected / set_connected

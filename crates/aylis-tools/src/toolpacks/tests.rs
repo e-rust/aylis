@@ -762,6 +762,20 @@ fn what_aylis_builds_comes_from_the_aylis_mirror() {
     let m = manifest(json!({ "b": { "version": "1", "install": "extract", "platforms": { "any": { "files": [file_entry("b-1.zip", &built, json!({ "built": "aylis-tool x" }))] } } } }));
     let e = installer(&dir, m, Sources::default()).install(&["b"], &Control::default(), &mut quiet()).unwrap_err();
     assert!(e.contains(crate::settings::AYLIS_MIRROR) && e.contains(&sha(&built)), "{e}");
+    // Com o endereço da release: ela primeiro, e o espelho só quando ela não responde.
+    let _ = std::fs::remove_dir_all(dir.join("cache"));
+    let entry = |url: String| {
+        let mut m = manifest(json!({ "b": { "version": "1", "install": "extract", "platforms": { "any": { "files": [file_entry("b-1.zip", &built, json!({ "built": "aylis-tool x" }))] } } } }));
+        m.packages[0].platforms[0].files[0].url = Some(url);
+        m
+    };
+    let asks = asked.lock().unwrap().len();
+    installer(&dir, entry(format!("{base}/espelho/b-1.zip")), sources.clone()).install(&["b"], &Control::default(), &mut quiet()).unwrap();
+    assert_eq!(asked.lock().unwrap().len(), asks + 1, "só a release");
+    let _ = std::fs::remove_dir_all(dir.join("cache"));
+    let _ = std::fs::remove_dir_all(dir.join("tools"));
+    installer(&dir, entry(format!("{base}/nao-existe.zip")), sources.clone()).install(&["b"], &Control::default(), &mut quiet()).unwrap();
+    assert_eq!(std::fs::read(dir.join("tools/b/1/b.txt")).unwrap(), b"montado pelo Aylis");
     let before = asked.lock().unwrap().len();
     // Com fabricante: o espelho do Aylis não é consultado.
     let other = zip_bytes(&[("o.txt", b"x")]);

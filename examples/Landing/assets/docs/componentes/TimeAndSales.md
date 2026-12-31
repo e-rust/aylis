@@ -2,7 +2,7 @@
 
 ![TimeAndSales](img/TimeAndSales.png)
 
-Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (pelo nome; no Rust, também `TimeAndSales::add`).
+Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (pelo nome; no Rust, também `TimeAndSales::add`). A roda, as setas, PgUp, PgDn, Home e End percorrem a lista; o clique e o Enter disparam o `on_trade_click` com o negócio. Enquanto a lista está rolada, os negócios novos não tiram do lugar o que se está lendo.
 
 **Paleta:** Trader · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -21,26 +21,29 @@ Times & trades: os negócios do mais novo para o mais velho, verde na compra e v
 |---|---|---|---|
 | `max_rows` | Máximo de linhas | inteiro | Quantos negócios a lista guarda; os mais velhos saem. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_trade_click` | o clique num negócio, ou Enter com ele escolhido, com o negócio | Ao clicar no negócio |  |
+
 ## Em código
 
 No form, o `TimeAndSales1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "TimeAndSales", "name": "TimeAndSales1" }
+{ "class": "TimeAndSales", "name": "TimeAndSales1", "on_trade_click": "time_and_sales1_trade_click" }
 ```
 
 E o handler, um método do form (`self.TimeAndSales1` já é um `TimeAndSales`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TimeAndSales1.max_rows(ui);
-        self.TimeAndSales1.set_max_rows(ui, atual + 1);
+    pub fn time_and_sales1_trade_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TimeAndSales1: on_trade_click");
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)
 
 ## Mais sobre o TimeAndSales
 

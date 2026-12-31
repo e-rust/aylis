@@ -37,8 +37,8 @@ Cartão flutuante (o popover das bibliotecas web): desenhado no form com os filh
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_open` | abriu: já está no lugar do `placement`, ainda antes de aparecer; mude o `left`/`top` (ou o tamanho) para outro lugar, e ele acompanha o componente com essa distância | — |  |
-| `on_close` | fechou (pelo clique fora, pelo Esc ou pelo `close()`), depois da saída das animações `trigger: open` | — |  |
+| `on_open` | abriu: já está no lugar do `placement`, ainda antes de aparecer; mude o `left`/`top` (ou o tamanho) para outro lugar, e ele acompanha o componente com essa distância | Ao abrir |  |
+| `on_close` | fechou (pelo clique fora, pelo Esc ou pelo `close()`), depois da saída das animações `trigger: open` | Ao fechar |  |
 
 ## Em código
 
@@ -52,9 +52,8 @@ E o handler, um método do form (`self.Popover1` já é um `Popover`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn popover1_open(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Popover1.gap(ui);
-        self.Popover1.set_gap(ui, atual + 10.0);
+    pub fn popover1_open(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Popover1: on_open");
     }
 }
 ```

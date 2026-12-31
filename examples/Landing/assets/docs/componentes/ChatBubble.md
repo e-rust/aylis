@@ -31,8 +31,8 @@ E o handler, um método do form (`self.ChatBubble1` já é um `ChatBubble`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ChatBubble1.author(ui);
-        self.ChatBubble1.set_author(ui, format!("{atual}!"));
+        let atual = self.ChatBubble1.text(ui);
+        self.ChatBubble1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

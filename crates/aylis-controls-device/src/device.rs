@@ -356,7 +356,7 @@ impl Component for Biometrics {
 /// | Plataforma | Abrir endereço | Abrir app | Compartilhar | Pedir | Receber |
 /// |---|---|---|---|---|---|
 /// | Android | `ACTION_VIEW` | pelo pacote | `ACTION_SEND` | `Intent` com resposta | links e compartilhar |
-/// | Windows, macOS, Linux | o programa padrão | executável ou nome registrado | não | não | o link na linha de comando |
+/// | Windows, macOS, Linux | o programa padrão | executável ou nome registrado | o menu do sistema | não | o link na linha de comando |
 ///
 /// `reveal(path)` abre a pasta do arquivo com ele selecionado ("mostrar na pasta"; Windows,
 /// macOS e Linux) e `move_to_trash(paths)` manda para a Lixeira.
@@ -549,7 +549,8 @@ impl aylis_core::Timed for AppLink {
     }
 }
 
-/// Os caminhos preenchidos de um argumento.
+/// Os caminhos preenchidos de um argumento: a lista, ou um caminho só em texto comum.
 fn path_list(value: Option<&PropValue>) -> Vec<String> {
-    value.and_then(|v| v.to_list().ok()).unwrap_or_default().into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+    let Some(value) = value else { return Vec::new() };
+    value.to_list().unwrap_or_else(|_| vec![value.to_str().unwrap_or_default().to_string()]).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
 }

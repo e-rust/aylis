@@ -14,6 +14,7 @@ Nível de tanque: o tanque com o líquido ondulando na altura do valor (em %, ou
 |---|---|---|---|
 | `unit` | Unidade | texto | A unidade escrita depois do número (`%`, `L`). |
 | `liquid` | Líquido | cor | A cor do líquido. |
+| `decimals` | Casas decimais | inteiro | Casas decimais do número. |
 | `decimal_point` | Ponto decimal | lógico | Escreve o número sempre com ponto; desligado, com o separador decimal do idioma do app. |
 
 ### Dados
@@ -40,7 +41,7 @@ E o handler, um método do form (`self.TankLevel1` já é um `TankLevel`):
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.TankLevel1.value(ui);
-        self.TankLevel1.set_value(ui, atual + 10.0);
+        self.TankLevel1.set_value(ui, atual + 1.0);
     }
 }
 ```

@@ -43,9 +43,8 @@ E o handler, um método do form (`self.ShadowEditor1` já é um `ShadowEditor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn shadow_editor1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ShadowEditor1.offset_x(ui);
-        self.ShadowEditor1.set_offset_x(ui, atual + 10.0);
+    pub fn shadow_editor1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ShadowEditor1: on_change");
     }
 }
 ```

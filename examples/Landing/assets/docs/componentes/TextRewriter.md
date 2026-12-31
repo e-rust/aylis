@@ -18,12 +18,12 @@ Reescreve um texto curto noutro estilo (mais formal, mais curto, com emoji...). 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_text` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_text` | o texto reescrito ficou pronto | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -37,9 +37,8 @@ E o handler, um método do form (`self.TextRewriter1` já é um `TextRewriter`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn text_rewriter1_text(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TextRewriter1.language(ui);
-        self.TextRewriter1.set_language(ui, format!("{atual}!"));
+    pub fn text_rewriter1_text(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TextRewriter1: on_text");
     }
 }
 ```

@@ -40,9 +40,8 @@ E o handler, um método do form (`self.ServiceEvents1` já é um `ServiceEvents`
 
 ```rust
 impl FrmPrincipal {
-    pub fn service_events1_start(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ServiceEvents1.tag(ui);
-        self.ServiceEvents1.set_tag(ui, atual + 1);
+    pub fn service_events1_start(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ServiceEvents1: on_start");
     }
 }
 ```

@@ -51,9 +51,8 @@ E o handler, um método do form (`self.TrayIcon1` já é um `TrayIcon`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn tray_icon1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TrayIcon1.hint(ui);
-        self.TrayIcon1.set_hint(ui, format!("{atual}!"));
+    pub fn tray_icon1_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TrayIcon1: on_click");
     }
 }
 ```

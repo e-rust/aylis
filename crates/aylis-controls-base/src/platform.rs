@@ -82,7 +82,8 @@ impl PropEnum for AppBarSize {
 /// botão de navegação à esquerda (`nav_icon`: `arrow-left`, `menu`; no iOS com
 /// `back_text`) e ações à direita (`actions`: os ícones). `on_nav` e
 /// `on_action` (índice da ação). Com o foco, ←/→ passam pelos botões e Enter ou Espaço
-/// aperta o marcado; o leitor de tela vê cada botão (as ações pelo nome do ícone).
+/// aperta o marcado; o leitor de tela vê cada botão (as ações pelo `action_hints` ou, sem ele,
+/// pelo nome do ícone). O título que não cabe termina com "…".
 pub struct AppBar {
     pub base: ControlBase,
     /// O título da barra.
@@ -97,9 +98,15 @@ pub struct AppBar {
     pub back_text: String,
     /// Os ícones das ações à direita (`["search", "menu"]`); o clique dispara `on_action` com o índice.
     pub actions: Vec<String>,
+    /// O nome de cada ação (`["Buscar", "Mais opções"]`), na ordem do `actions`: a dica com o
+    /// mouse parado no botão e o que o leitor de tela diz. Vazio: sem dica, e o leitor diz o nome
+    /// do ícone.
+    pub action_hints: Vec<String>,
     hits: RefCell<Vec<(RectF, i64)>>,
     /// O botão marcado pelo teclado (-1: o de navegação; 0..: as ações).
     current: Cell<i64>,
+    /// A ação sob o mouse, com a dica dela no lugar da do controle (guardada para devolver).
+    hinted: Option<(i64, String)>,
 }
 
 impl Default for AppBar {
@@ -114,8 +121,10 @@ impl Default for AppBar {
             nav_icon: "arrow-left".into(),
             back_text: String::new(),
             actions: aylis_core::texts(["search", "menu"]),
+            action_hints: Vec::new(),
             hits: RefCell::new(Vec::new()),
             current: Cell::new(-1),
+            hinted: None,
         }
     }
 }
@@ -136,8 +145,30 @@ impl AppBar {
         }
     }
 
+    /// A dica do controle vira a da ação `hint` (ou volta a ser a dele).
+    fn show_hint(&mut self, ctx: &mut EventCtx<'_>, hint: Option<(i64, String)>, at: PointF) {
+        let own = self.hinted.take().map(|(_, own)| own);
+        if own.is_none() && hint.is_none() {
+            return;
+        }
+        let own = own.unwrap_or_else(|| self.base.hint().to_string());
+        match hint {
+            Some((i, text)) => {
+                self.base.set_hint(text);
+                self.hinted = Some((i, own));
+            }
+            None => {
+                self.base.set_hint(own);
+            }
+        }
+        ctx.ui.restart_hint(ctx.id, !self.base.hint().is_empty(), at);
+    }
+
     /// O nome do botão `i` para o leitor de tela.
     fn button_name(&self, i: i64) -> String {
+        if let Some(hint) = usize::try_from(i).ok().and_then(|i| self.action_hints.get(i)).filter(|h| !h.is_empty()) {
+            return hint.clone();
+        }
         if i >= 0 {
             return split(&self.actions).get(i as usize).map(|s| s.to_string()).unwrap_or_default();
         }
@@ -205,8 +236,22 @@ impl Component for AppBar {
         size: AppBarSize => "Appearance",
         nav_icon: String => "Appearance",
         back_text: String => "Appearance",
-        actions: Vec<String> => "Appearance";
+        actions: Vec<String> => "Appearance",
+        action_hints: Vec<String> => "Appearance";
         events: on_nav: (), on_action: i64
+    }
+
+    // A dica do botão sob o mouse (o `action_hints`) no lugar da do controle.
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let over = self.hits.borrow().iter().find(|(r, _)| r.contains(event.position)).map(|(_, i)| *i);
+        let hint = over.and_then(|i| usize::try_from(i).ok().and_then(|n| self.action_hints.get(n)).filter(|h| !h.is_empty()).map(|h| (i, h.clone())));
+        if hint.as_ref().map(|h| h.0) != self.hinted.as_ref().map(|h| h.0) {
+            self.show_hint(ctx, hint, event.position);
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        self.show_hint(ctx, None, PointF::ZERO);
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -373,7 +418,8 @@ impl aylis_core::AccessibleItems for AppBar {
 
 /// Trilho de navegação (o "navigation rail" do Material 3, para telas largas): ícones
 /// com o nome embaixo, o escolhido com a pílula; um FAB opcional em cima (`fab_icon`,
-/// `on_fab`). `item_index`, `on_change`. Com o foco, ↑/↓ e Home/End trocam de destino.
+/// `on_fab`). `item_index`, `on_change`. Com o foco, ↑/↓ e Home/End trocam de destino. Os
+/// destinos que não cabem na altura rolam com a roda (ou o dedo), com o botão parado.
 pub struct NavigationRail {
     pub base: ControlBase,
     /// Os nomes dos destinos (`["Início", "Buscar", "Perfil"]`).
@@ -385,7 +431,12 @@ pub struct NavigationRail {
     /// O ícone do botão de ação em cima (dispara `on_fab`); vazio: sem botão.
     pub fab_icon: String,
     hits: RefCell<Vec<(RectF, i64)>>,
+    /// Quanto a lista de destinos rolou (os que não cabem).
+    scroll: Cell<f32>,
 }
+
+/// O passo de cada destino do `NavigationRail`.
+const RAIL_ROW: f32 = 68.0;
 
 impl Default for NavigationRail {
     fn default() -> Self {
@@ -398,6 +449,7 @@ impl Default for NavigationRail {
             item_index: 0,
             fab_icon: "edit".into(),
             hits: RefCell::new(Vec::new()),
+            scroll: Cell::new(0.0),
         }
     }
 }
@@ -446,10 +498,21 @@ impl Component for NavigationRail {
         }
     }
 
+    // Destinos que não cabem: a roda (e o dedo) rola a lista.
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        let before = self.scroll.get().min(self.max_scroll());
+        let after = (before - event.delta.y).clamp(0.0, self.max_scroll());
+        if after != before {
+            self.scroll.set(after);
+            ctx.repaint();
+            ctx.set_handled();
+        }
+    }
+
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         let theme = ctx.theme;
-        canvas.fill_rect(r, 0.0, &Brush::Solid(theme.color("background")));
+        canvas.fill_rect(r, 0.0, &Brush::Solid(crate::looks::fill_or(ctx, "background")));
         let mut hits = Vec::new();
         let mut y = r.y + 16.0;
         let cx = r.x + r.width / 2.0;
@@ -460,6 +523,15 @@ impl Component for NavigationRail {
             ctx.draw_icon(canvas, &self.fab_icon, fab.inflate(-16.0), token(ctx, "on_primary_container", "primary"));
             hits.push((fab, -1));
             y = fab.bottom() + 28.0;
+        }
+        let max = self.max_scroll();
+        let scroll = self.scroll.get().min(max);
+        self.scroll.set(scroll);
+        let list = RectF::new(r.x, y - 8.0, r.width, (r.bottom() - y + 8.0).max(0.0));
+        if max > 0.0 {
+            canvas.save();
+            canvas.clip_rect(list);
+            y -= scroll;
         }
         let icons = split(&self.icons);
         let (pill, on) = (token(ctx, "secondary_container", "primary_soft"), token(ctx, "on_secondary_container", "primary"));
@@ -481,14 +553,44 @@ impl Component for NavigationRail {
             t.font.weight = if selected { FontWeight::SemiBold } else { FontWeight::Normal };
             t.color = if selected { theme.color("text") } else { theme.color("text_muted") };
             canvas.draw_text(item, RectF::new(r.x, p.bottom() + 4.0, r.width, 16.0), &t);
-            hits.push((RectF::new(r.x, y - 4.0, r.width, 60.0), i as i64));
-            y += 68.0;
+            let hit = RectF::new(r.x, y - 4.0, r.width, 60.0);
+            if max <= 0.0 {
+                hits.push((hit, i as i64));
+            } else if let Some(shown) = hit.intersect(list) {
+                // Só o pedaço à vista pega o clique.
+                hits.push((shown, i as i64));
+            }
+            y += RAIL_ROW;
+        }
+        if max > 0.0 {
+            canvas.restore();
         }
         *self.hits.borrow_mut() = hits;
     }
 }
 
 impl NavigationRail {
+    /// Onde a lista de destinos começa (depois do botão de ação).
+    fn list_top(&self) -> f32 {
+        if self.fab_icon.is_empty() { 16.0 } else { 16.0 + 56.0 + 28.0 }
+    }
+
+    /// Quanto a lista pode rolar.
+    fn max_scroll(&self) -> f32 {
+        (self.list_top() + self.items.len() as f32 * RAIL_ROW - self.base.bounds().height).max(0.0)
+    }
+
+    /// Rola o mínimo para o destino `i` ficar à vista.
+    fn reveal(&self, i: i64) {
+        let (row, view) = (i as f32 * RAIL_ROW, self.base.bounds().height - self.list_top());
+        let scroll = self.scroll.get();
+        if row < scroll {
+            self.scroll.set(row);
+        } else if row + RAIL_ROW > scroll + view {
+            self.scroll.set((row + RAIL_ROW - view).clamp(0.0, self.max_scroll()));
+        }
+    }
+
     /// Escolhe o destino `i` (limitado à lista) e avisa.
     fn select(&mut self, ctx: &mut EventCtx<'_>, i: i64) {
         let n = split(&self.items).len() as i64;
@@ -500,6 +602,7 @@ impl NavigationRail {
             self.item_index = i;
             ctx.fire("on_change", EventArgs::Value(i.into()));
         }
+        self.reveal(i);
         ctx.repaint();
     }
 }
@@ -550,6 +653,12 @@ pub struct SideSheet {
     /// Aberta, fecha também com o clique fora dela (a folha modal); o Esc fecha sempre que o
     /// foco está nela. Desligado por padrão.
     pub light_dismiss: bool,
+    /// Aberta, fica por cima do form inteiro, com o fundo escurecido, em vez de encaixada ao lado
+    /// do conteúdo (o que está atrás não recebe o clique nem o foco). Com `light_dismiss`, o
+    /// clique no fundo e o Esc fecham.
+    pub modal: bool,
+    /// Entra e sai deslizando.
+    pub animated: bool,
     close: Cell<RectF>,
 }
 
@@ -557,7 +666,7 @@ impl Default for SideSheet {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 400.0);
         base.set_align(Align::Right).set_padding([24.0, 72.0, 24.0, 24.0]).set_cursor(CursorShape::Default);
-        Self { base, title: "Filtros".into(), open: true, sheet_width: 320.0, light_dismiss: false, close: Cell::new(RectF::default()) }
+        Self { base, title: "Filtros".into(), open: true, sheet_width: 320.0, light_dismiss: false, modal: false, animated: false, close: Cell::new(RectF::default()) }
     }
 }
 
@@ -578,10 +687,17 @@ impl SideSheet {
 }
 
 impl SideSheet {
+    /// O modo modal e o deslize acompanham o que mudou (`opened`: o `open`).
+    fn sheet_changed(&mut self, ctx: &mut EventCtx<'_>, opened: bool) {
+        let sheet = crate::modal_sheet::Sheet { open: self.open, modal: self.modal, animated: self.animated };
+        crate::modal_sheet::changed(ctx, &mut self.base, sheet, opened);
+    }
+
     /// Fecha pelo usuário (o ×, o Esc, o clique fora) e avisa em `on_close`.
     fn close_by_user(&mut self, ctx: &mut EventCtx<'_>) {
         self.open = false;
         self.base.set_visible(false);
+        self.sheet_changed(ctx, true);
         ctx.ui.forget_popup(ctx.id);
         ctx.fire("on_close", EventArgs::None);
         ctx.invalidate();
@@ -610,9 +726,21 @@ impl Component for SideSheet {
         title: String => "Appearance",
         open: bool => "Behavior",
         sheet_width: f32 => "Layout",
-        light_dismiss: bool => "Behavior";
+        light_dismiss: bool => "Behavior",
+        modal: bool => "Behavior",
+        animated: bool => "Behavior";
         events: on_close: ();
         on_set: sync
+    }
+
+    fn message(&mut self, _ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        match message.downcast_ref::<crate::modal_sheet::SheetStep>() {
+            Some(crate::modal_sheet::SheetStep::Leaving) => {
+                self.base.set_visible(true);
+            }
+            Some(crate::modal_sheet::SheetStep::Settled) => self.sync("open"),
+            None => {}
+        }
     }
 
     fn popup(&self) -> Option<&dyn aylis_core::Popup> {
@@ -626,6 +754,9 @@ impl Component for SideSheet {
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if matches!(name, "open" | "light_dismiss") {
             crate::navigation::sync_light_dismiss(ctx, self.open, self.light_dismiss);
+        }
+        if matches!(name, "open" | "modal") {
+            self.sheet_changed(ctx, name == "open");
         }
         if name == "width" {
             self.sheet_width = self.base.width();
@@ -687,7 +818,7 @@ impl aylis_core::AccessibleItems for SideSheet {
 
 /// Pontos de página (o "page control" do iOS): `count` pontos, o atual (`index`)
 /// destacado; clicar num lado anda uma página (`on_change`). No iOS 26 fica numa cápsula
-/// de vidro; no Material, o atual vira um traço.
+/// de vidro; no Material, o atual vira um traço. O leitor de tela vê cada ponto ("2 de 5").
 pub struct PageControl {
     pub base: ControlBase,
     /// Quantas páginas (pontos); 0: não desenha nada.
@@ -704,7 +835,31 @@ impl Default for PageControl {
     }
 }
 
+/// O diâmetro de um ponto e o vão entre eles.
+const DOT: f32 = 8.0;
+
 impl PageControl {
+    /// A largura do ponto atual (no Material, um traço).
+    fn current_width(material: bool) -> f32 {
+        if material { 20.0 } else { DOT }
+    }
+
+    /// Onde fica cada ponto em `r`.
+    fn dots(&self, r: RectF, material: bool) -> Vec<RectF> {
+        let n = self.page_count();
+        let wide = Self::current_width(material);
+        let total = n.saturating_sub(1) as f32 * (DOT + DOT) + wide;
+        let mut x = r.x + (r.width - total) / 2.0;
+        (0..n)
+            .map(|i| {
+                let w = if i as i64 == self.current() { wide } else { DOT };
+                let dot = RectF::new(x, r.y + r.height / 2.0 - DOT / 2.0, w, DOT);
+                x += w + DOT;
+                dot
+            })
+            .collect()
+    }
+
     /// Vai à página `next` (limitada) e avisa, se mudou.
     fn go(&mut self, ctx: &mut EventCtx<'_>, next: i64) {
         let next = next.clamp(0, (self.page_count() as i64 - 1).max(0));
@@ -725,8 +880,37 @@ impl PageControl {
     }
 }
 
+/// Cada ponto para o leitor de tela: "2 de 5", com o atual escolhido.
+impl aylis_core::AccessibleItems for PageControl {
+    fn access_items(&self, ui: &Ui, id: ComponentId) -> Vec<AccessItem> {
+        let n = self.page_count();
+        let material = ui.theme_of(id).look.is_material();
+        self.dots(RectF::from_size(self.base.bounds().size()), material)
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| AccessItem::new(ItemRole::Tab, aylis_core::messages::tf("{0} de {1}", &[&(i + 1), &n])).selected(i as i64 == self.current()).rect(r))
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        if index >= self.page_count() {
+            return false;
+        }
+        self.go(ctx, index as i64);
+        true
+    }
+}
+
 impl Component for PageControl {
     leaf_control!("PageControl");
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
 
     // Sem fundo: o `fill` próprio vira o fundo do controle.
     fn transparent_background(&self) -> bool {
@@ -770,29 +954,19 @@ impl Component for PageControl {
         if n == 0 {
             return;
         }
-        let material = ctx.look().is_material();
-        let d = 8.0;
-        let gap = 8.0;
-        let current_w = if material { 20.0 } else { d };
-        let total = (n - 1) as f32 * (d + gap) + current_w;
-        let x0 = r.x + (r.width - total) / 2.0;
-        let cy = r.y + r.height / 2.0;
-        if glass_look(ctx) {
-            let cap = RectF::new(x0 - 12.0, cy - 13.0, total + 24.0, 26.0);
+        let dots = self.dots(r, ctx.look().is_material());
+        if let (true, Some(first), Some(last)) = (glass_look(ctx), dots.first(), dots.last()) {
+            let cap = RectF::new(first.x - 12.0, first.center().y - 13.0, last.right() - first.x + 24.0, 26.0);
             paint_glass(canvas, ctx, cap, 13.0, None);
         }
         let on = if ctx.look().is_ios() { ctx.theme.color("text") } else { accent(ctx) };
         let off = on.with_opacity(0.3);
-        let mut x = x0;
-        for i in 0..n {
+        for (i, dot) in dots.into_iter().enumerate() {
             let cur = i as i64 == self.current();
-            let w = if cur { current_w } else { d };
-            let dot = RectF::new(x, cy - d / 2.0, w, d);
-            canvas.fill_rect(dot, d / 2.0, &Brush::Solid(if cur { on } else { off }));
+            canvas.fill_rect(dot, DOT / 2.0, &Brush::Solid(if cur { on } else { off }));
             if cur && ctx.state.focused {
-                canvas.stroke_rect(dot.inflate(3.0), d / 2.0 + 3.0, &Stroke::new(on, 1.5));
+                canvas.stroke_rect(dot.inflate(3.0), DOT / 2.0 + 3.0, &Stroke::new(on, 1.5));
             }
-            x += w + gap;
         }
     }
 }
@@ -802,7 +976,8 @@ impl Component for PageControl {
 // ===========================================================================
 
 /// Os botões − e + (o "stepper" do iOS): `value` entre `min` e
-/// `max`, de `step` em `step`; segurar repete. `on_change` com o valor.
+/// `max`, de `step` em `step`; segurar repete. `on_change` com o valor. Com o foco, as setas e a
+/// roda andam um passo, e Home/End vão ao `min` e ao `max`.
 pub struct UpDown {
     pub base: ControlBase,
     /// O valor atual, entre `min` e `max`.
@@ -833,8 +1008,11 @@ impl UpDown {
     }
 
     fn bump(&mut self, ctx: &mut EventCtx<'_>, up: bool) {
-        let v = aylis_core::clamp_f64(self.current() + if up { self.step } else { -self.step }, self.min, self.max);
-        let v = round_float_noise(v);
+        self.go_to(ctx, round_float_noise(self.current() + if up { self.step } else { -self.step }));
+    }
+
+    fn go_to(&mut self, ctx: &mut EventCtx<'_>, v: f64) {
+        let v = aylis_core::clamp_f64(v, self.min, self.max);
         if v != self.value {
             self.value = v;
             ctx.fire("on_change", EventArgs::Value(v.into()));
@@ -900,8 +1078,19 @@ impl Component for UpDown {
         match event.key {
             Key::Up | Key::Right => self.bump(ctx, true),
             Key::Down | Key::Left => self.bump(ctx, false),
+            Key::Home => self.go_to(ctx, self.min.min(self.max)),
+            Key::End => self.go_to(ctx, self.max.max(self.min)),
             _ => return,
         }
+        ctx.set_handled();
+    }
+
+    // Sem o foco, a roda rola a tela; a de lado (touchpad, roda inclinável) não muda o valor.
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        if event.touch || !self.base.state().focused || event.delta.y == 0.0 || event.delta.x.abs() > event.delta.y.abs() {
+            return;
+        }
+        self.bump(ctx, event.delta.y > 0.0);
         ctx.set_handled();
     }
 
@@ -971,10 +1160,11 @@ impl Default for WheelPicker {
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
-            items: aylis_core::texts(["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]),
-            item_index: 9,
+            // Vazia: o exemplo (os meses) é do designer e da galeria, e não do app.
+            items: Vec::new(),
+            item_index: 0,
             row_height: 34.0,
-            offset: Cell::new(9.0),
+            offset: Cell::new(0.0),
             drag: Cell::new(None),
         }
     }
@@ -1069,12 +1259,19 @@ impl Component for WheelPicker {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        let d = match event.key {
-            Key::Up => -1.0,
-            Key::Down => 1.0,
+        let last = (self.count().max(1) - 1) as f32;
+        // Uma página: as linhas que cabem na roda.
+        let page = (self.base.bounds().height / self.row_height.max(1.0)).floor().max(1.0);
+        let to = match event.key {
+            Key::Up => self.offset.get() - 1.0,
+            Key::Down => self.offset.get() + 1.0,
+            Key::PageUp => self.offset.get() - page,
+            Key::PageDown => self.offset.get() + page,
+            Key::Home => 0.0,
+            Key::End => last,
             _ => return,
         };
-        self.offset.set((self.offset.get() + d).clamp(0.0, (self.count().max(1) - 1) as f32));
+        self.offset.set(to.clamp(0.0, last));
         self.settle(ctx);
         ctx.set_handled();
     }

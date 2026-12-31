@@ -187,6 +187,12 @@ pub struct Calendar {
     pub month_mode: bool,
     /// Dias com eventos (ISO): ganham um ponto embaixo do número.
     pub events: Vec<String>,
+    /// O primeiro dia que se escolhe (ISO); os de antes ficam apagados. Vazio = sem limite.
+    pub min: String,
+    /// O último dia que se escolhe (ISO); os de depois ficam apagados. Vazio = sem limite.
+    pub max: String,
+    /// A hora embaixo dos dias (o `time_in_popup` do `DateTimeEdit`).
+    clock: Option<ClockRow>,
     /// Mês mostrado (primeiro dia).
     shown: Day,
     hovered: Option<Day>,
@@ -208,6 +214,9 @@ impl Default for Calendar {
             end_date: String::new(),
             month_mode: false,
             events: Vec::new(),
+            min: String::new(),
+            max: String::new(),
+            clock: None,
             shown: Day { day: 1, ..today },
             hovered: None,
             cursor: None,
@@ -220,6 +229,82 @@ impl Default for Calendar {
 /// só andam o destaque no calendário; o campo muda na escolha.
 #[derive(Debug)]
 struct PickedDay(Day);
+
+/// Mensagem do calendário suspenso com a hora: o dia, os minutos desde a meia-noite e se é para
+/// fechar (o OK, o Enter).
+struct PickedDayTime(Day, u32, bool);
+
+/// A linha da hora embaixo dos dias do calendário suspenso.
+struct ClockRow {
+    /// Minutos desde a meia-noite.
+    minutes: u32,
+    /// Quanto as setas do minuto somam.
+    step: u32,
+    /// Onde está o teclado: nos dias, na hora ou no minuto (o Tab troca).
+    part: ClockPart,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClockPart {
+    Days,
+    Hour,
+    Minute,
+}
+
+/// A altura da linha da hora.
+const CLOCK_ROW: f32 = 46.0;
+
+/// A faixa aceita por um campo de data ou de hora: `min` e `max`, cada um opcional.
+struct Limits<T> {
+    min: Option<T>,
+    max: Option<T>,
+    /// A faixa passa da meia-noite (`22:00` a `06:00`): vale de `min` em diante e até `max`.
+    overnight: bool,
+}
+
+impl<T: Copy + PartialOrd> Limits<T> {
+    /// Datas: `min` e `max` trocados valem na ordem certa.
+    fn new(min: Option<T>, max: Option<T>) -> Self {
+        match (min, max) {
+            (Some(a), Some(b)) if a > b => Self { min: Some(b), max: Some(a), overnight: false },
+            _ => Self { min, max, overnight: false },
+        }
+    }
+
+    /// Horas: `min` depois de `max` é a faixa que passa da meia-noite.
+    fn of_day(min: Option<T>, max: Option<T>) -> Self {
+        let overnight = matches!((min, max), (Some(a), Some(b)) if a > b);
+        Self { min, max, overnight }
+    }
+
+    fn contains(&self, v: T) -> bool {
+        let (after, before) = (self.min.is_none_or(|m| v >= m), self.max.is_none_or(|m| v <= m));
+        if self.overnight { after || before } else { after && before }
+    }
+
+    /// Onde a seta para, indo de `from` para `to`: `to`, ou a ponta da faixa que estava no caminho.
+    fn step(&self, from: T, to: T, up: bool) -> T {
+        if self.contains(to) {
+            return to;
+        }
+        // Dentro da faixa, para na ponta desse lado; de fora, entra pela mais perto.
+        let (low, high) = (self.min.unwrap_or(to), self.max.unwrap_or(to));
+        if self.contains(from) || self.overnight {
+            return if up == self.contains(from) { high } else { low };
+        }
+        if from < low { low } else { high }
+    }
+
+    fn message(&self, show: impl Fn(T) -> String) -> String {
+        use aylis_core::messages::tf;
+        match (self.min, self.max) {
+            (Some(a), Some(b)) => tf("Fora da faixa: de {0} a {1}", &[&show(a), &show(b)]),
+            (Some(a), None) => tf("O mínimo é {0}", &[&show(a)]),
+            (None, Some(b)) => tf("O máximo é {0}", &[&show(b)]),
+            (None, None) => String::new(),
+        }
+    }
+}
 
 /// O calendário ou o relógio aberto por um dos campos (DateEdit, TimeEdit, DateTimeEdit): o
 /// código comum dos três, pelo serviço de popup do núcleo ([`aylis_core::Ui::open_popup`]). A
@@ -295,16 +380,126 @@ impl Calendar {
         if !self.end_date.is_empty() && Day::parse_iso(&self.end_date).is_none() {
             self.end_date.clear();
         }
+        for limit in [&mut self.min, &mut self.max] {
+            if Day::parse_iso(limit).is_none() {
+                limit.clear();
+            }
+        }
         if let Some(d) = self.selected() {
             self.shown = Day { day: 1, ..d };
         }
         self.cursor = None;
     }
 
+    fn limits(&self) -> Limits<Day> {
+        Limits::new(Day::parse_iso(&self.min), Day::parse_iso(&self.max))
+    }
+
+    /// O dia (ou o mês, no modo mês) está fora do `min` e do `max`: não se escolhe.
+    fn is_blocked(&self, day: Day) -> bool {
+        let limits = self.limits();
+        if !self.month_mode {
+            return !limits.contains(day);
+        }
+        let last = Day { day: days_in_month(day.year, day.month), ..day };
+        limits.min.is_some_and(|m| last < m) || limits.max.is_some_and(|m| Day { day: 1, ..day } > m)
+    }
+
     fn grid(&self) -> (RectF, f32, f32) {
         let b = self.base.bounds();
-        let area = RectF::new(6.0, HEADER + NAMES, b.width - 12.0, (b.height - HEADER - NAMES - 6.0).max(0.0));
+        let foot = if self.clock.is_some() { CLOCK_ROW } else { 0.0 };
+        let area = RectF::new(6.0, HEADER + NAMES, b.width - 12.0, (b.height - HEADER - NAMES - 6.0 - foot).max(0.0));
         (area, area.width / 7.0, area.height / 6.0)
+    }
+
+    /// Na linha da hora: a caixa da hora, a do minuto e o botão OK. Estreito, sem o recuo.
+    fn clock_boxes(&self) -> [RectF; 3] {
+        let b = self.base.bounds();
+        let y = b.height - CLOCK_ROW + 4.0;
+        let h = CLOCK_ROW - 12.0;
+        let x = if b.width < 250.0 { 8.0 } else { 40.0 };
+        [RectF::new(x, y, 54.0, h), RectF::new(x + 64.0, y, 54.0, h), RectF::new(b.width - 60.0, y, 50.0, h)]
+    }
+
+    /// Soma na hora ou no minuto (cada um dá a volta sozinho) e avisa o campo.
+    fn step_clock(&mut self, ctx: &mut EventCtx<'_>, part: ClockPart, up: bool) {
+        let Some(clock) = self.clock.as_mut() else { return };
+        let (hour, minute) = (clock.minutes / 60, clock.minutes % 60);
+        clock.minutes = match (part, up) {
+            (ClockPart::Hour, true) => (hour + 1) % 24 * 60 + minute,
+            (ClockPart::Hour, false) => (hour + 23) % 24 * 60 + minute,
+            (_, true) => hour * 60 + (minute + clock.step) % 60,
+            (_, false) => hour * 60 + (minute + 60 - clock.step % 60) % 60,
+        };
+        clock.part = part;
+        self.send_day_time(ctx, false);
+    }
+
+    /// O dia e a hora de agora para o campo (sem dia escolhido: hoje, dentro da faixa).
+    fn send_day_time(&mut self, ctx: &mut EventCtx<'_>, done: bool) {
+        let (Some(owner), Some(clock)) = (self.owner, self.clock.as_ref()) else { return };
+        let minutes = clock.minutes;
+        let day = self.selected().unwrap_or_else(|| {
+            let today = Day::today();
+            self.limits().step(today, today, true)
+        });
+        self.date = day.iso();
+        ctx.ui.send_message(owner, &PickedDayTime(day, minutes, done));
+        ctx.repaint();
+    }
+
+    /// As teclas da linha da hora: o Tab passa pelos dias, a hora e o minuto (e depois sai do
+    /// campo). Devolve se tratou.
+    fn clock_key(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) -> bool {
+        let Some(clock) = self.clock.as_mut() else { return false };
+        let part = clock.part;
+        match event.key {
+            Key::Tab => {
+                clock.part = match (part, event.modifiers.shift) {
+                    (ClockPart::Days, false) => ClockPart::Hour,
+                    (ClockPart::Hour, false) => ClockPart::Minute,
+                    (ClockPart::Minute, true) => ClockPart::Hour,
+                    (ClockPart::Hour, true) => ClockPart::Days,
+                    _ => return false,
+                };
+            }
+            _ if part == ClockPart::Days => return false,
+            Key::Left => clock.part = ClockPart::Hour,
+            Key::Right => clock.part = ClockPart::Minute,
+            Key::Up | Key::Down => self.step_clock(ctx, part, event.key == Key::Up),
+            Key::Enter => self.send_day_time(ctx, true),
+            _ => return false,
+        }
+        ctx.repaint();
+        true
+    }
+
+    fn paint_clock(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, clock: &ClockRow) {
+        let r = ctx.rect;
+        let theme = ctx.theme;
+        let top = r.bottom() - CLOCK_ROW;
+        canvas.draw_line(PointF::new(r.x + 8.0, top), PointF::new(r.right() - 8.0, top), &Stroke::new(theme.color("border"), 1.0));
+        let boxes = self.clock_boxes().map(|b| b.offset(r.x, r.y));
+        if boxes[0].x - r.x > 30.0 {
+            ctx.draw_icon(canvas, "clock", RectF::new(r.x + 14.0, boxes[0].center().y - 9.0, 18.0, 18.0), theme.color("text_muted"));
+        }
+        let mut text = ctx.text_style();
+        text.h_align = TextAlign::Center;
+        let arrow = Stroke::new(theme.color("text_muted"), 1.5);
+        for (b, value, part) in [(boxes[0], clock.minutes / 60, ClockPart::Hour), (boxes[1], clock.minutes % 60, ClockPart::Minute)] {
+            let focused = clock.part == part;
+            canvas.stroke_rect(b, 6.0, &Stroke::new(theme.color(if focused { "focus_ring" } else { "border" }), if focused { 2.0 } else { 1.0 }));
+            canvas.draw_text(&format!("{value:02}"), RectF::new(b.x, b.y, b.width - 18.0, b.height), &text);
+            let x = b.right() - 11.0;
+            for (y, d) in [(b.y + b.height * 0.3, -2.0f32), (b.y + b.height * 0.7, 2.0)] {
+                canvas.draw_line(PointF::new(x - 4.0, y - d), PointF::new(x, y + d), &arrow);
+                canvas.draw_line(PointF::new(x, y + d), PointF::new(x + 4.0, y - d), &arrow);
+            }
+        }
+        canvas.draw_text(":", RectF::new(boxes[0].right(), boxes[0].y, 10.0, boxes[0].height), &text);
+        canvas.fill_rect(boxes[2], 6.0, &Brush::Solid(theme.color("primary")));
+        text.color = theme.color("on_primary");
+        canvas.draw_text(&aylis_core::messages::t("OK"), boxes[2], &text);
     }
 
     /// Primeira célula da grade (pode ser do mês anterior).
@@ -337,6 +532,9 @@ impl Calendar {
 
     /// Escolhe `day` (o clique, o Enter): dispara `on_change` só se a data mudou.
     fn choose(&mut self, ctx: &mut EventCtx<'_>, day: Day) {
+        if self.is_blocked(day) {
+            return;
+        }
         self.cursor = Some(day);
         if self.range && self.owner.is_none() {
             let iso = day.iso();
@@ -356,6 +554,8 @@ impl Calendar {
         self.date = day.iso();
         self.shown = Day { day: 1, ..day };
         match self.owner {
+            // Com a hora embaixo, o clique no dia não fecha: falta acertar a hora.
+            Some(_) if self.clock.is_some() => self.send_day_time(ctx, false),
             Some(owner) => {
                 ctx.ui.send_message(owner, &PickedDay(day));
             }
@@ -391,7 +591,9 @@ impl Component for Calendar {
         range: bool => "Behavior",
         end_date: String as Date => "Data",
         month_mode: bool => "Behavior",
-        events: Vec<String> => "Data";
+        events: Vec<String> => "Data",
+        min: String as Date => "Behavior",
+        max: String as Date => "Behavior";
         events: on_change: aylis_core::DateRange;
         on_set: sync
     }
@@ -420,15 +622,33 @@ impl Component for Calendar {
             }
             return;
         }
+        if self.clock.is_some() && event.position.y >= self.base.bounds().height - CLOCK_ROW {
+            let [hour, minute, ok] = self.clock_boxes();
+            let p = event.position;
+            if ok.contains(p) {
+                self.send_day_time(ctx, true);
+            } else if let Some((b, part)) = [(hour, ClockPart::Hour), (minute, ClockPart::Minute)].into_iter().find(|(b, _)| b.contains(p)) {
+                if p.x >= b.right() - 22.0 {
+                    self.step_clock(ctx, part, p.y < b.center().y);
+                } else if let Some(clock) = self.clock.as_mut() {
+                    clock.part = part;
+                }
+            }
+            ctx.repaint();
+            return;
+        }
         let first = ctx.ui.locale().first_day_of_week;
         if let Some(day) = self.day_at(event.position, first) {
+            if let Some(clock) = self.clock.as_mut() {
+                clock.part = ClockPart::Days;
+            }
             self.choose(ctx, day);
         }
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let first = ctx.ui.locale().first_day_of_week;
-        let hovered = self.day_at(event.position, first);
+        let hovered = self.day_at(event.position, first).filter(|d| !self.is_blocked(*d));
         if hovered != self.hovered {
             self.hovered = hovered;
             ctx.repaint();
@@ -444,6 +664,17 @@ impl Component for Calendar {
         if event.touch {
             return;
         }
+        // Sobre a hora ou o minuto, a roda muda o que está embaixo do mouse.
+        if self.clock.is_some() {
+            let [hour, minute, _] = self.clock_boxes();
+            if let Some((_, part)) = [(hour, ClockPart::Hour), (minute, ClockPart::Minute)].into_iter().find(|(b, _)| b.contains(event.position)) {
+                if event.delta.y != 0.0 {
+                    self.step_clock(ctx, part, event.delta.y > 0.0);
+                }
+                ctx.set_handled();
+                return;
+            }
+        }
         // No modo mês, a página é o ano (como os botões ‹ ›).
         let step = if self.month_mode { 12 } else { 1 };
         self.shown = self.shown.add_months(if event.delta.y > 0.0 { -step } else { step });
@@ -455,6 +686,10 @@ impl Component for Calendar {
     // clique. Assim o modo intervalo não fecha a faixa a cada seta, e o campo que abriu o
     // calendário só muda na escolha.
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if self.clock_key(ctx, event) {
+            ctx.set_handled();
+            return;
+        }
         let current = self.cursor.or_else(|| self.selected()).unwrap_or(self.shown);
         let ctrl = event.modifiers.ctrl;
         let next = if self.month_mode {
@@ -491,6 +726,9 @@ impl Component for Calendar {
                 Key::End => current.add_days(6 - back),
                 Key::Enter | Key::Space => {
                     self.choose(ctx, current);
+                    if event.key == Key::Enter && !self.is_blocked(current) {
+                        self.send_day_time(ctx, true);
+                    }
                     ctx.set_handled();
                     return;
                 }
@@ -536,6 +774,9 @@ impl Component for Calendar {
             for m in 0..12u32 {
                 let rect = RectF::new(area.x + (m % 3) as f32 * cw, area.y + (m / 3) as f32 * ch, cw, ch).inflate(-4.0);
                 let mut style = text.clone();
+                if Day::new(self.shown.year, m + 1, 1).is_some_and(|d| self.is_blocked(d)) {
+                    style.color = theme.color("text_muted").with_opacity(0.35);
+                }
                 if chosen == Some((self.shown.year, m + 1)) {
                     canvas.fill_rect(rect, rect.height / 2.0, &Brush::Solid(theme.color("primary")));
                     style.color = theme.color("on_primary");
@@ -563,6 +804,7 @@ impl Component for Calendar {
         let end = if self.range { Day::parse_iso(&self.end_date) } else { None };
         let primary = theme.color("primary");
         let marked: Vec<&str> = self.events.iter().map(String::as_str).filter(|e| !e.is_empty()).collect();
+        let limits = self.limits();
         for cell in 0..42 {
             let day = first.add_days(cell);
             let rect = RectF::new(area.x + (cell % 7) as f32 * cw, area.y + (cell / 7) as f32 * ch, cw, ch).inflate(-2.0);
@@ -596,7 +838,13 @@ impl Component for Calendar {
             if day.month != self.shown.month {
                 style.color = theme.color("text_muted").with_opacity(0.6);
             }
+            if !endpoint && !limits.contains(day) {
+                style.color = theme.color("text_muted").with_opacity(0.35);
+            }
             canvas.draw_text(&day.day.to_string(), rect, &style);
+        }
+        if let Some(clock) = &self.clock {
+            self.paint_clock(canvas, ctx, clock);
         }
     }
 }
@@ -614,7 +862,8 @@ impl aylis_core::AccessibleItems for Calendar {
             let names = ui.locale().month_names;
             for m in 0..12u32 {
                 let selected = chosen.is_some_and(|d| d.year == self.shown.year && d.month == m + 1);
-                out.push(AccessItem::new(ItemRole::Cell, names[m as usize].to_string()).selected(selected));
+                let blocked = Day::new(self.shown.year, m + 1, 1).is_some_and(|d| self.is_blocked(d));
+                out.push(AccessItem::new(ItemRole::Cell, names[m as usize].to_string()).selected(selected).disabled(blocked));
             }
             return out;
         }
@@ -625,7 +874,7 @@ impl aylis_core::AccessibleItems for Calendar {
             let day = first.add_days(i);
             let selected = chosen == Some(day) || (self.range && chosen.zip(end).is_some_and(|(a, b)| day >= a && day <= b));
             let rect = RectF::new(area.x + (i % 7) as f32 * cw, area.y + (i / 7) as f32 * ch, cw, ch);
-            out.push(AccessItem::new(ItemRole::Cell, day.iso()).selected(selected).cell((i / 7) as usize, (i % 7) as usize).rect(rect));
+            out.push(AccessItem::new(ItemRole::Cell, day.iso()).selected(selected).disabled(self.is_blocked(day)).cell((i / 7) as usize, (i % 7) as usize).rect(rect));
         }
         out
     }
@@ -637,11 +886,17 @@ impl aylis_core::AccessibleItems for Calendar {
             1 => self.shown = self.shown.add_months(step),
             i if self.month_mode => {
                 let Some(m) = Day::new(self.shown.year, (i - 2 + 1).min(12) as u32, 1) else { return false };
+                if self.is_blocked(m) {
+                    return false;
+                }
                 self.choose(ctx, m);
             }
             i if i < 44 => {
-                let first = self.first_cell(ctx.ui.locale().first_day_of_week);
-                self.choose(ctx, first.add_days(i as i64 - 2));
+                let day = self.first_cell(ctx.ui.locale().first_day_of_week).add_days(i as i64 - 2);
+                if self.is_blocked(day) {
+                    return false;
+                }
+                self.choose(ctx, day);
             }
             _ => return false,
         }
@@ -662,11 +917,18 @@ fn mark_invalid(edit: &mut Edit, ctx: &mut EventCtx<'_>, message: &str) {
     ctx.repaint();
 }
 
-/// Tira a marca de [`mark_invalid`] (só a dela: um erro posto pelo app fica).
-fn clear_invalid(edit: &mut Edit, message: &str) {
-    if edit.error == aylis_core::messages::t(message) {
+/// Tira a marca de [`mark_invalid`] e a da faixa (`range_mark`); um erro posto pelo app fica.
+fn clear_invalid(edit: &mut Edit, message: &str, range_mark: &mut String) {
+    if edit.error == aylis_core::messages::t(message) || (!range_mark.is_empty() && edit.error == *range_mark) {
         edit.error.clear();
     }
+    range_mark.clear();
+}
+
+/// O valor fora do `min` e do `max`: marcado com a faixa embaixo do campo.
+fn mark_range(edit: &mut Edit, message: String, range_mark: &mut String) {
+    edit.error = message.clone();
+    *range_mark = message;
 }
 
 const INVALID_DATE: &str = "Data inválida";
@@ -678,10 +940,19 @@ const INVALID_TIME: &str = "Hora inválida";
 /// atual) e o ano com 2 dígitos (o mais perto de hoje); o texto que não é data fica no campo,
 /// marcado como erro, e a data não muda. No campo, ↑/↓ somam um dia ao valor; com o
 /// calendário aberto, as setas andam o destaque nele (↑ volta uma semana) e o Enter escolhe.
+///
+/// Com `min` e `max`, a data digitada fora da faixa também fica marcada como erro sem mudar o
+/// valor, as setas param nas pontas e o calendário apaga os outros dias.
 pub struct DateEdit {
     pub edit: Edit,
     /// A data, em ISO (`2026-10-24`); a tela mostra no formato do idioma. Vazia = nenhuma.
     pub date: String,
+    /// A primeira data aceita (ISO). Vazia = sem limite.
+    pub min: String,
+    /// A última data aceita (ISO). Vazia = sem limite.
+    pub max: String,
+    /// O erro posto por causa da faixa (para tirar só ele).
+    range_mark: String,
     /// Mostra o botão do calendário (o padrão). Desligado, o campo é só de digitar: nem o
     /// clique na ponta nem F4 e Alt+↓ abrem o calendário.
     pub show_button: bool,
@@ -696,7 +967,7 @@ impl Default for DateEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.'));
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        Self { edit, date: String::new(), show_button: true, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
+        Self { edit, date: String::new(), min: String::new(), max: String::new(), range_mark: String::new(), show_button: true, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
     }
 }
 
@@ -722,16 +993,45 @@ impl DateEdit {
         if name == "date" {
             // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
             self.date = self.selected().map(|d| d.iso()).unwrap_or_default();
-            clear_invalid(&mut self.edit, INVALID_DATE);
+            clear_invalid(&mut self.edit, INVALID_DATE, &mut self.range_mark);
             self.show();
         }
+        if matches!(name, "min" | "max") {
+            for limit in [&mut self.min, &mut self.max] {
+                *limit = Day::parse_iso(limit).map(|d| d.iso()).unwrap_or_default();
+            }
+            if !self.range_mark.is_empty() {
+                clear_invalid(&mut self.edit, INVALID_DATE, &mut self.range_mark);
+            }
+        }
+        // O valor gravado pelo código fica, marcado como o digitado.
+        if matches!(name, "date" | "min" | "max") && self.selected().is_some_and(|d| !self.limits().contains(d)) {
+            let message = self.limits().message(|d| d.format(&self.pattern));
+            mark_range(&mut self.edit, message, &mut self.range_mark);
+        }
+    }
+
+    fn limits(&self) -> Limits<Day> {
+        Limits::new(Day::parse_iso(&self.min), Day::parse_iso(&self.max))
+    }
+
+    /// A data escolhida pelo usuário: fora da faixa, só fica no campo, marcada.
+    fn propose(&mut self, ctx: &mut EventCtx<'_>, day: Day) {
+        let limits = self.limits();
+        if limits.contains(day) {
+            return self.set(ctx, Some(day));
+        }
+        self.edit.text = day.format(&self.pattern);
+        let message = limits.message(|d| d.format(&self.pattern));
+        mark_range(&mut self.edit, message, &mut self.range_mark);
+        ctx.repaint();
     }
 
     fn set(&mut self, ctx: &mut EventCtx<'_>, day: Option<Day>) {
         let iso = day.map(|d| d.iso()).unwrap_or_default();
         let changed = iso != self.date;
         self.date = iso;
-        clear_invalid(&mut self.edit, INVALID_DATE);
+        clear_invalid(&mut self.edit, INVALID_DATE, &mut self.range_mark);
         self.show();
         if changed {
             ctx.fire("on_change", EventArgs::Text(self.date.clone()));
@@ -745,14 +1045,15 @@ impl DateEdit {
             self.set(ctx, None);
         } else {
             match Day::parse(&text, &self.pattern) {
-                Some(d) => self.set(ctx, Some(d)),
+                Some(d) => self.propose(ctx, d),
                 None => mark_invalid(&mut self.edit, ctx, INVALID_DATE),
             }
         }
     }
 
     fn open(&mut self, ctx: &mut EventCtx<'_>) {
-        let calendar = Calendar::popup_for(ctx.id, &self.date);
+        let mut calendar = Calendar::popup_for(ctx.id, &self.date);
+        (calendar.min, calendar.max) = (self.min.clone(), self.max.clone());
         self.popup.open(ctx, self.edit.base.bounds(), calendar, CALENDAR_POPUP);
     }
 
@@ -782,6 +1083,8 @@ impl Component for DateEdit {
 
     properties! {
         date: String as Date => "Data",
+        min: String as Date => "Behavior",
+        max: String as Date => "Behavior",
         show_button: bool => "Appearance";
         events: on_change: Option<aylis_core::Date>;
         on_set: after_set
@@ -828,7 +1131,8 @@ impl Component for DateEdit {
             }
             Key::Up | Key::Down => {
                 let base = Day::parse(&self.edit.text, &self.pattern).or(self.selected()).unwrap_or_else(Day::today);
-                let next = base.add_days(if event.key == Key::Up { 1 } else { -1 });
+                let up = event.key == Key::Up;
+                let next = self.limits().step(base, base.add_days(if up { 1 } else { -1 }), up);
                 self.set(ctx, Some(next));
                 ctx.set_handled();
                 return;
@@ -887,10 +1191,19 @@ impl Component for DateEdit {
 /// a hora; Enter com o campo vazio apaga, e o texto que não é hora fica no campo, marcado como
 /// erro. O botão do relógio (ou F4, Alt+↓) abre o [`TimePicker`](crate::TimePicker), que troca
 /// a hora e o minuto e mantém os segundos.
+///
+/// Com `min` e `max`, a hora fora da faixa fica marcada como erro sem mudar o valor, e as setas
+/// param nas pontas; `min` depois de `max` (`22:00` e `06:00`) é a faixa que passa da meia-noite.
 pub struct TimeEdit {
     pub edit: Edit,
     /// A hora, `14:30` (ou `14:30:15` com `seconds`); vazia = nenhuma.
     pub time: String,
+    /// A primeira hora aceita (`08:00`). Vazia = sem limite.
+    pub min: String,
+    /// A última hora aceita (`18:00`). Vazia = sem limite.
+    pub max: String,
+    /// O erro posto por causa da faixa (para tirar só ele).
+    range_mark: String,
     /// Mostra e edita também os segundos (`14:30:15`).
     pub seconds: bool,
     /// Minutos somados pelas setas.
@@ -905,7 +1218,7 @@ impl Default for TimeEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || c == ':');
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        let mut t = Self { edit, time: String::new(), seconds: false, increment: 1, popup: Dropdown::default() };
+        let mut t = Self { edit, time: String::new(), min: String::new(), max: String::new(), range_mark: String::new(), seconds: false, increment: 1, popup: Dropdown::default() };
         t.show();
         t
     }
@@ -948,15 +1261,38 @@ impl TimeEdit {
     fn after_set(&mut self, _name: &str) {
         // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
         self.time = Self::parse(&self.time).map(|s| self.format(s)).unwrap_or_default();
-        clear_invalid(&mut self.edit, INVALID_TIME);
+        self.min = Self::parse(&self.min).map(|s| self.format(s)).unwrap_or_default();
+        self.max = Self::parse(&self.max).map(|s| self.format(s)).unwrap_or_default();
+        clear_invalid(&mut self.edit, INVALID_TIME, &mut self.range_mark);
         self.show();
+        // O valor gravado pelo código fica, marcado como o digitado.
+        if Self::parse(&self.time).is_some_and(|s| !self.limits().contains(s)) {
+            let message = self.limits().message(|s| self.format(s));
+            mark_range(&mut self.edit, message, &mut self.range_mark);
+        }
+    }
+
+    fn limits(&self) -> Limits<u32> {
+        Limits::of_day(Self::parse(&self.min), Self::parse(&self.max))
+    }
+
+    /// A hora escolhida pelo usuário: fora da faixa, só fica no campo, marcada.
+    fn propose(&mut self, ctx: &mut EventCtx<'_>, secs: u32) {
+        let limits = self.limits();
+        if limits.contains(secs) {
+            return self.set(ctx, Some(secs));
+        }
+        self.edit.text = self.format(secs);
+        let message = limits.message(|s| self.format(s));
+        mark_range(&mut self.edit, message, &mut self.range_mark);
+        ctx.repaint();
     }
 
     fn set(&mut self, ctx: &mut EventCtx<'_>, secs: Option<u32>) {
         let text = secs.map(|s| self.format(s)).unwrap_or_default();
         let changed = text != self.time;
         self.time = text;
-        clear_invalid(&mut self.edit, INVALID_TIME);
+        clear_invalid(&mut self.edit, INVALID_TIME, &mut self.range_mark);
         self.show();
         if changed {
             ctx.fire("on_change", EventArgs::Text(self.time.clone()));
@@ -983,7 +1319,7 @@ impl TimeEdit {
             return self.set(ctx, None);
         }
         match Self::parse(&text) {
-            Some(secs) => self.set(ctx, Some(secs)),
+            Some(secs) => self.propose(ctx, secs),
             None => mark_invalid(&mut self.edit, ctx, INVALID_TIME),
         }
     }
@@ -991,6 +1327,7 @@ impl TimeEdit {
     fn step(&mut self, ctx: &mut EventCtx<'_>, minutes: i64) {
         let current = Self::parse(&self.edit.text).or(Self::parse(&self.time)).unwrap_or(0) as i64;
         let next = (current + minutes * 60).rem_euclid(86_400) as u32;
+        let next = self.limits().step(current as u32, next, minutes > 0);
         self.set(ctx, Some(next));
     }
 }
@@ -1016,6 +1353,8 @@ impl Component for TimeEdit {
 
     properties! {
         time: String as Time => "Data",
+        min: String as Time => "Behavior",
+        max: String as Time => "Behavior",
         seconds: bool => "Appearance",
         increment: u32 => "Behavior";
         events: on_change: Option<aylis_core::Time>;
@@ -1036,7 +1375,7 @@ impl Component for TimeEdit {
         if let Some(crate::clock::PickedTime(secs, done)) = message.downcast_ref::<crate::clock::PickedTime>() {
             // O relógio escolhe hora e minuto: os segundos que o campo já tinha ficam.
             let kept = if self.seconds { Self::parse(&self.time).map_or(0, |s| s % 60) } else { 0 };
-            self.set(ctx, Some(*secs - *secs % 60 + kept));
+            self.propose(ctx, *secs - *secs % 60 + kept);
             if *done {
                 self.close(ctx);
             }
@@ -1098,10 +1437,22 @@ impl Component for TimeEdit {
 /// (`12/11/2026 14:30`). O botão (ou F4, Alt+↓) abre o calendário, que troca o dia e mantém a
 /// hora; ↑/↓ somam um dia com o cursor na data e `increment` minutos com o cursor na hora.
 /// `on_change` traz o valor ISO. O relatório do Tabernáculo, C30.
+///
+/// Com `time_in_popup`, o calendário ganha embaixo a hora e o minuto (as setas, a roda, ou o Tab
+/// e ↑/↓): o clique num dia não fecha mais, e o OK ou o Enter fecham. Com `min` e `max`, o valor
+/// fora da faixa fica marcado como erro sem mudar o anterior.
 pub struct DateTimeEdit {
     pub edit: Edit,
     /// O dia e a hora, em ISO sem fuso (`2026-11-12T14:30`); vazio = nenhum.
     pub date_time: String,
+    /// O primeiro dia e hora aceitos (ISO). Vazio = sem limite.
+    pub min: String,
+    /// O último dia e hora aceitos (ISO). Vazio = sem limite.
+    pub max: String,
+    /// O calendário mostra também a hora e o minuto. Desligado (o padrão), troca só o dia.
+    pub time_in_popup: bool,
+    /// O erro posto por causa da faixa (para tirar só ele).
+    range_mark: String,
     /// Minutos somados pelas setas na parte da hora.
     pub increment: u32,
     /// Mostra o botão do calendário (o padrão). Desligado, o campo é só de digitar: nem o
@@ -1118,7 +1469,18 @@ impl Default for DateTimeEdit {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.' | ':' | ' '));
         edit.silent = true;
         edit.right_inset = BUTTON - 6.0;
-        Self { edit, date_time: String::new(), increment: 1, show_button: true, pattern: "dd/mm/yyyy".into(), popup: Dropdown::default() }
+        Self {
+            edit,
+            date_time: String::new(),
+            min: String::new(),
+            max: String::new(),
+            time_in_popup: false,
+            range_mark: String::new(),
+            increment: 1,
+            show_button: true,
+            pattern: "dd/mm/yyyy".into(),
+            popup: Dropdown::default(),
+        }
     }
 }
 
@@ -1150,8 +1512,29 @@ impl DateTimeEdit {
         Self::parse_iso(&self.date_time)
     }
 
+    /// O valor como a tela mostra (`12/11/2026 14:30`).
+    fn display(&self, (day, minutes): (Day, u32)) -> String {
+        format!("{} {:02}:{:02}", day.format(&self.pattern), minutes / 60, minutes % 60)
+    }
+
     fn show(&mut self) {
-        self.edit.text = self.selected().map(|(d, m)| format!("{} {:02}:{:02}", d.format(&self.pattern), m / 60, m % 60)).unwrap_or_default();
+        self.edit.text = self.selected().map(|v| self.display(v)).unwrap_or_default();
+    }
+
+    fn limits(&self) -> Limits<(Day, u32)> {
+        Limits::new(Self::parse_iso(&self.min), Self::parse_iso(&self.max))
+    }
+
+    /// O valor escolhido pelo usuário: fora da faixa, só fica no campo, marcado.
+    fn propose(&mut self, ctx: &mut EventCtx<'_>, value: (Day, u32)) {
+        let limits = self.limits();
+        if limits.contains(value) {
+            return self.set(ctx, Some(value));
+        }
+        self.edit.text = self.display(value);
+        let message = limits.message(|v| self.display(v));
+        mark_range(&mut self.edit, message, &mut self.range_mark);
+        ctx.repaint();
     }
 
     fn after_set(&mut self, name: &str) {
@@ -1161,8 +1544,21 @@ impl DateTimeEdit {
         if name == "date_time" {
             // Valor inválido pelo código não fica gravado (o mesmo que o usuário não consegue).
             self.date_time = Self::normalize(&self.date_time).unwrap_or_default();
-            clear_invalid(&mut self.edit, INVALID_DATE);
+            clear_invalid(&mut self.edit, INVALID_DATE, &mut self.range_mark);
             self.show();
+        }
+        if matches!(name, "min" | "max") {
+            for limit in [&mut self.min, &mut self.max] {
+                *limit = Self::normalize(limit).unwrap_or_default();
+            }
+            if !self.range_mark.is_empty() {
+                clear_invalid(&mut self.edit, INVALID_DATE, &mut self.range_mark);
+            }
+        }
+        // O valor gravado pelo código fica, marcado como o digitado.
+        if matches!(name, "date_time" | "min" | "max") && self.selected().is_some_and(|v| !self.limits().contains(v)) {
+            let message = self.limits().message(|v| self.display(v));
+            mark_range(&mut self.edit, message, &mut self.range_mark);
         }
     }
 
@@ -1170,7 +1566,7 @@ impl DateTimeEdit {
         let iso = value.map(|(d, m)| Self::iso(d, m)).unwrap_or_default();
         let changed = iso != self.date_time;
         self.date_time = iso;
-        clear_invalid(&mut self.edit, INVALID_DATE);
+        clear_invalid(&mut self.edit, INVALID_DATE, &mut self.range_mark);
         self.show();
         if changed {
             ctx.fire("on_change", EventArgs::Text(self.date_time.clone()));
@@ -1188,15 +1584,24 @@ impl DateTimeEdit {
         let (date, time) = text.split_once(' ').unwrap_or((&text, ""));
         let minutes = if time.trim().is_empty() { self.selected().map_or(Some(0), |(_, m)| Some(m)) } else { TimeEdit::parse(time).map(|s| s / 60) };
         match (Day::parse(date, &self.pattern), minutes) {
-            (Some(d), Some(m)) => self.set(ctx, Some((d, m))),
+            (Some(d), Some(m)) => self.propose(ctx, (d, m)),
             _ => mark_invalid(&mut self.edit, ctx, INVALID_DATE),
         }
     }
 
     fn open(&mut self, ctx: &mut EventCtx<'_>) {
         let day = self.selected().map(|(d, _)| d.iso()).unwrap_or_default();
-        let calendar = Calendar::popup_for(ctx.id, &day);
-        self.popup.open(ctx, self.edit.base.bounds(), calendar, CALENDAR_POPUP);
+        let mut calendar = Calendar::popup_for(ctx.id, &day);
+        let limits = self.limits();
+        calendar.min = limits.min.map(|(d, _)| d.iso()).unwrap_or_default();
+        calendar.max = limits.max.map(|(d, _)| d.iso()).unwrap_or_default();
+        let mut size = CALENDAR_POPUP;
+        if self.time_in_popup {
+            let minutes = self.selected().map_or(12 * 60, |(_, m)| m);
+            calendar.clock = Some(ClockRow { minutes, step: self.increment.clamp(1, 59), part: ClockPart::Days });
+            size.height += CLOCK_ROW;
+        }
+        self.popup.open(ctx, self.edit.base.bounds(), calendar, size);
     }
 
     fn close(&mut self, ctx: &mut EventCtx<'_>) {
@@ -1233,7 +1638,10 @@ impl Component for DateTimeEdit {
 
     properties! {
         date_time: String as DateTime => "Data",
+        min: String as DateTime => "Behavior",
+        max: String as DateTime => "Behavior",
         increment: u32 => "Behavior",
+        time_in_popup: bool => "Behavior",
         show_button: bool => "Appearance";
         events: on_change: Option<aylis_core::DateTime>;
         on_set: after_set
@@ -1281,6 +1689,7 @@ impl Component for DateTimeEdit {
                 } else {
                     (day.add_days(sign), minutes)
                 };
+                let next = self.limits().step((day, minutes), next, sign > 0);
                 let caret = self.edit.caret();
                 self.set(ctx, Some(next));
                 self.edit.select(caret, caret);
@@ -1299,8 +1708,14 @@ impl Component for DateTimeEdit {
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn Any) {
         if let Some(PickedDay(day)) = message.downcast_ref::<PickedDay>() {
             let minutes = self.selected().map_or(0, |(_, m)| m);
-            self.set(ctx, Some((*day, minutes)));
+            self.propose(ctx, (*day, minutes));
             self.close(ctx);
+        }
+        if let Some(PickedDayTime(day, minutes, done)) = message.downcast_ref::<PickedDayTime>() {
+            self.propose(ctx, (*day, *minutes));
+            if *done {
+                self.close(ctx);
+            }
         }
     }
 

@@ -93,3 +93,19 @@ fn sheets_read_a_windows_1252_csv() {
     assert_eq!(book.sheets[0].text(1, 0), "José");
     assert_eq!(book.sheets[0].text(1, 1), "São Paulo");
 }
+
+/// Uma planilha, um PDF ou uma imagem com o nome `.csv` abria como texto embaralhado.
+#[test]
+fn a_binary_file_named_csv_is_refused() {
+    use aylis_core::providers::DocumentFailure;
+    for bytes in [&b"PK\x03\x04\x14\x00\x06\x00"[..], b"\xD0\xCF\x11\xE0\xA1\xB1", b"%PDF-1.7\n", b"\x89PNG\r\n", b"a;b\n\0\0;1"] {
+        let error = read_workbook(bytes, "csv", 1 << 20).err().expect("recusado");
+        assert_eq!(error.kind, DocumentFailure::Corrupt, "{bytes:?}");
+    }
+    let first = |bytes: &[u8]| read_workbook(bytes, "csv", 1 << 20).unwrap().sheets[0].text(0, 0).to_string();
+    assert_eq!(first(b"PK;Nome\n1;Ana"), "PK", "a coluna da chave primária");
+    assert_eq!(first(b"Descri\xE7\xE3o;1"), "Descrição", "o Latin-1 do Excel");
+    // O "Texto Unicode" do Excel (UTF-16 com o BOM e tabulação) é texto.
+    let utf16: Vec<u8> = "\u{FEFF}Ação\t1".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(first(&utf16), "Ação");
+}

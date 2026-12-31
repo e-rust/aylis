@@ -19,8 +19,8 @@ Separa do fundo o que está em destaque na imagem (pessoas, bichos, objetos): o 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_segmented` | — | — |  |
-| `on_error` | — | — |  |
+| `on_segmented` | os assuntos foram separados do fundo, com as máscaras | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -34,9 +34,8 @@ E o handler, um método do form (`self.SubjectSegmenter1` já é um `SubjectSegm
 
 ```rust
 impl FrmPrincipal {
-    pub fn subject_segmenter1_segmented(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SubjectSegmenter1.live(ui);
-        self.SubjectSegmenter1.set_live(ui, !atual);
+    pub fn subject_segmenter1_segmented(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SubjectSegmenter1: on_segmented");
     }
 }
 ```

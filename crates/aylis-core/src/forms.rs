@@ -334,8 +334,43 @@ impl Ui {
     /// `id` fica atrás de um modal de contêiner ([`show_modal_in`](Self::show_modal_in)): está
     /// no contêiner e fora do form do modal (não recebe o foco).
     pub fn blocked_by_inner_modal(&self, id: ComponentId) -> bool {
+        if self.behind_modal_layer(id) {
+            return true;
+        }
         let Some(modals) = self.extension_ref::<InnerModals>() else { return false };
         modals.0.iter().any(|m| (m.container == id || self.is_ancestor(m.container, id)) && m.form != id && !self.is_ancestor(m.form, id))
+    }
+
+    /// `layer` é uma camada modal aberta (o véu de uma folha com `modal`): os irmãos que estão
+    /// atrás dela não recebem o foco; as listas e os menus abertos por cima, sim. Desligue ao
+    /// fechar (a liberada sai sozinha).
+    pub fn set_modal_layer(&mut self, layer: ComponentId, on: bool) {
+        let mut layers = std::mem::take(&mut self.extension::<ModalLayers>().0);
+        layers.retain(|&l| l != layer && self.contains(l));
+        if on {
+            layers.push(layer);
+        } else {
+            self.forget_press_in(layer);
+        }
+        self.extension::<ModalLayers>().0 = layers;
+    }
+
+    /// `id` está atrás de uma camada modal ([`set_modal_layer`](Self::set_modal_layer)).
+    fn behind_modal_layer(&self, id: ComponentId) -> bool {
+        let Some(layers) = self.extension_ref::<ModalLayers>() else { return false };
+        layers.0.iter().any(|&layer| {
+            let Some(parent) = self.parent(layer) else { return false };
+            // O irmão da camada em que `id` está (ele mesmo, talvez).
+            let mut branch = id;
+            while let Some(p) = self.parent(branch).filter(|&p| p != parent) {
+                branch = p;
+            }
+            if self.parent(branch) != Some(parent) {
+                return false;
+            }
+            let place = |c: ComponentId| self.children(parent).iter().position(|&x| x == c);
+            place(branch) < place(layer)
+        })
     }
 
     fn inner_modal(&self, form: ComponentId) -> Option<usize> {
@@ -895,6 +930,10 @@ pub(crate) struct InnerModal {
     /// Onde estava o foco do form de fora (volta para lá quando o modal fecha).
     focus_before: Option<ComponentId>,
 }
+
+/// As camadas modais abertas ([`Ui::set_modal_layer`]).
+#[derive(Default)]
+struct ModalLayers(Vec<ComponentId>);
 
 /// O fundo escurecido de um modal de contêiner: cobre o contêiner e fica com o mouse que cai
 /// fora do form. A cor é a do estilo `ModalVeil` do tema; sem ele, a sombra de sempre (preto

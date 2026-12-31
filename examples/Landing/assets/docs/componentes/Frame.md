@@ -27,9 +27,8 @@ E o handler, um método do form (`self.Frame1` já é um `Frame`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Frame1.values(ui);
-        self.Frame1.set_values(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Frame1: on_show");
     }
 }
 ```

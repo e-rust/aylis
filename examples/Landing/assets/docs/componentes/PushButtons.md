@@ -33,9 +33,8 @@ E o handler, um método do form (`self.PushButtons1` já é um `PushButtons`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn push_buttons1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PushButtons1.item_index(ui);
-        self.PushButtons1.set_item_index(ui, atual + 1);
+    pub fn push_buttons1_click(&mut self, _ui: &mut Ui, _sender: crate::generated::PushButtons, valor: String) {
+        println!("{valor}");
     }
 }
 ```

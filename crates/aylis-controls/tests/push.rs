@@ -124,6 +124,71 @@ fn push_registers_receives_and_opens() {
     assert_eq!(ui.get_prop(push, "registered").unwrap(), PropValue::Bool(false));
 }
 
+/// O push de chamada do iOS: a plataforma grava as regras (o timer só as confere, devagar), o
+/// endereço das chamadas chega à parte, e a resposta dada na tela do sistema volta ao
+/// `WakeAppAction`, mesmo quando ele só passa a existir depois.
+#[test]
+fn a_call_answered_on_the_system_screen_reaches_the_action() {
+    struct CallPush(Link);
+    impl PushService for CallPush {
+        fn available(&self) -> bool {
+            true
+        }
+        fn provider(&self) -> &'static str {
+            "apns"
+        }
+        fn register(&mut self, _: &PushConfig) {}
+        fn needs_polling(&self) -> bool {
+            false
+        }
+        fn keeps_rules(&self) -> bool {
+            true
+        }
+        fn set_push_rules(&mut self, rules: &str) {
+            self.0.lock().unwrap().calls.push(format!("rules {rules}"));
+        }
+        fn stop_action(&mut self, component: &str) {
+            self.0.lock().unwrap().calls.push(format!("stop {component}"));
+        }
+    }
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let link: Link = Default::default();
+    ui.services_mut().push = Some(Box::new(CallPush(link.clone())));
+    let form = ui.add_root(Form::new("t", 100.0, 100.0));
+    ui.set_name(form, "frm").unwrap();
+    let push = ui.create("PushNotifications", Some(form)).unwrap();
+    let log = record(&mut ui, push, &["on_call_token"]);
+    let mut t = 0.0;
+    step(&mut ui, &mut t);
+
+    // A chamada abriu o app: a resposta chega antes de o componente existir.
+    push_event(PushEvent::CallToken("abc123".into()));
+    let action = |kind: &str, detail: &str| PushEvent::Action(ActionEvent { kind: kind.into(), component: "frm.wake".into(), detail: detail.into(), data: r#"{"caller":"Ana"}"#.into(), text: String::new() });
+    push_event(action("open", ""));
+    push_event(action("button", "answer"));
+    ui.process_posted();
+    assert_eq!(*log.borrow(), ["on_call_token:abc123"]);
+    assert_eq!(ui.get_prop(push, "call_token").unwrap(), PropValue::from("abc123"));
+
+    let wake = ui.create("WakeAppAction", Some(form)).unwrap();
+    ui.set_name(wake, "wake").unwrap();
+    let answers = record(&mut ui, wake, &["on_open", "on_button"]);
+    let trigger = ui.create("PushTrigger", Some(form)).unwrap();
+    ui.set_prop(trigger, "source", PropValue::Component(Some(push))).unwrap();
+    ui.set_prop(trigger, "action", PropValue::Component(Some(wake))).unwrap();
+    for _ in 0..3 {
+        step(&mut ui, &mut t);
+        ui.process_posted();
+    }
+    assert_eq!(*answers.borrow(), [r#"on_open:{"caller":"Ana"}"#, "on_button:answer"]);
+    assert!(link.lock().unwrap().calls.last().unwrap().contains("frm.wake"), "a regra nova foi gravada: {:?}", link.lock().unwrap().calls);
+
+    ui.invoke(wake, "stop", &[]).unwrap();
+    assert_eq!(link.lock().unwrap().calls.last().unwrap(), "stop frm.wake");
+}
+
 #[test]
 fn push_shows_what_the_platform_does_not() {
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());

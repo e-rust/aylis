@@ -1,14 +1,15 @@
 //! O WebSocket do Aylis fora do navegador: o `tungstenite` com rustls (as raízes do Mozilla
-//! embutidas, sem OpenSSL), uma thread por conexão. A thread lê com um prazo curto
-//! ([`POLL`]) e, entre uma leitura e outra, manda o que a tela pediu (o `tungstenite` não lê e
-//! escreve ao mesmo tempo no mesmo soquete com TLS): uma mensagem do app sai em até
-//! [`POLL`]. A thread acaba quando a conexão fecha.
+//! embutidas, sem OpenSSL), uma thread por conexão e outra que só espera o soquete ter dados. O
+//! `tungstenite` não lê e escreve ao mesmo tempo no mesmo soquete com TLS: a thread da conexão
+//! dorme na fila dela, onde chegam o que a tela manda e o aviso de que há o que ler. Parada, a
+//! conexão não gasta nada (antes ela acordava a cada 50 ms, o que pesava na bateria do celular), e
+//! a mensagem do app sai na hora. As threads acabam quando a conexão fecha.
 
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
 
 use aylis_core::providers::{WebSocketConnection, WebSocketEvent, WebSocketEvents, WebSocketRequest};
 use tungstenite::client::IntoClientRequest;
@@ -18,8 +19,8 @@ use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Connector, Error, Message, WebSocket};
 
-/// De quanto em quanto a thread olha se a tela mandou algo.
-const POLL: Duration = Duration::from_millis(50);
+/// O prazo da espera por dados. Ela acaba ao fechar o soquete; o prazo é a garantia.
+const WATCH: Duration = Duration::from_secs(60);
 /// Quanto esperar a resposta do servidor depois de pedir o fechamento.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 
@@ -27,6 +28,10 @@ enum Out {
     Text(String),
     Binary(Vec<u8>),
     Close(u16, String),
+    /// O componente foi liberado: fecha sem avisar ninguém.
+    Gone,
+    /// O soquete tem dados (ou acabou); quem espera só volta a olhar depois da leitura.
+    Readable,
 }
 
 struct NativeWs {
@@ -47,9 +52,16 @@ impl WebSocketConnection for NativeWs {
     }
 }
 
+impl Drop for NativeWs {
+    fn drop(&mut self) {
+        let _ = self.tx.send(Out::Gone);
+    }
+}
+
 pub(super) fn connect(request: WebSocketRequest, mut events: WebSocketEvents) -> Box<dyn WebSocketConnection> {
     let (tx, rx) = channel();
-    let spawned = std::thread::Builder::new().name("aylis-websocket".into()).spawn(move || run(&request, &rx, &mut events));
+    let wake = tx.clone();
+    let spawned = std::thread::Builder::new().name("aylis-websocket".into()).spawn(move || run(&request, wake, &rx, &mut events));
     if let Err(e) = spawned {
         // A thread não nasceu: os eventos (que foram com ela) não chegam; a conexão fica morta.
         aylis_core::stderr_line!("WebSocket: sem thread: {e}");
@@ -125,13 +137,43 @@ fn open(request: &WebSocketRequest) -> Result<(Socket, String), String> {
     })?;
     let protocol = response.headers().get("sec-websocket-protocol").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
     let tcp = tcp(&mut socket);
-    tcp.set_read_timeout(Some(POLL)).map_err(|e| e.to_string())?;
+    tcp.set_read_timeout(Some(WATCH)).map_err(|e| e.to_string())?;
     tcp.set_write_timeout(Some(Duration::from_secs(30))).map_err(|e| e.to_string())?;
     Ok((socket, protocol))
 }
 
-fn run(request: &WebSocketRequest, rx: &Receiver<Out>, events: &mut WebSocketEvents) {
-    let (mut socket, protocol) = match open(request) {
+/// Espera o soquete ter dados, sem tirá-los, e avisa. Só olha de novo com o `next` (a leitura acabou): o
+/// modo sem espera da leitura vale para as duas pontas do soquete. Acaba com a thread da conexão.
+fn watch(stream: &TcpStream, wake: &Sender<Out>, next: &Receiver<()>) {
+    while next.recv().is_ok() {
+        while let Err(e) = stream.peek(&mut [0]) {
+            if !matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) {
+                break;
+            }
+        }
+        if wake.send(Out::Readable).is_err() {
+            return;
+        }
+    }
+}
+
+/// Fecha o soquete ao sair, seja qual for o motivo: é o que solta quem espera os dados.
+struct Shut(TcpStream);
+
+impl Drop for Shut {
+    fn drop(&mut self) {
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+fn run(request: &WebSocketRequest, wake: Sender<Out>, rx: &Receiver<Out>, events: &mut WebSocketEvents) {
+    let opened = open(request).and_then(|(mut socket, protocol)| {
+        let (watched, shut) = tcp(&mut socket).try_clone().and_then(|a| Ok((a, tcp(&mut socket).try_clone()?))).map_err(|e| format!("WebSocket: {e}"))?;
+        let (next, ready) = channel();
+        std::thread::Builder::new().name("aylis-websocket-wait".into()).spawn(move || watch(&watched, &wake, &ready)).map_err(|e| format!("WebSocket: sem thread: {e}"))?;
+        Ok((socket, protocol, next, Shut(shut)))
+    });
+    let (mut socket, protocol, next, _shut) = match opened {
         Ok(s) => s,
         Err(e) => {
             events(WebSocketEvent::Error(e.clone()));
@@ -141,62 +183,68 @@ fn run(request: &WebSocketRequest, rx: &Receiver<Out>, events: &mut WebSocketEve
     };
     events(WebSocketEvent::Open { protocol });
     let mut close: Option<(u16, String)> = None;
-    let mut closing = false;
-    let mut waited = Duration::ZERO;
+    // Quando desistir da resposta do servidor ao fechamento (`None`: não está fechando).
+    let mut closing: Option<Instant> = None;
+    // A primeira volta lê sem esperar: o aperto de mão pode ter trazido a primeira mensagem junto.
+    let mut first = true;
     loop {
-        // O que a tela mandou.
-        loop {
-            match rx.try_recv() {
+        if !std::mem::take(&mut first) {
+            let out = match closing {
+                Some(until) => rx.recv_timeout(until.saturating_duration_since(Instant::now())),
+                None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            let bye = |socket: &mut Socket, code: CloseCode, reason: String| {
+                let _ = socket.close(Some(CloseFrame { code, reason: reason.into() }));
+                let _ = socket.flush();
+                Some(Instant::now() + CLOSE_WAIT)
+            };
+            match out {
+                Ok(Out::Readable) => {}
                 Ok(Out::Text(t)) => {
                     let _ = socket.send(Message::text(t));
+                    continue;
                 }
                 Ok(Out::Binary(b)) => {
                     let _ = socket.send(Message::binary(b));
+                    continue;
                 }
-                Ok(Out::Close(code, reason)) if !closing => {
-                    closing = true;
-                    let _ = socket.close(Some(CloseFrame { code: CloseCode::from(code), reason: reason.into() }));
-                }
-                Ok(Out::Close(..)) => {}
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    // O componente foi liberado: fecha sem avisar ninguém.
-                    if !closing {
-                        closing = true;
-                        let _ = socket.close(Some(CloseFrame { code: CloseCode::Away, reason: "".into() }));
+                Ok(Out::Close(code, reason)) => {
+                    if closing.is_none() {
+                        closing = bye(&mut socket, CloseCode::from(code), reason);
                     }
-                    break;
+                    continue;
+                }
+                Ok(Out::Gone) => {
+                    if closing.is_none() {
+                        closing = bye(&mut socket, CloseCode::Away, String::new());
+                    }
+                    continue;
+                }
+                // O servidor não respondeu ao fechamento.
+                Err(_) => {
+                    let (code, reason) = close.unwrap_or((1000, String::new()));
+                    events(WebSocketEvent::Closed { code, reason });
+                    return;
                 }
             }
         }
-        match socket.read() {
-            Ok(Message::Text(t)) => events(WebSocketEvent::Text(t.to_string())),
-            Ok(Message::Binary(b)) => events(WebSocketEvent::Binary(b.to_vec())),
-            Ok(Message::Close(frame)) => {
-                if let Some(f) = frame {
-                    close = Some((u16::from(f.code), f.reason.to_string()));
-                }
-            }
-            // O pong do ping sai no próximo `flush`.
-            Ok(_) => {}
-            Err(Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                let _ = socket.flush();
-                if closing {
-                    // O servidor não respondeu ao fechamento: desiste depois de um tempo.
-                    waited += POLL;
-                    if waited >= CLOSE_WAIT {
-                        let (code, reason) = close.unwrap_or((1000, String::new()));
-                        events(WebSocketEvent::Closed { code, reason });
-                        return;
-                    }
-                }
-            }
-            Err(Error::ConnectionClosed | Error::AlreadyClosed) => {
-                let (code, reason) = close.unwrap_or((if closing { 1000 } else { 1005 }, String::new()));
+        // Tudo o que já chegou, sem esperar pelo resto.
+        let _ = tcp(&mut socket).set_nonblocking(true);
+        let end = read_all(&mut socket, events, &mut close);
+        let _ = tcp(&mut socket).set_nonblocking(false);
+        let Some(end) = end else {
+            // O pong do ping, a resposta ao fechamento.
+            let _ = socket.flush();
+            let _ = next.send(());
+            continue;
+        };
+        match end {
+            Error::ConnectionClosed | Error::AlreadyClosed => {
+                let (code, reason) = close.unwrap_or((if closing.is_some() { 1000 } else { 1005 }, String::new()));
                 events(WebSocketEvent::Closed { code, reason });
                 return;
             }
-            Err(Error::Capacity(e)) => {
+            Error::Capacity(e) => {
                 let reason = format!("mensagem maior que o limite: {e}");
                 events(WebSocketEvent::Error(format!("WebSocket: {reason}")));
                 let _ = socket.close(Some(CloseFrame { code: CloseCode::Size, reason: "".into() }));
@@ -204,15 +252,29 @@ fn run(request: &WebSocketRequest, rx: &Receiver<Out>, events: &mut WebSocketEve
                 events(WebSocketEvent::Closed { code: 1009, reason });
                 return;
             }
-            Err(e) => {
+            e => {
                 let reason = e.to_string();
-                if !closing {
+                if closing.is_none() {
                     events(WebSocketEvent::Error(format!("WebSocket: {reason}")));
                 }
                 let (code, reason) = close.unwrap_or((1006, reason));
                 events(WebSocketEvent::Closed { code, reason });
                 return;
             }
+        }
+    }
+}
+
+/// Lê até não haver mais nada; o erro que acabou com a conexão, se acabou.
+fn read_all(socket: &mut Socket, events: &mut WebSocketEvents, close: &mut Option<(u16, String)>) -> Option<Error> {
+    loop {
+        match socket.read() {
+            Ok(Message::Text(t)) => events(WebSocketEvent::Text(t.to_string())),
+            Ok(Message::Binary(b)) => events(WebSocketEvent::Binary(b.to_vec())),
+            Ok(Message::Close(Some(f))) => *close = Some((u16::from(f.code), f.reason.to_string())),
+            Ok(_) => {}
+            Err(Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => return None,
+            Err(e) => return Some(e),
         }
     }
 }

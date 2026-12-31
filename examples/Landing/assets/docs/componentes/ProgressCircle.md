@@ -38,7 +38,7 @@ E o handler, um método do form (`self.ProgressCircle1` já é um `ProgressCircl
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.ProgressCircle1.value(ui);
-        self.ProgressCircle1.set_value(ui, atual + 10.0);
+        self.ProgressCircle1.set_value(ui, atual + 1.0);
     }
 }
 ```

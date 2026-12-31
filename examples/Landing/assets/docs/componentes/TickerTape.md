@@ -38,9 +38,8 @@ E o handler, um método do form (`self.TickerTape1` já é um `TickerTape`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TickerTape1.speed(ui);
-        self.TickerTape1.set_speed(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TickerTape1: on_show");
     }
 }
 ```

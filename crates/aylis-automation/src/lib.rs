@@ -40,7 +40,7 @@
 //! | `toast` | `text` | aviso rápido que some sozinho |
 //! | `message_dlg` | `text`, `kind` (`information`, `warning`, `error`, `confirmation`), `buttons` (`["yes", "no"]`), `icon`?, `icon_color`?, `handler`? | caixa de mensagem; o handler recebe `on_modal_result`. `icon` (nome de ícone) e `icon_color` (token do tema ou `#cor`) trocam o ícone do tipo |
 //! | `prompt` | `title`, `label`, `value`?, `required`?, `icon`?, `icon_color`?, `handler`? | a pergunta com um campo de texto (OK e Cancelar); o handler recebe `on_prompt_result` com o texto (ou `null` no Cancelar). `required` não deixa confirmar vazio |
-//! | `execute` | `target` (OpenDialog ou SaveDialog) | abre o diálogo de arquivo; o resultado chega em `on_select`/`on_cancel` |
+//! | `execute` | `target` (OpenDialog, SaveDialog ou MessageDialog) | abre o diálogo; o resultado chega em `on_select`/`on_cancel` ou `on_close` |
 //! | `media` | `target` (MediaPlayer ou VideoPlayer), `op`: `play`, `pause`, `stop`, `seek` (`seconds`), `position`, `duration`, `playing`, `ready` | depende da operação |
 //!
 //! `target`/`parent` é o **nome** do componente, um **caminho** com pontos
@@ -658,7 +658,11 @@ pub fn execute(ui: &mut Ui, command: &Value) -> Result<Value, String> {
         #[cfg(feature = "ui")]
         "execute" => {
             let id = target(ui, obj)?;
-            aylis_controls::OpenDialog::execute(ui, id);
+            if ui.get::<aylis_controls::MessageDialog>(id).is_some() {
+                aylis_controls::MessageDialog::execute(ui, id);
+            } else {
+                aylis_controls::OpenDialog::execute(ui, id);
+            }
             Ok(Value::Null)
         }
         "modal_result" => {

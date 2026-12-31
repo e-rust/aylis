@@ -288,7 +288,7 @@ impl Component for Card {
 // ===========================================================================
 
 /// O botão giratório (`QKnob`): o valor de `min` a `max` num círculo, que se arrasta com o
-/// mouse (ou o dedo), a roda e as setas. `thickness` é a grossura do arco (de 0 a 1 do
+/// mouse (ou o dedo), a roda e o teclado (setas, PgUp/PgDn de 10 em 10, Home/End). `thickness` é a grossura do arco (de 0 a 1 do
 /// raio); `show_value` escreve o valor no meio, com `suffix` (`%`, `°C`).
 pub struct Knob {
     pub base: ControlBase,
@@ -336,7 +336,11 @@ impl Knob {
 
     fn set(&mut self, ctx: &mut EventCtx<'_>, value: f32) {
         let step = if self.step > 0.0 { self.step } else { 1.0 };
-        let v = aylis_core::clamp_f32(((value - self.min) / step).round() * step + self.min, self.min, self.max);
+        self.put(ctx, aylis_core::clamp_f32(((value - self.min) / step).round() * step + self.min, self.min, self.max));
+    }
+
+    /// Grava o valor já acertado e dispara o `on_change`, se ele mudou.
+    fn put(&mut self, ctx: &mut EventCtx<'_>, v: f32) {
         if v != self.value {
             self.value = v;
             ctx.fire("on_change", EventArgs::Value(PropValue::Float(v as f64)));
@@ -433,6 +437,15 @@ impl Component for Knob {
         let v = match event.key {
             Key::Right | Key::Up => self.current() + step,
             Key::Left | Key::Down => self.current() - step,
+            Key::PageUp => self.current() + step * 10.0,
+            Key::PageDown => self.current() - step * 10.0,
+            // As pontas do arco, mesmo fora do passo, como no TrackBar.
+            Key::Home | Key::End => {
+                let (lo, hi) = (self.min.min(self.max), self.min.max(self.max));
+                self.put(ctx, if event.key == Key::Home { lo } else { hi });
+                ctx.set_handled();
+                return;
+            }
             _ => return,
         };
         self.set(ctx, v);
@@ -467,7 +480,7 @@ impl Component for Knob {
 
 /// O carregando por cima (`QInnerLoading`): cobre o contêiner onde está (ocupa a área
 /// toda) com um véu e um spinner enquanto `showing`; bloqueia os cliques embaixo. Escondido,
-/// não aparece nem atrapalha.
+/// não aparece nem atrapalha, e é como nasce: ligue o `showing` ao começar a carregar.
 pub struct InnerLoading {
     pub base: ControlBase,
     /// Mostra o véu e o spinner e bloqueia os cliques; desligado, some e deixa os cliques passarem.
@@ -486,7 +499,8 @@ impl Default for InnerLoading {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 120.0);
         base.set_align(aylis_core::Align::Client);
-        Self { base, showing: true, kind: SpinnerKind::Ring, label: String::new(), size: 42.0, dim: 0.6 }
+        base.set_hit_test(false);
+        Self { base, showing: false, kind: SpinnerKind::Ring, label: String::new(), size: 42.0, dim: 0.6 }
     }
 }
 
@@ -594,6 +608,8 @@ pub struct MarkupTable {
     pub separator: TableSeparator,
     /// As células lidas do `rows` (refeitas só quando ele muda).
     cells: Vec<Vec<String>>,
+    /// Por que o `rows` não foi lido (vazio: foi).
+    problem: String,
 }
 
 /// Uma linha do `MarkupTable`: as células, na ordem das colunas.
@@ -603,7 +619,8 @@ pub const MARKUP_TABLE_ROW: aylis_core::RecordInfo = aylis_core::RecordInfo { na
 #[derive(serde::Deserialize, Default)]
 #[serde(default)]
 struct MarkupTableRowRecord {
-    cells: Vec<String>,
+    /// O número sem aspas (`["Café", 2]`) também vale.
+    cells: Vec<serde_json::Value>,
 }
 
 impl Default for MarkupTable {
@@ -616,6 +633,7 @@ impl Default for MarkupTable {
             striped: false,
             separator: TableSeparator::Horizontal,
             cells: Vec::new(),
+            problem: String::new(),
         };
         t.sync("rows");
         t
@@ -629,17 +647,47 @@ impl MarkupTable {
 
     fn sync(&mut self, name: &str) {
         if name == "rows" {
-            self.cells = crate::records::parse_list::<MarkupTableRowRecord>(&self.rows)
-                .into_iter()
-                .map(|r| r.cells.into_iter().map(|c| c.trim().to_string()).collect())
-                .collect();
+            let text = self.rows.trim();
+            let rows = if text.is_empty() { Ok(Vec::new()) } else { serde_json::from_str::<Vec<MarkupTableRowRecord>>(text) };
+            self.problem = rows.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+            let cell = |c: serde_json::Value| match c {
+                serde_json::Value::String(s) => s.trim().to_string(),
+                serde_json::Value::Null => String::new(),
+                other => other.to_string(),
+            };
+            self.cells = rows.unwrap_or_default().into_iter().map(|r| r.cells.into_iter().map(cell).collect()).collect();
         }
     }
 }
 
+/// O texto é um número escrito para pessoas (`12,50`, `R$ 1.234,56`, `1,234.56`, `-3%`)? A versão
+/// `1.2.3` e a data `12.10.2024` não: o separador que se repete é o de milhar, em grupos de três.
 fn numeric(s: &str) -> bool {
     let t = s.trim().trim_start_matches(['R', '$', ' ', '-', '+']).trim_end_matches('%');
-    !t.is_empty() && t.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '.')
+    if !t.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '.') {
+        return false;
+    }
+    let marks: Vec<char> = t.chars().filter(|c| !c.is_ascii_digit()).collect();
+    let parts: Vec<&str> = t.split([',', '.']).collect();
+    let (Some(last), Some(first)) = (parts.last().filter(|p| !p.is_empty()), parts.first()) else { return false };
+    if marks.len() <= 1 {
+        return true;
+    }
+    // O último separador diferente dos outros é o decimal; os outros, iguais, são os de milhar.
+    let decimal = marks[marks.len() - 1] != marks[0];
+    let groups = if decimal { &parts[1..parts.len() - 1] } else { &parts[1..] };
+    let same = marks[..marks.len() - usize::from(decimal)].iter().all(|m| *m == marks[0]);
+    same && !last.is_empty() && (1..=3).contains(&first.len()) && groups.iter().all(|g| g.len() == 3)
+}
+
+#[test]
+fn versions_and_dates_are_not_numbers() {
+    for yes in ["12", "1,5", "R$ 1.234,56", "1,234,567.8", "-3", "40%"] {
+        assert!(numeric(yes), "{yes}");
+    }
+    for no in ["1.2.3", "31.12.2026", "12/10", "", "abc", "1."] {
+        assert!(!numeric(no), "{no}");
+    }
 }
 
 impl Component for MarkupTable {
@@ -656,6 +704,14 @@ impl Component for MarkupTable {
         striped: bool => "Appearance",
         separator: TableSeparator => "Appearance";
         on_set: sync
+    }
+
+    /// O `rows` que não se lê deixava a tabela vazia sem dizer nada: o aviso sai no app compilado
+    /// para depurar (o que a IDE roda), e o designer o mostra na própria tabela.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "rows" && !self.problem.is_empty() && !ctx.ui.design_mode() && cfg!(debug_assertions) {
+            aylis_core::stderr_line!("aylis: aviso: MarkupTable {}: o rows não é uma lista de linhas ({})", ctx.ui.name(ctx.id).unwrap_or_default(), self.problem);
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -680,6 +736,11 @@ impl Component for MarkupTable {
         }
         let mut y = r.y + row_h;
         canvas.draw_line(PointF::new(r.x, y), PointF::new(r.right(), y), &line);
+        if ctx.design && !self.problem.is_empty() {
+            let at = RectF::new(r.x + pad, y, (r.width - pad * 2.0).max(0.0), row_h);
+            let message = format!("{}: {}", aylis_core::messages::t("As linhas (rows) não são um JSON válido"), self.problem);
+            text(canvas, ctx, &message, at, 12.0, ctx.theme.color("danger"), TextAlign::Leading, false);
+        }
         for (k, row) in rows.iter().enumerate() {
             if y >= r.bottom() {
                 break;
@@ -722,6 +783,10 @@ impl aylis_core::LayoutHooks for MarkupTable {
 /// arrasta para os lados e mostra a ação de baixo (`left_text`/`left_icon` na cor
 /// `left_color`, ao puxar para a direita; `right_*` ao puxar para a esquerda). Soltando
 /// depois de um terço, dispara `on_left` ou `on_right` e volta.
+///
+/// Pelo teclado: → mostra a ação da esquerda e ←, a da direita; Enter confirma a que está à
+/// mostra (sem nenhuma, é o clique na linha) e Esc desiste. O leitor de tela recebe as duas ações
+/// como botões.
 pub struct SlideItem {
     pub base: ControlBase,
     /// O texto principal da linha.
@@ -750,12 +815,14 @@ pub struct SlideItem {
     /// O dedo arrastando para os lados (o núcleo entrega o arrasto do toque como roda com
     /// `touch`, e o fim no `touch_end`).
     touching: Cell<bool>,
+    /// A ação mostrada pelo teclado: 1 a da esquerda, -1 a da direita, 0 nenhuma.
+    revealed: Cell<i8>,
 }
 
 impl Default for SlideItem {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 56.0);
-        base.set_cursor(CursorShape::Pointer);
+        base.set_can_focus(true).set_cursor(CursorShape::Pointer);
         Self {
             base,
             text: "Mensagem".into(),
@@ -771,11 +838,34 @@ impl Default for SlideItem {
             offset: Cell::new(0.0),
             back: Cell::new(None),
             touching: Cell::new(false),
+            revealed: Cell::new(0),
         }
     }
 }
 
 impl SlideItem {
+    /// As ações que existem, na ordem em que o leitor de tela as recebe: o lado (1: esquerda), o
+    /// texto (sem ele, o nome do ícone) e o evento.
+    fn actions(&self) -> Vec<(i8, &str, &'static str)> {
+        [(1, &self.left_text, &self.left_icon, "on_left"), (-1, &self.right_text, &self.right_icon, "on_right")]
+            .into_iter()
+            .filter(|(_, text, icon, _)| !text.is_empty() || !icon.is_empty())
+            .map(|(side, text, icon, event)| (side, if text.is_empty() { icon.as_str() } else { text.as_str() }, event))
+            .collect()
+    }
+
+    /// Mostra a ação do lado `side` sem o mouse (0: a linha volta ao lugar).
+    fn reveal(&self, ctx: &mut EventCtx<'_>, side: i8) {
+        self.revealed.set(side);
+        if side == 0 {
+            self.back.set(Some((self.offset.get(), -1.0)));
+        } else {
+            self.back.set(None);
+            self.offset.set(self.limit(self.base.bounds().width * 0.4 * f32::from(side)));
+        }
+        ctx.repaint();
+    }
+
     /// O deslocamento possível: sem ação de um lado, não puxa para ele; no máximo a largura.
     fn limit(&self, mut dx: f32) -> f32 {
         let w = self.base.bounds().width;
@@ -826,6 +916,10 @@ impl Component for SlideItem {
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button == PointerButton::Primary {
+            // A ação mostrada pelo teclado fecha: o clique na linha não a confirma.
+            if self.revealed.replace(0) != 0 {
+                self.offset.set(0.0);
+            }
             self.drag.set(Some(event.position.x - self.offset.get()));
             self.back.set(None);
             ctx.repaint();
@@ -861,6 +955,39 @@ impl Component for SlideItem {
         }
     }
 
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let has = |side: i8| self.actions().iter().any(|a| a.0 == side);
+        match (event.key, self.revealed.get()) {
+            // A seta para o outro lado primeiro fecha a que está à mostra.
+            (Key::Right, -1) | (Key::Left, 1) | (Key::Escape, -1 | 1) => self.reveal(ctx, 0),
+            (Key::Right, 0) if has(1) => self.reveal(ctx, 1),
+            (Key::Left, 0) if has(-1) => self.reveal(ctx, -1),
+            (Key::Enter, side) if !event.repeat => {
+                if side != 0 {
+                    self.reveal(ctx, 0);
+                }
+                ctx.fire(match side { 1 => "on_left", -1 => "on_right", _ => "on_click" }, EventArgs::None);
+            }
+            _ => return,
+        }
+        ctx.set_handled();
+    }
+
+    /// Sair da linha desiste da ação mostrada pelo teclado.
+    fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.revealed.get() != 0 {
+            self.reveal(ctx, 0);
+        }
+    }
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     /// O dedo: o núcleo entrega o arrasto como roda com `touch`. Para os lados, a linha segue
     /// o dedo; na vertical, não trata, e a lista em volta rola.
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
@@ -872,6 +999,7 @@ impl Component for SlideItem {
             return;
         }
         self.touching.set(true);
+        self.revealed.set(0);
         self.drag.set(None);
         self.back.set(None);
         self.offset.set(self.limit(self.offset.get() + event.delta.x));
@@ -934,6 +1062,23 @@ impl Component for SlideItem {
             text(canvas, ctx, &self.detail, RectF::new(x, row.y + row.height * 0.5, w, row.height * 0.36), 12.0, ctx.theme.color("text_muted"), TextAlign::Leading, false);
         }
         canvas.draw_line(PointF::new(r.x, r.bottom() - 0.5), PointF::new(r.right(), r.bottom() - 0.5), &Stroke::new(ctx.theme.color("border"), 1.0));
+        if self.base.state().focused {
+            canvas.stroke_rect(r.inflate(-1.0), 0.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
+    }
+}
+
+/// As ações escondidas embaixo da linha, como botões: quem não arrasta também chega a elas.
+impl aylis_core::AccessibleItems for SlideItem {
+    fn access_items(&self, _: &aylis_core::Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        self.actions().into_iter().map(|(_, name, _)| AccessItem::new(ItemRole::Button, name)).collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        let Some(event) = self.actions().get(index).map(|a| a.2) else { return false };
+        ctx.fire(event, EventArgs::None);
+        true
     }
 }
 
@@ -1023,7 +1168,9 @@ impl Component for Parallax {
 /// O envio de arquivos (`QUploader`): o cabeçalho com o título, o "+" (escolher, ou soltar
 /// arquivos em cima) e o "enviar"; embaixo, os arquivos com o tamanho e a barra de
 /// progresso. O envio é do app: `on_upload` traz os arquivos (`;`) e o app vai pondo o
-/// andamento em `progress` (uma fração de 0 a 1 por arquivo, `0.5;1`).
+/// andamento em `progress` (uma fração de 0 a 1 por arquivo, `0.5;1`). Tirar um arquivo (no x
+/// dele ou no de limpar tudo) dispara o `on_remove` com o caminho, antes do `on_change`: o app
+/// apaga o que já tinha enviado.
 pub struct Uploader {
     pub base: ControlBase,
     /// O título do cabeçalho.
@@ -1127,9 +1274,12 @@ impl Uploader {
     }
 
     fn clear(&mut self, ctx: &mut EventCtx<'_>) {
-        self.files.clear();
+        let removed = std::mem::take(&mut self.files);
         self.progress.clear();
         self.scroll.set(0.0);
+        for path in removed {
+            ctx.fire("on_remove", EventArgs::Text(path));
+        }
         ctx.fire("on_change", EventArgs::Text(String::new()));
     }
 }
@@ -1149,7 +1299,7 @@ impl Component for Uploader {
         filter: String => "Behavior",
         multiple: bool => "Behavior",
         auto_upload: bool => "Behavior";
-        events: on_change: Vec<String>, on_upload: Vec<String>
+        events: on_change: Vec<String>, on_upload: Vec<String>, on_remove: String
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -1177,12 +1327,13 @@ impl Component for Uploader {
             self.clear(ctx);
         } else if let Some(UploaderZone::Remove(i)) = zone {
             if i < self.files.len() {
-                self.files.remove(i);
+                let removed = self.files.remove(i);
                 let mut progress: Vec<&str> = self.progress.split(';').collect();
                 if i < progress.len() {
                     progress.remove(i);
                 }
                 self.progress = progress.join(";");
+                ctx.fire("on_remove", EventArgs::Text(removed));
                 ctx.fire("on_change", EventArgs::List(self.files.clone()));
             }
         }
@@ -1630,11 +1781,26 @@ impl Component for OptionGroup {
                     self.toggle(ctx, (f + n - 1) % n);
                 }
             }
+            Key::Home | Key::End => {
+                let i = if event.key == Key::Home { 0 } else { n - 1 };
+                self.focus.set(i);
+                if self.kind == OptionKind::Radio {
+                    self.toggle(ctx, i);
+                }
+            }
             Key::Space | Key::Enter => self.toggle(ctx, f),
             _ => return,
         }
         ctx.set_handled();
         ctx.repaint();
+    }
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1698,6 +1864,28 @@ impl Component for OptionGroup {
             }
         }
         *self.rows.borrow_mut() = rows;
+    }
+}
+
+impl aylis_core::AccessibleItems for OptionGroup {
+    fn access_items(&self, _: &aylis_core::Ui, _: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let role = if self.kind == OptionKind::Radio { ItemRole::Radio } else { ItemRole::CheckBox };
+        let rows = self.rows.borrow();
+        let item = |(i, name): (usize, &String)| {
+            let mut item = AccessItem::new(role, name.clone()).checked(self.is_on(i, name));
+            item.rect = rows.get(i).copied();
+            item
+        };
+        self.items.iter().enumerate().map(item).collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
+        if index >= self.items.len() {
+            return false;
+        }
+        self.toggle(ctx, index);
+        true
     }
 }
 
@@ -1839,6 +2027,16 @@ impl Default for ChatBubble {
     }
 }
 
+impl ChatBubble {
+    /// As iniciais das duas primeiras palavras do `author`. As que começam por letra ou número
+    /// valem antes do emoji de enfeite ("😀 Ana" é A); só com emoji, o primeiro, inteiro.
+    pub fn initials(&self) -> String {
+        let words: Vec<&str> = self.author.split_whitespace().collect();
+        let letters: String = words.iter().filter(|w| w.starts_with(char::is_alphanumeric)).take(2).map(|w| crate::widgets::first_grapheme(w)).collect();
+        if letters.is_empty() { words.first().map(|w| crate::widgets::first_grapheme(w)).unwrap_or_default() } else { letters }
+    }
+}
+
 impl Component for ChatBubble {
     fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
         Some(self)
@@ -1881,9 +2079,15 @@ impl Component for ChatBubble {
                 canvas.restore();
             }
             None => {
-                let initials: String = self.author.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
+                let white = Color::rgb(0xFF, 0xFF, 0xFF);
                 canvas.fill_ellipse(avatar, &Brush::Solid(crate::name_color(&self.author)));
-                text(canvas, ctx, &initials, avatar, 13.0, Color::rgb(0xFF, 0xFF, 0xFF), TextAlign::Center, true);
+                let initials = self.initials();
+                if initials.is_empty() {
+                    // Sem nome, a silhueta: o círculo vazio parecia uma foto que não carregou.
+                    ctx.draw_icon(canvas, "user", avatar.inflate(-8.0), white);
+                } else {
+                    text(canvas, ctx, &initials, avatar, 13.0, white, TextAlign::Center, true);
+                }
             }
         }
         let primary = accent(ctx);

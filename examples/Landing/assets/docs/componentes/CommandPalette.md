@@ -13,6 +13,7 @@ Busca de comandos: digite e a lista filtra (sem acento e sem maiúscula, o `fold
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `placeholder` | Texto de exemplo | texto | O texto apagado da busca vazia. |
+| `hover_highlight` | Destacar sob o mouse | lógico | Destaca a linha sob o mouse. Desligado (o padrão), só o cursor muda. |
 
 ### Comportamento
 
@@ -50,9 +51,8 @@ E o handler, um método do form (`self.CommandPalette1` já é um `CommandPalett
 
 ```rust
 impl FrmPrincipal {
-    pub fn command_palette1_select(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CommandPalette1.query(ui);
-        self.CommandPalette1.set_query(ui, format!("{atual}!"));
+    pub fn command_palette1_select(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("CommandPalette1: on_select");
     }
 }
 ```

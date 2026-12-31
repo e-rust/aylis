@@ -18,11 +18,11 @@ Fala um texto em voz alta; o `on_spoken` avisa que acabou. O ML Kit só tem no A
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_spoken` | — | — |  |
-| `on_voices` | — | — |  |
-| `on_model` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_spoken` | a fala acabou | — |  |
+| `on_voices` | a resposta da lista de vozes da língua | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.SpeechSynthesizer1` já é um `SpeechSynt
 
 ```rust
 impl FrmPrincipal {
-    pub fn speech_synthesizer1_spoken(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SpeechSynthesizer1.language(ui);
-        self.SpeechSynthesizer1.set_language(ui, format!("{atual}!"));
+    pub fn speech_synthesizer1_spoken(&mut self, _ui: &mut Ui, _sender: crate::generated::SpeechSynthesizer, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

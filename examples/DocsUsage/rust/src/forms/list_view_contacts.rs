@@ -27,7 +27,7 @@ impl FrmListViewContacts {
             Contato { nome: "Bruno Lima", setor: "Financeiro", ramal: 305 },
             Contato { nome: "Carla Dias", setor: "Suporte", ramal: 410 },
         ];
-        let itens: Vec<ListViewItem> = self.data.contatos.iter().map(|c| ListViewItem { title: c.nome.into(), detail: c.setor.into() }).collect();
+        let itens: Vec<ListViewItem> = self.data.contatos.iter().map(|c| ListViewItem { title: c.nome.into(), detail: c.setor.into(), ..Default::default() }).collect();
         self.lvContatos.set_items(ui, &itens);
     }
 

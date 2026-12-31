@@ -32,9 +32,8 @@ E o handler, um método do form (`self.FpsMeter1` já é um `FpsMeter`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FpsMeter1.format(ui);
-        self.FpsMeter1.set_format(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FpsMeter1: on_show");
     }
 }
 ```

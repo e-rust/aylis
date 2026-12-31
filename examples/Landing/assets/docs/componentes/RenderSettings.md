@@ -12,6 +12,19 @@ Lê e troca em execução as configurações de pintura do app (cache de imagens
 |---|---|---|---|
 | `tag` | Marca (número) | inteiro | Um número livre para o código (não muda nada). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `pixels_mb` | inteiro | Megabytes de imagens em pixels guardadas na placa (`ImageCacheLimits::pixels_mb`). |
+| `files` | inteiro | Quantas imagens de arquivo ficam guardadas (`ImageCacheLimits::files`). |
+| `layers_mb` | inteiro | Megabytes das camadas guardadas (`ImageCacheLimits::layers_mb`; `0`: nenhuma). |
+| `auto_layers` | lógico | As camadas automáticas nos forms com `layer_cache = project`. |
+| `frame_reuse_kb` | inteiro | Até quantos KB um quadro de vídeo reaproveita o bitmap do anterior (`0`: nunca). |
+| `blend_compositor` | um de: `direct2d`, `direct3d` | Quem junta as camadas com `blend_mode` ao fundo no Direct2D, nos forms sem `blend_compositor` próprio. |
+
 ## Em código
 
 No form, o `RenderSettings1` com o evento ligado (no Object Inspector, na aba Eventos):
@@ -25,8 +38,10 @@ E o handler, um método do form (`self.RenderSettings1` já é um `RenderSetting
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.RenderSettings1.tag(ui);
-        self.RenderSettings1.set_tag(ui, atual + 1);
+        let pixels_mb = self.RenderSettings1.pixels_mb(ui);
+        let files = self.RenderSettings1.files(ui);
+        let layers_mb = self.RenderSettings1.layers_mb(ui);
+        println!("pixels_mb: {pixels_mb}, files: {files}, layers_mb: {layers_mb}");
     }
 }
 ```

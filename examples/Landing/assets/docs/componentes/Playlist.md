@@ -26,8 +26,8 @@ A lista de faixas de um player (um `MediaPlayer` ou um `VideoPlayer`). Não visu
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_track_change` | — | — |  |
-| `on_error` | — | — |  |
+| `on_track_change` | a faixa mudou, com o índice dela (-1: a lista acabou ou foi parada) | — |  |
+| `on_error` | uma faixa não abriu, com o motivo: a lista segue para a próxima | Ao falhar |  |
 
 ## Em código
 
@@ -41,9 +41,8 @@ E o handler, um método do form (`self.Playlist1` já é um `Playlist`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn playlist1_track_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Playlist1.index(ui);
-        self.Playlist1.set_index(ui, atual + 1);
+    pub fn playlist1_track_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Playlist, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

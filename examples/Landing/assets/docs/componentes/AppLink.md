@@ -12,10 +12,10 @@ Só as comuns.
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_link` | — | — |  |
-| `on_shared` | — | — |  |
-| `on_result` | — | — |  |
-| `on_error` | — | — |  |
+| `on_link` | um link do app o abriu (dos `deep_links` do projeto), com o endereço | — |  |
+| `on_shared` | outro app compartilhou um texto ou arquivos com este | — |  |
+| `on_result` | o outro app respondeu ao `request` | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -29,8 +29,8 @@ E o handler, um método do form (`self.AppLink1` já é um `AppLink`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn app_link1_link(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.AppLink1;
+    pub fn app_link1_link(&mut self, _ui: &mut Ui, _sender: crate::generated::AppLink, valor: String) {
+        println!("{valor}");
     }
 }
 ```

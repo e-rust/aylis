@@ -39,7 +39,9 @@ impl aylis_core::PropEnum for SmoothScroll {
 /// Teclado: com o foco em qualquer controle de dentro, as teclas que ele não usa rolam a
 /// caixa (PgUp/PgDn uma página, Home/End até as pontas, as setas do eixo um passo da roda); o
 /// clique no trilho, fora do polegar, anda uma página para o lado do clique. Rola num eixo só
-/// (`horizontal`); para os dois, aninhe uma caixa horizontal dentro de uma vertical.
+/// (`horizontal`) ou, com `both`, nos dois ao mesmo tempo (uma planta, uma imagem grande): uma
+/// barra em cada lado que sobra, Shift+roda e as setas para os lados; `scroll_position` continua
+/// sendo a vertical e `scroll_x`, a dos lados.
 ///
 /// Com `horizontal` rola para os lados: filhos
 /// com `align: left` lado a lado; a roda comum também rola para os lados.
@@ -49,6 +51,9 @@ pub struct ScrollBox {
     pub base: ControlBase,
     /// Rola para os lados em vez de para baixo (filhos com `align: left`, lado a lado).
     pub horizontal: bool,
+    /// Rola nos dois eixos (o `horizontal` não conta). O `on_scroll` avisa nos dois, com a
+    /// posição vertical; a dos lados está no `scroll_x`.
+    pub both: bool,
     /// Puxar para baixo no topo atualiza (o `v-pull-to-refresh`): dispara `on_refresh` e
     /// mostra o indicador enquanto `refreshing` estiver ligado (quem atualiza desliga).
     pub pull_to_refresh: bool,
@@ -65,9 +70,13 @@ pub struct ScrollBox {
     /// O deslize da roda em andamento.
     glide: Option<crate::wheel_glide::WheelGlide>,
     dragging: Option<f32>,
+    /// O arrasto é da barra dos lados do `both`.
+    dragging_x: Option<f32>,
     /// Posição sem arredondar: passos menores que um ponto (dedo devagar, fim da
     /// inércia) se somam em vez de se perder.
     exact: f32,
+    /// Como a `exact`, a dos lados do `both`.
+    exact_x: f32,
     /// Quanto foi puxado no topo e quando (some se parar de puxar).
     pull: std::cell::Cell<(f32, f64)>,
     /// `on_end_reached` já avisou para este tamanho de conteúdo.
@@ -106,15 +115,77 @@ impl Default for ScrollBox {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 200.0);
         base.set_clip_children(true).set_padding([0.0, 0.0, BAR + 2.0, 0.0]);
-        Self { overscroll: aylis_core::Overscroll::Auto, overscroll_start_color: aylis_core::Color::TRANSPARENT, overscroll_end_color: aylis_core::Color::TRANSPARENT, base, horizontal: false, pull_to_refresh: false, refreshing: false, wheel_step: 0.0, smooth: SmoothScroll::Default, gutter: true, glide: None, dragging: None, exact: 0.0, pull: std::cell::Cell::new((0.0, 0.0)), end_fired_at: None, allowed_chars: String::new(), blocked_chars: String::new(), only_allowed: false, chars_override: false, char_map: String::new(), bar: BAR, bar_hover: false, bar_track: std::cell::Cell::new(false) }
+        Self { overscroll: aylis_core::Overscroll::Auto, overscroll_start_color: aylis_core::Color::TRANSPARENT, overscroll_end_color: aylis_core::Color::TRANSPARENT, base, horizontal: false, both: false, pull_to_refresh: false, refreshing: false, wheel_step: 0.0, smooth: SmoothScroll::Default, gutter: true, glide: None, dragging: None, dragging_x: None, exact: 0.0, exact_x: 0.0, pull: std::cell::Cell::new((0.0, 0.0)), end_fired_at: None, allowed_chars: String::new(), blocked_chars: String::new(), only_allowed: false, chars_override: false, char_map: String::new(), bar: BAR, bar_hover: false, bar_track: std::cell::Cell::new(false) }
     }
 }
 
 impl ScrollBox {
+    /// O eixo principal é o dos lados (com `both`, é sempre o vertical).
+    fn sideways(&self) -> bool {
+        self.horizontal && !self.both
+    }
+
+    /// A rolagem do eixo principal em `y`, sem mexer na do outro (o `both`).
+    fn offset_at(&self, y: f32) -> PointF {
+        if self.sideways() { PointF::new(y, 0.0) } else { PointF::new(if self.both { self.scroll_x() } else { 0.0 }, y) }
+    }
+
+    /// Quanto está rolado para os lados.
+    pub fn scroll_x(&self) -> f32 {
+        self.base.scroll_offset().x
+    }
+
+    /// Quanto dá para rolar para os lados com `both` (sem ele, nada: o outro eixo é o principal).
+    fn max_x(&self) -> f32 {
+        let over = self.base.content_size().width - self.base.bounds().width;
+        if !self.both || over < 0.5 { 0.0 } else { over }
+    }
+
+    /// O canto que a outra barra ocupa no trilho desta (`both` com as duas à vista).
+    fn corner(&self, other: f32) -> f32 {
+        if self.both && other > 0.0 { self.bar + 2.0 } else { 0.0 }
+    }
+
+    /// O polegar da barra dos lados do `both`.
+    fn thumb_x(&self) -> Option<RectF> {
+        let max = self.max_x();
+        let b = self.base.bounds();
+        if max <= 0.0 || b.width <= 0.0 {
+            return None;
+        }
+        let track = (b.width - self.corner(self.max_scroll())).max(1.0);
+        let len = (track * b.width / self.base.content_size().width).max(24.0).min(track);
+        Some(RectF::new((track - len) * self.scroll_x() / max, b.height - self.bar - 1.0, len, self.bar))
+    }
+
+    /// Rola para os lados (o `both`) até `x`; `user`: avisa pelo `on_scroll`.
+    fn set_x(&mut self, ctx: &mut EventCtx<'_>, x: f32, user: bool) -> bool {
+        let x = x.clamp(0.0, self.max_x()).round();
+        if x == self.scroll_x() {
+            return false;
+        }
+        let before = self.scroll_x();
+        let to = PointF::new(x, self.scroll());
+        ctx.ui.scroll_content(ctx.id, &mut self.base, to);
+        self.repaint_bars(ctx, PointF::new(before - self.scroll_x(), 0.0));
+        if user {
+            ctx.fire("on_scroll", EventArgs::Value(aylis_core::PropValue::Float(f64::from(self.scroll()))));
+        }
+        true
+    }
+
+    /// As duas barras do `both`, onde estão e onde a cópia dos pixels da rolagem as levou.
+    fn repaint_bars(&self, ctx: &mut EventCtx<'_>, moved: PointF) {
+        let (b, w) = (self.base.bounds(), self.bar + 2.0);
+        for band in [RectF::new(0.0, b.height - w, b.width, w), RectF::new(b.width - w, 0.0, w, b.height)] {
+            ctx.repaint_part(band.union(band.offset(moved.x, moved.y)));
+        }
+    }
+
     /// Tamanho do conteúdo e da área visível no eixo da rolagem.
     fn axis(&self) -> (f32, f32) {
         let (c, b) = (self.base.content_size(), self.base.bounds());
-        if self.horizontal { (c.width, b.width) } else { (c.height, b.height) }
+        if self.sideways() { (c.width, b.width) } else { (c.height, b.height) }
     }
 
     /// Quanto dá para rolar. Menos de meio ponto (o arredondamento das medidas) é nada: a
@@ -127,13 +198,13 @@ impl ScrollBox {
     /// O padding do lado da barra: a calha, ou nada.
     fn apply_gutter(&mut self) {
         let room = if self.gutter { self.bar + 2.0 } else { 0.0 };
-        self.base.set_padding(if self.horizontal { [0.0, 0.0, 0.0, room] } else { [0.0, 0.0, room, 0.0] });
+        self.base.set_padding(if self.sideways() { [0.0, 0.0, 0.0, room] } else { [0.0, 0.0, room, if self.both { room } else { 0.0 }] });
     }
 
     /// Posição atual da rolagem.
     pub fn scroll(&self) -> f32 {
         let o = self.base.scroll_offset();
-        if self.horizontal { o.x } else { o.y }
+        if self.sideways() { o.x } else { o.y }
     }
 
     /// Rola até `y` (arredondado). `user`: quem rolou foi o usuário (a roda, o dedo, a barra),
@@ -153,19 +224,23 @@ impl ScrollBox {
         // ela e a nova são repintadas (a faixa inteira da barra cruza quase todos os filhos
         // de uma página e os repintava a cada passo).
         let before = (self.thumb(), self.scroll());
-        let offset = if self.horizontal { PointF::new(y, 0.0) } else { PointF::new(0.0, y) };
+        let offset = self.offset_at(y);
         ctx.ui.scroll_content(ctx.id, &mut self.base, offset);
         let b = self.base.bounds();
         let moved = before.1 - self.scroll();
         let bar = match (before.0, self.thumb()) {
             (Some(old), Some(new)) if !self.bar_track.get() => {
-                let ghost = if self.horizontal { old.offset(moved, 0.0) } else { old.offset(0.0, moved) };
+                let ghost = if self.sideways() { old.offset(moved, 0.0) } else { old.offset(0.0, moved) };
                 ghost.union(old).union(new).inflate(1.0)
             }
-            _ if self.horizontal => RectF::new(0.0, b.height - self.bar - 2.0, b.width, self.bar + 2.0),
+            _ if self.sideways() => RectF::new(0.0, b.height - self.bar - 2.0, b.width, self.bar + 2.0),
             _ => RectF::new(b.width - self.bar - 2.0, 0.0, self.bar + 2.0, b.height),
         };
-        ctx.repaint_part(bar);
+        if self.max_x() > 0.0 {
+            self.repaint_bars(ctx, PointF::new(0.0, moved));
+        } else {
+            ctx.repaint_part(bar);
+        }
         // Chegou perto do fim: avisa uma vez por tamanho de conteúdo (rolagem infinita).
         let max = self.max_scroll();
         if max > 0.0 && y >= max - END_MARGIN && self.end_fired_at != Some(max) {
@@ -184,10 +259,11 @@ impl ScrollBox {
         if content - view < 0.5 || view <= 0.0 {
             return None;
         }
-        let len = (view * view / content).max(24.0);
-        let at = (view - len) * self.scroll() / self.max_scroll().max(1.0);
+        let track = view - self.corner(self.max_x());
+        let len = (track * view / content).max(24.0);
+        let at = (track - len) * self.scroll() / self.max_scroll().max(1.0);
         let bar = self.bar;
-        Some(if self.horizontal { RectF::new(at, b.height - bar - 1.0, len, bar) } else { RectF::new(b.width - bar - 1.0, at, bar, len) })
+        Some(if self.sideways() { RectF::new(at, b.height - bar - 1.0, len, bar) } else { RectF::new(b.width - bar - 1.0, at, bar, len) })
     }
 
     /// Relê a largura da barra no tema; mudou: a calha acompanha e o layout é refeito.
@@ -201,11 +277,11 @@ impl ScrollBox {
     }
 
     fn sync(&mut self, name: &str) {
-        if name == "horizontal" {
+        if matches!(name, "horizontal" | "both") {
             // A barra fica embaixo (horizontal) ou à direita (vertical).
             self.apply_gutter();
             self.base.set_scroll_offset(PointF::ZERO);
-            self.exact = 0.0;
+            (self.exact, self.exact_x) = (0.0, 0.0);
         }
         if name == "gutter" {
             self.apply_gutter();
@@ -216,6 +292,12 @@ impl ScrollBox {
     /// da rolagem: a posição dele relativa à caixa no último layout mais a rolagem que esse
     /// layout usou. Não lê a própria caixa no `Ui` (no `invoke` ela está fora dele).
     fn span_in(&self, ui: &Ui, scroll_box: ComponentId, id: ComponentId) -> Option<(f32, f32)> {
+        let r = self.rect_in(ui, scroll_box, id)?;
+        Some(if self.sideways() { (r.x, r.width) } else { (r.y, r.height) })
+    }
+
+    /// O retângulo de `id` no conteúdo da caixa.
+    fn rect_in(&self, ui: &Ui, scroll_box: ComponentId, id: ComponentId) -> Option<RectF> {
         let mut r = ui.laid_out_bounds(id)?;
         let mut parent = ui.parent(id);
         loop {
@@ -228,7 +310,22 @@ impl ScrollBox {
             parent = ui.parent(p);
         }
         let o = self.base.laid_out_scroll();
-        Some(if self.horizontal { (r.x + o.x, r.width) } else { (r.y + o.y, r.height) })
+        Some(r.offset(o.x, o.y))
+    }
+
+    /// A rolagem dos lados que deixa `id` à vista (só com `both`).
+    fn x_for(&self, ui: &Ui, scroll_box: ComponentId, id: ComponentId) -> Option<f32> {
+        let max = self.max_x();
+        let r = self.rect_in(ui, scroll_box, id).filter(|_| max > 0.0)?;
+        let (now, view) = (self.scroll_x(), self.base.bounds().width);
+        let target = if r.x < now || r.width > view {
+            r.x
+        } else if r.right() > now + view {
+            r.right() - view
+        } else {
+            return None;
+        };
+        Some(target.clamp(0.0, max).round())
     }
 
     /// A rolagem que deixa o intervalo `(start, len)` inteiro à vista andando o mínimo (o maior
@@ -259,10 +356,17 @@ impl ScrollBox {
     pub fn scroll_into_view(ui: &mut Ui, scroll_box: ComponentId, child: ComponentId) {
         ui.update_layout();
         let Some(sb) = ui.get::<ScrollBox>(scroll_box) else { return };
-        let Some(target) = sb.span_in(ui, scroll_box, child).and_then(|span| sb.scroll_for(span)) else { return };
-        let horizontal = sb.horizontal;
+        let target = sb.span_in(ui, scroll_box, child).and_then(|span| sb.scroll_for(span));
+        let x = sb.x_for(ui, scroll_box, child);
+        if target.is_none() && x.is_none() {
+            return;
+        }
+        let mut offset = sb.offset_at(target.unwrap_or(sb.scroll()));
+        if let Some(x) = x {
+            offset.x = x;
+        }
         if let Some(cb) = ui.control_mut(scroll_box) {
-            cb.set_scroll_offset(if horizontal { PointF::new(target, 0.0) } else { PointF::new(0.0, target) });
+            cb.set_scroll_offset(offset);
         }
         // Só o form da caixa (antes, o layout de todos, e todas as janelas pediam quadro).
         ui.invalidate_form(scroll_box);
@@ -288,7 +392,19 @@ impl ScrollBox {
         let y = y.clamp(0.0, self.max_scroll()).round();
         self.exact = y;
         self.glide = None;
-        self.base.set_scroll_offset(if self.horizontal { PointF::new(y, 0.0) } else { PointF::new(0.0, y) });
+        self.base.set_scroll_offset(self.offset_at(y));
+    }
+
+    /// A propriedade `scroll_x`: gravar rola para os lados pelo código (sem `on_scroll`). Sem
+    /// `both` nem `horizontal`, nada.
+    fn set_scroll_x(&mut self, x: f32) {
+        if self.sideways() {
+            self.set_scroll_position(x);
+        } else {
+            let x = x.clamp(0.0, self.max_x()).round();
+            self.exact_x = x;
+            self.base.set_scroll_offset(PointF::new(x, self.scroll()));
+        }
     }
 }
 
@@ -334,6 +450,7 @@ impl Component for ScrollBox {
         overscroll_start_color: aylis_core::Color => "Appearance",
         overscroll_end_color: aylis_core::Color => "Appearance",
         horizontal: bool => "Behavior",
+        both: bool => "Behavior",
         pull_to_refresh: bool => "Behavior",
         refreshing: bool => "Behavior",
         wheel_step: f32 => "Behavior",
@@ -345,7 +462,7 @@ impl Component for ScrollBox {
         chars_override: bool => "Keyboard",
         char_map: String => "Keyboard";
         events: on_end_reached: (), on_refresh: (), on_scroll: f64;
-        computed: scroll_position: f32 => scroll / set_scroll_position;
+        computed: scroll_position: f32 => scroll / set_scroll_position, scroll_x: f32 => scroll_x / set_scroll_x;
         on_set: sync
     }
 
@@ -373,8 +490,13 @@ impl Component for ScrollBox {
         match method {
             "scroll_to" => {
                 let child = component(0)?.ok_or("scroll_to pede o componente")?;
+                let x = self.x_for(ctx.ui, ctx.id, child);
                 if let Some(target) = self.span_in(ctx.ui, ctx.id, child).and_then(|span| self.scroll_for(span)) {
                     self.set_scroll_position(target);
+                    ctx.invalidate();
+                }
+                if let Some(x) = x {
+                    self.set_scroll_x(x);
                     ctx.invalidate();
                 }
                 Ok(PropValue::Null)
@@ -398,18 +520,38 @@ impl Component for ScrollBox {
     }
 
     fn scroll_axes(&self) -> (bool, bool) {
-        (self.horizontal, !self.horizontal)
+        (self.horizontal || self.both, !self.sideways())
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
         if self.exact.round() != self.scroll() {
             self.exact = self.scroll(); // rolado por outro caminho (barra, scroll_into_view)
         }
-        // Na horizontal vale o deslocamento lateral; sem ele (roda comum), o vertical.
-        let delta = if self.horizontal && event.delta.x != 0.0 { event.delta.x } else { event.delta.y };
         // Roda com dentes: o passo configurado (no controle ou no app) e, se pedido, o deslize.
         let options = ctx.ui.scroll_options();
         let step = if self.wheel_step > 0.0 { self.wheel_step } else { options.wheel_step };
+        // Com `both`, cada deslocamento no eixo dele; Shift+roda anda para os lados.
+        if self.both {
+            let turned = event.modifiers.shift && event.delta.x == 0.0;
+            let dx = if turned { event.delta.y } else { event.delta.x };
+            let dx = if event.lines && self.wheel_step > 0.0 { dx * step / options.wheel_step.max(1.0) } else { dx };
+            if dx != 0.0 {
+                if self.exact_x.round() != self.scroll_x() {
+                    self.exact_x = self.scroll_x();
+                }
+                let x = (self.exact_x - dx).clamp(0.0, self.max_x());
+                if x != self.exact_x {
+                    self.exact_x = x;
+                    self.set_x(ctx, x, true);
+                    ctx.set_handled();
+                }
+            }
+            if turned || event.delta.y == 0.0 {
+                return;
+            }
+        }
+        // Na horizontal vale o deslocamento lateral; sem ele (roda comum), o vertical.
+        let delta = if self.sideways() && event.delta.x != 0.0 { event.delta.x } else { event.delta.y };
         let delta = if event.lines && self.wheel_step > 0.0 { delta * step / options.wheel_step.max(1.0) } else { delta };
         let smooth = event.lines
             && match self.smooth {
@@ -437,7 +579,7 @@ impl Component for ScrollBox {
         }
         self.glide = None;
         let target = (self.exact - delta).clamp(0.0, self.max_scroll());
-        if !self.horizontal && self.pull_to_refresh && !self.refreshing && self.exact <= 0.0 && event.delta.y > 0.0 {
+        if !self.sideways() && self.pull_to_refresh && !self.refreshing && self.exact <= 0.0 && event.delta.y > 0.0 {
             // No topo e puxando para baixo: estica até o limite e atualiza.
             let now = ctx.ui.time();
             let (pulled, at) = self.pull.get();
@@ -464,9 +606,13 @@ impl Component for ScrollBox {
     fn resized(&mut self, ctx: &mut EventCtx<'_>) {
         self.refresh_bar(ctx);
         let mut y = self.scroll();
-        if self.horizontal {
+        if self.sideways() {
             self.set_scroll(ctx, y, false);
             return;
+        }
+        if self.both {
+            let x = self.scroll_x();
+            self.set_x(ctx, x, false);
         }
         // Encolheu (no celular, o teclado virtual abriu): mantém à vista o campo com foco.
         let root = ctx.ui.root_of(ctx.id);
@@ -485,11 +631,25 @@ impl Component for ScrollBox {
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if let Some(thumb) = self.thumb_x()
+            && event.position.y >= thumb.y - 2.0
+        {
+            let at = event.position.x;
+            if at < thumb.x || at > thumb.right() {
+                let view = self.base.bounds().width;
+                let target = if at < thumb.x { self.scroll_x() - view } else { self.scroll_x() + view };
+                self.set_x(ctx, target, true);
+            } else {
+                self.dragging_x = Some(at - thumb.x);
+            }
+            ctx.set_handled();
+            return;
+        }
         if let Some(thumb) = self.thumb() {
-            let on_bar = if self.horizontal { event.position.y >= thumb.y - 2.0 } else { event.position.x >= thumb.x - 2.0 };
+            let on_bar = if self.sideways() { event.position.y >= thumb.y - 2.0 } else { event.position.x >= thumb.x - 2.0 };
             if on_bar {
                 let (at, start, len) =
-                    if self.horizontal { (event.position.x, thumb.x, thumb.width) } else { (event.position.y, thumb.y, thumb.height) };
+                    if self.sideways() { (event.position.x, thumb.x, thumb.width) } else { (event.position.y, thumb.y, thumb.height) };
                 if at < start || at > start + len {
                     // No trilho, fora do polegar: uma página para o lado do clique.
                     let (_, view) = self.axis();
@@ -515,15 +675,23 @@ impl Component for ScrollBox {
         let (_, view) = self.axis();
         let step = if self.wheel_step > 0.0 { self.wheel_step } else { ctx.ui.scroll_options().wheel_step };
         let now = self.scroll();
+        let sideways = self.sideways();
+        if self.both && !m.ctrl && matches!(event.key, Key::Left | Key::Right) {
+            let x = self.scroll_x() + if event.key == Key::Right { step } else { -step };
+            if self.set_x(ctx, x, true) {
+                ctx.set_handled();
+            }
+            return;
+        }
         let target = match event.key {
             Key::PageDown if !m.ctrl => now + view,
             Key::PageUp if !m.ctrl => now - view,
             Key::Home => 0.0,
             Key::End => self.max_scroll(),
-            Key::Down if !self.horizontal && !m.ctrl => now + step,
-            Key::Up if !self.horizontal && !m.ctrl => now - step,
-            Key::Right if self.horizontal && !m.ctrl => now + step,
-            Key::Left if self.horizontal && !m.ctrl => now - step,
+            Key::Down if !sideways && !m.ctrl => now + step,
+            Key::Up if !sideways && !m.ctrl => now - step,
+            Key::Right if sideways && !m.ctrl => now + step,
+            Key::Left if sideways && !m.ctrl => now - step,
             _ => return,
         };
         self.glide = None;
@@ -541,15 +709,23 @@ impl Component for ScrollBox {
                 ctx.repaint_part(t.inflate(1.0));
             }
         }
-        let (Some(offset), Some(thumb)) = (self.dragging, self.thumb()) else { return };
         let b = self.base.bounds();
-        let (room, pos) = if self.horizontal { (b.width - thumb.width, event.position.x) } else { (b.height - thumb.height, event.position.y) };
+        if let (Some(offset), Some(thumb)) = (self.dragging_x, self.thumb_x()) {
+            let room = b.width - self.corner(self.max_scroll()) - thumb.width;
+            let fraction = ((event.position.x - offset) / room.max(1.0)).clamp(0.0, 1.0);
+            self.set_x(ctx, fraction * self.max_x(), true);
+            return;
+        }
+        let (Some(offset), Some(thumb)) = (self.dragging, self.thumb()) else { return };
+        let corner = self.corner(self.max_x());
+        let (room, pos) = if self.sideways() { (b.width - thumb.width, event.position.x) } else { (b.height - corner - thumb.height, event.position.y) };
         let fraction = ((pos - offset) / room.max(1.0)).clamp(0.0, 1.0);
         self.set_scroll(ctx, fraction * self.max_scroll(), true);
     }
 
     fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
         self.dragging = None;
+        self.dragging_x = None;
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
@@ -598,12 +774,23 @@ impl Component for ScrollBox {
                 thumb: ctx.theme.color("text_muted").with_opacity(alpha),
             });
             let b = self.base.bounds();
-            let track = if self.horizontal {
+            let track = if self.sideways() {
                 RectF::new(0.0, b.height - self.bar - 1.0, b.width, self.bar)
             } else {
-                RectF::new(b.width - self.bar - 1.0, 0.0, self.bar, b.height)
+                RectF::new(b.width - self.bar - 1.0, 0.0, self.bar, b.height - self.corner(self.max_x()))
             };
             self.bar_track.set(look.track.is_some_and(|c| !c.is_transparent()));
+            look.paint(canvas, Some(track), thumb, self.bar / 2.0);
+        }
+        if let Some(thumb) = self.thumb_x() {
+            let dragging = self.dragging_x.is_some();
+            let look = crate::scroll_bar::resolve(ctx, dragging, crate::scroll_bar::Defaults {
+                width: self.bar,
+                track: None,
+                thumb: ctx.theme.color("text_muted").with_opacity(if dragging { 0.5 } else { 0.3 }),
+            });
+            let b = self.base.bounds();
+            let track = RectF::new(0.0, b.height - self.bar - 1.0, b.width - self.corner(self.max_scroll()), self.bar);
             look.paint(canvas, Some(track), thumb, self.bar / 2.0);
         }
     }
@@ -636,12 +823,22 @@ impl aylis_core::Timed for ScrollBox {
 /// `min_size`, e o outro lado (o `client`, ou o resto do pai) também guarda `min_size`: a
 /// divisória nunca sai do form.
 ///
+/// Ao soltar, `on_moved` leva o tamanho novo (para o app guardar). Com `collapsible`, o duplo
+/// clique recolhe o controle e o traz de volta do tamanho que tinha (`collapsed`, `on_collapse`).
+///
 /// Teclado: não recebe foco por padrão (não entra no Tab de forms que já existem); com
-/// `can_focus` (e `tab_stop`) ligados, as setas do eixo andam 10 pontos (Ctrl: 1).
+/// `can_focus` (e `tab_stop`) ligados, as setas do eixo andam 10 pontos (Ctrl: 1) e o Enter
+/// recolhe (com `collapsible`).
 pub struct Splitter {
     pub base: ControlBase,
     /// Tamanho mínimo do controle redimensionado.
     pub min_size: f32,
+    /// Tamanho máximo do controle redimensionado (0: sem limite, até o `min_size` do outro lado).
+    pub max_size: f32,
+    /// O duplo clique (ou o Enter, com o foco) recolhe e devolve o controle.
+    pub collapsible: bool,
+    /// O controle está recolhido (escondido, sem perder o tamanho dele).
+    pub collapsed: bool,
     /// O arrasto: o controle, onde começou, o tamanho e o máximo dele.
     drag: Option<(ComponentId, f32, f32, f32)>,
 }
@@ -651,7 +848,7 @@ impl Default for Splitter {
         let mut base = ControlBase::new(6.0, 6.0);
         // No toque, arrastar o Splitter redimensiona (não rola a tela).
         base.set_align(Align::Left).set_cursor(CursorShape::ResizeHorizontal).set_pan_on_touch(false);
-        Self { base, min_size: 60.0, drag: None }
+        Self { base, min_size: 60.0, max_size: 0.0, collapsible: false, collapsed: false, drag: None }
     }
 }
 
@@ -674,13 +871,46 @@ impl Splitter {
         let parent = ui.parent(id)?;
         let siblings = ui.children(parent);
         let me = siblings.iter().position(|&c| c == id)?;
-        siblings[..me].iter().rev().copied().find(|&c| ui.control(c).is_some_and(|cb| cb.align() == self.base.align() && cb.visible()))
+        // Recolhido, o controle está escondido: é ele mesmo, e não o encaixado antes dele.
+        siblings[..me].iter().rev().copied().find(|&c| ui.control(c).is_some_and(|cb| cb.align() == self.base.align() && (cb.visible() || self.collapsed)))
+    }
+
+    /// Esconde ou mostra o controle conforme o `collapsed` (no designer, ele fica à vista).
+    fn apply_collapsed(&self, ctx: &mut EventCtx<'_>) {
+        if ctx.ui.design_mode() {
+            return;
+        }
+        let siblings = ctx.ui.parent(ctx.id).map(|p| ctx.ui.children(p).to_vec()).unwrap_or_default();
+        let Some(me) = siblings.iter().position(|&c| c == ctx.id) else { return };
+        let target = siblings[..me].iter().rev().copied().find(|&c| ctx.ui.control(c).is_some_and(|cb| cb.align() == self.base.align()));
+        if let Some(cb) = target.and_then(|t| ctx.ui.control_mut(t)) {
+            cb.set_visible(!self.collapsed);
+        }
+        ctx.invalidate();
+    }
+
+    fn toggle_collapsed(&mut self, ctx: &mut EventCtx<'_>) {
+        // Sem um controle para recolher, nada muda.
+        if self.target(ctx.ui, ctx.id).is_none() {
+            return;
+        }
+        self.drag = None;
+        self.collapsed = !self.collapsed;
+        self.apply_collapsed(ctx);
+        ctx.fire("on_collapse", EventArgs::Value(self.collapsed.into()));
+    }
+
+    /// Avisa o tamanho novo do controle (o arrasto terminou, ou a tecla o mudou).
+    fn moved(&self, ctx: &mut EventCtx<'_>, target: ComponentId) {
+        let Some(cb) = ctx.ui.control(target) else { return };
+        let size = if self.vertical_bar() { cb.width() } else { cb.height() };
+        ctx.fire("on_moved", EventArgs::Value(aylis_core::PropValue::Float(f64::from(size))));
     }
 
     /// O controle redimensionado, o tamanho dele e o máximo: o que sobra do outro lado acima de
     /// `min_size` (no irmão `client`; sem ele, até a borda de dentro do pai).
     fn limits(&self, ui: &Ui, id: ComponentId) -> Option<(ComponentId, f32, f32)> {
-        let target = self.target(ui, id)?;
+        let target = self.target(ui, id).filter(|_| !self.collapsed)?;
         let vertical = self.vertical_bar();
         let along = |r: RectF| if vertical { r.width } else { r.height };
         let size = along(ui.control(target)?.bounds());
@@ -699,6 +929,7 @@ impl Splitter {
             }
         };
         let max = (size + room - self.min_size).max(self.min_size.min(size));
+        let max = if self.max_size > 0.0 { max.min(self.max_size.max(self.min_size)) } else { max };
         Some((target, size, max))
     }
 
@@ -729,11 +960,25 @@ impl Component for Splitter {
     leaf_control!("Splitter");
 
     properties! {
-        min_size: f32 => "Behavior",
+        min_size: f32 [min(0.0)] => "Behavior",
+        max_size: f32 [min(0.0)] => "Behavior",
+        collapsible: bool => "Behavior",
+        collapsed: bool => "Behavior";
+        events: on_moved: f64, on_collapse: bool
+    }
+
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "collapsed" {
+            self.apply_collapsed(ctx);
+        }
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if event.button != PointerButton::Primary {
+            return;
+        }
+        if self.collapsible && event.click_count == 2 {
+            self.toggle_collapsed(ctx);
             return;
         }
         let Some((target, size, max)) = self.limits(ctx.ui, ctx.id) else { return };
@@ -752,19 +997,30 @@ impl Component for Splitter {
         let forward = match (event.key, self.vertical_bar()) {
             (Key::Right, true) | (Key::Down, false) => true,
             (Key::Left, true) | (Key::Up, false) => false,
+            (Key::Enter, _) if self.collapsible => {
+                self.toggle_collapsed(ctx);
+                ctx.set_handled();
+                return;
+            }
             _ => return,
         };
         let Some((target, size, max)) = self.limits(ctx.ui, ctx.id) else { return };
         let step = if event.modifiers.ctrl { 1.0 } else { 10.0 };
         let delta = if forward == self.grows() { step } else { -step };
         if self.resize(ctx.ui, target, size + delta, max) {
+            self.moved(ctx, target);
             ctx.invalidate();
         }
         ctx.set_handled();
     }
 
-    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
-        self.drag = None;
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+        let Some((target, _, size, _)) = self.drag.take() else { return };
+        let now = ctx.ui.control(target).map(|cb| if self.vertical_bar() { cb.width() } else { cb.height() });
+        // Um clique que não arrastou não avisa.
+        if now.is_some_and(|n| (n - size).abs() > 0.01) {
+            self.moved(ctx, target);
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -790,5 +1046,11 @@ impl Component for Splitter {
 impl aylis_core::LayoutHooks for ScrollBox {
     fn holds_children(&self) -> bool {
         true
+    }
+
+    // Com `both`, o conteúdo passa por baixo das duas barras: sem isto, o clique ia para ele.
+    fn over_children(&self, point: PointF) -> bool {
+        let on = |thumb: Option<RectF>, beyond: fn(PointF, RectF) -> bool| thumb.is_some_and(|t| beyond(point, t));
+        self.both && (on(self.thumb(), |p, t| p.x >= t.x - 2.0) || on(self.thumb_x(), |p, t| p.y >= t.y - 2.0))
     }
 }

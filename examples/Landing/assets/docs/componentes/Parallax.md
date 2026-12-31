@@ -32,9 +32,8 @@ E o handler, um método do form (`self.Parallax1` já é um `Parallax`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Parallax1.image(ui);
-        self.Parallax1.set_image(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Parallax1: on_show");
     }
 }
 ```

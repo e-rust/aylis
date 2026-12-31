@@ -16,12 +16,20 @@ Dispara uma ação quando chega uma mensagem do push que casa com o filtro.
 | `action` | Ação | componente | O componente executado quando a mensagem casa (qualquer um com o método `execute(dados)`: o `WakeAppAction`, o `NotifyAction`, o `BackgroundService`, o `SystemCall` ou um do app). |
 | `replace_default` | Substituir a notificação comum | lógico | A notificação comum da mensagem não aparece: a ação cuida dela. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `data` | texto | Os dados com que a ação rodou por último, em JSON. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_trigger` | — | — |  |
-| `on_error` | — | — |  |
+| `on_trigger` | uma mensagem casou com o filtro, com os dados dela | — |  |
+| `on_error` | a ação falhou, ou a mensagem veio com dados que não são um objeto JSON | Ao falhar |  |
 
 ## Em código
 
@@ -35,9 +43,8 @@ E o handler, um método do form (`self.PushTrigger1` já é um `PushTrigger`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn push_trigger1_trigger(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.PushTrigger1.active(ui);
-        self.PushTrigger1.set_active(ui, !atual);
+    pub fn push_trigger1_trigger(&mut self, _ui: &mut Ui, _sender: crate::generated::PushTrigger, valor: String) {
+        println!("{valor}");
     }
 }
 ```

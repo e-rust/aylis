@@ -41,4 +41,4 @@ pub use system_bars::SystemBars;
 pub use system_call::{SYSTEM_CALL_AUDIO, SYSTEM_CALL_DTMF, SYSTEM_CALL_END, SYSTEM_CALL_HOLD, SystemCall, SystemCallAudio, SystemCallDtmf, SystemCallEnd, SystemCallHold};
 pub use url_scheme::{SchemeRegister, UrlScheme};
 pub use virtual_files::{VIRTUAL_FILE_ITEM, VirtualFileItem, VirtualFiles};
-pub use sensors::{CALL_RECORD, CallRecord, BackgroundService, Battery, Compass, Gamepad, LightSensor, Location, LockScreen, MotionSensor, Network, Phone, ProximitySensor, Screen, ServiceTypes, Vibration};
+pub use sensors::{CALL_RECORD, CallRecord, BackgroundService, Battery, Compass, GAMEPAD_DEVICE, Gamepad, GamepadDevice, LightSensor, Location, LockScreen, MotionSensor, Network, Phone, ProximitySensor, Screen, ServiceTypes, Vibration};

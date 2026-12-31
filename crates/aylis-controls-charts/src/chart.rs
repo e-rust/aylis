@@ -13,6 +13,7 @@ mod cartesian;
 
 pub use cartesian::parse_time;
 mod more;
+mod pixels;
 
 use std::cell::{Cell, RefCell};
 
@@ -720,8 +721,8 @@ pub struct Chart {
     /// A largura da moldura (vazia: a do estilo do tema).
     pub border_width: Option<f32>,
     /// Arrastar no gráfico seleciona uma faixa do eixo X e aproxima nela (com o `sync`, muda a
-    /// janela dos ligados); duplo clique volta ao eixo todo. Sem ele, com o `zoom`, arrastar
-    /// anda.
+    /// janela dos ligados); duplo clique volta ao eixo todo, e Shift com o arrasto anda no eixo
+    /// aproximado. Sem ele, com o `zoom`, arrastar anda.
     pub select_range: bool,
     data_labels: Vec<String>,
     data: Vec<Series>,
@@ -762,6 +763,8 @@ pub struct Chart {
     /// A soma ponto a ponto dos empilhados ([`cartesian::Stacks`]), refeita só quando os dados
     /// ou as séries visíveis mudam.
     stacks: RefCell<Option<std::rc::Rc<cartesian::Stacks>>>,
+    /// O que os gráficos sem o eixo de linhas desenham com muito mais valores do que pixels.
+    pixels: RefCell<pixels::PixelCache>,
     /// As datas dos rótulos (`time_axis`) lidas uma vez por versão dos dados, e se estão todas
     /// lá e em ordem (a linha no eixo de datas pode ser reduzida por pixel).
     times: RefCell<Option<(u64, Times)>>,
@@ -836,6 +839,7 @@ impl Default for Chart {
             data_version: 0,
             reduced: RefCell::new(Vec::new()),
             stacks: RefCell::new(None),
+            pixels: RefCell::default(),
             times: RefCell::new(None),
             skip_click: Cell::new(false),
         };
@@ -1243,10 +1247,10 @@ thread_local! {
 }
 
 /// Usa o formato do gráfico nos números desenhados a partir daqui.
-fn set_format(format: &str, ctx: &PaintCtx<'_>) {
+fn set_format(format: &str, ui: &aylis_core::Ui) {
     // Só no formato `full`/`percent` o idioma importa (o `locale()` monta a informação inteira).
     let wanted = matches!(format.trim(), "full" | "percent");
-    let (decimal, thousands, grouping) = ctx.ui.services().locale.as_ref().filter(|_| wanted).map_or((',', '.', [3, 3]), |l| {
+    let (decimal, thousands, grouping) = ui.services().locale.as_ref().filter(|_| wanted).map_or((',', '.', [3, 3]), |l| {
         let info = l.locale();
         (info.decimal_separator, info.thousand_separator, info.grouping)
     });
@@ -1412,7 +1416,7 @@ impl Component for Chart {
                 self.window.set((0.0, 1.0));
                 self.publish(ctx, SyncKind::Range, None);
                 ctx.repaint();
-            } else if self.select_range {
+            } else if self.select_range && !event.modifiers.shift {
                 self.selecting.set(Some((event.position.x, event.position.x)));
             } else {
                 self.drag.set(Some((event.position.x, self.window.get())));
@@ -1538,6 +1542,14 @@ impl Component for Chart {
         ctx.set_handled();
     }
 
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     /// O `sync` mudou (outro gráfico ou o app): repinta com o cursor e a janela novos.
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
         if message.downcast_ref::<SyncChanged>().is_some() {
@@ -1558,7 +1570,7 @@ impl Component for Chart {
         let data = self.shown(ctx);
         // O formato dos números vale para a dica de todos os tipos (o heatmap e o sparkline
         // voltam antes: usavam o do último gráfico pintado).
-        set_format(self.value_format.name(), ctx);
+        set_format(self.value_format.name(), ctx.ui);
         match self.kind {
             ChartKind::Sparkline => return self.paint_sparkline(canvas, ctx, &data),
             ChartKind::Heatmap => {
@@ -1671,6 +1683,40 @@ impl Component for Chart {
         if ctx.state.focused {
             canvas.stroke_rect(frame, s.radius, &Stroke::new(theme.color("focus_ring"), 2.0));
         }
+    }
+}
+
+/// O leitor de tela lê o ponto destacado (as setas, o `highlight_index`): um item por série com
+/// valor nele. Os outros pontos ficam de fora: um gráfico pode ter milhões.
+impl aylis_core::AccessibleItems for Chart {
+    fn access_items(&self, ui: &aylis_core::Ui, _id: ComponentId) -> Vec<aylis_core::automation::AccessItem> {
+        use aylis_core::automation::{AccessItem, ItemRole};
+        let Some(index) = usize::try_from(self.highlight_index).ok().filter(|i| *i < self.points() && !(self.kind.legend_by_label() && self.label_hidden(*i))) else {
+            return Vec::new();
+        };
+        let label = self.data_labels.get(index).map_or("", |l| l.as_str());
+        let label = if label.is_empty() { (index + 1).to_string() } else { label.to_string() };
+        set_format(self.value_format.name(), ui);
+        let hits = self.hits.borrow();
+        let rect = |series: usize| {
+            let found = hits.iter().find(|h| h.index == index && (h.is_column() || h.series == series))?;
+            Some(match found.shape {
+                Shape::Column(r) | Shape::Rect(r) => r,
+                _ => RectF::new(found.at.x - 6.0, found.at.y - 6.0, 12.0, 12.0),
+            })
+        };
+        let item = |(i, s): (usize, &Series)| {
+            let value = short(s.value(index)?);
+            let name = if s.name.is_empty() { format!("{label}: {value}") } else { format!("{}, {label}: {value}", s.name) };
+            let mut item = AccessItem::new(ItemRole::ListItem, name).selected(true);
+            item.rect = rect(i);
+            // O lugar na série: "3 de 12".
+            item.row = Some(index);
+            Some(item)
+        };
+        // Os de fatias só mostram a primeira série.
+        let shown = if self.kind.is_round() { 1 } else { self.data.len() };
+        self.data.iter().enumerate().take(shown).filter(|(_, s)| !s.hidden).filter_map(item).collect()
     }
 }
 
@@ -1864,17 +1910,17 @@ impl Chart {
     fn paint_sparkline(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, data: &[Series]) {
         let r = ctx.rect.deflate(aylis_core::Bounds::all(4.0));
         // Os que faltam ficam de fora, e a linha pula por cima deles (é um resumo, sem eixo).
-        let Some(series) = data.first().filter(|s| s.values.iter().filter(|v| v.is_finite()).count() > 1) else { return };
-        let (min, max) = series.values.iter().filter(|v| v.is_finite()).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
-        let span = (max - min).max(1e-9);
+        let Some(series) = data.first().filter(|s| s.values.iter().filter(|v| v.is_finite()).nth(1).is_some()) else { return };
         let n = series.values.len();
-        let pts: Vec<PointF> = series
-            .values
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.is_finite())
-            .map(|(i, v)| PointF::new(r.x + r.width * i as f32 / (n - 1) as f32, r.bottom() - r.height * ((v - min) / span) as f32))
-            .collect();
+        // Muito mais valores do que pixels: só os extremos de cada coluna.
+        let picks = Self::too_many(n, r.width).then(|| self.sparkline_picks(&series.values, r.width));
+        let (min, max, _) = picks.as_ref().map_or_else(|| pixels::extent(series.values.iter()), |p| p.extent);
+        let span = (max - min).max(1e-9);
+        let point = |i: usize| PointF::new(r.x + r.width * i as f32 / (n - 1) as f32, r.bottom() - r.height * ((series.values[i] - min) / span) as f32);
+        let pts: Vec<PointF> = match &picks {
+            Some(p) => p.rows[0].iter().map(|&i| point(i)).collect(),
+            None => (0..n).filter(|&i| series.values[i].is_finite()).map(point).collect(),
+        };
         let color = self.color(ctx, 0);
         let mut line = Path::new();
         line.move_to(pts[0].x, pts[0].y);
@@ -1908,7 +1954,12 @@ impl Chart {
         let bottom = if self.data_labels.is_empty() { 0.0 } else { 18.0 };
         let cell_w = (r.width - left) / cols as f32;
         let cell_h = (r.height - bottom) / rows as f32;
-        let (min, max) = data.iter().flat_map(|s| s.values.iter()).filter(|v| v.is_finite()).fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
+        // Mais colunas do que pixels: a célula mais quente de cada coluna de pixel, sem o vão.
+        let picks = Self::too_many(cols, r.width - left).then(|| {
+            let columns = ((r.width - left).floor() as usize).max(1);
+            (columns, self.heatmap_picks(data, cols, columns))
+        });
+        let (min, max, _) = picks.as_ref().map_or_else(|| pixels::extent(data.iter().flat_map(|s| &s.values)), |(_, p)| p.extent);
         let span = (max - min).max(1e-9);
         let hot = self.color(ctx, 0);
         let cold = ctx.theme.color("surface_2");
@@ -1916,18 +1967,30 @@ impl Chart {
         for (i, s) in data.iter().enumerate() {
             let y = r.y + i as f32 * cell_h;
             canvas.draw_text(&s.name, RectF::new(r.x, y, left - 6.0, cell_h), &small);
+            let color = |v: f64| Brush::Solid(cold.lerp(hot, ((v - min) / span) as f32));
+            if let Some((columns, picks)) = &picks {
+                let width = (r.width - left) / *columns as f32;
+                for &j in &picks.rows[i] {
+                    let cell = RectF::new(r.x + left + (j * columns / cols) as f32 * width, y + 1.0, width, cell_h - 2.0);
+                    canvas.fill_rect(cell, 0.0, &color(s.values[j]));
+                    hits.push(Hit { shape: Shape::Rect(cell), series: i, index: j, at: cell.center() });
+                }
+                continue;
+            }
             // O que falta não tem célula.
             for (j, v) in s.values.iter().enumerate().filter(|(_, v)| v.is_finite()) {
-                let t = ((v - min) / span) as f32;
                 let cell = RectF::new(r.x + left + j as f32 * cell_w + 1.0, y + 1.0, cell_w - 2.0, cell_h - 2.0);
-                canvas.fill_rect(cell, 3.0, &Brush::Solid(cold.lerp(hot, t)));
+                canvas.fill_rect(cell, 3.0, &color(*v));
                 hits.push(Hit { shape: Shape::Rect(cell), series: i, index: j, at: cell.center() });
             }
         }
         let mut lab = small.clone();
         lab.h_align = TextAlign::Center;
-        for (j, label) in self.data_labels.iter().enumerate().take(cols) {
-            canvas.draw_text(label, RectF::new(r.x + left + j as f32 * cell_w, r.bottom() - bottom, cell_w, bottom), &lab);
+        // Reduzido, só os rótulos que cabem (no eixo das barras também).
+        let (every, room) = if picks.is_some() { (((50.0 / cell_w).ceil() as usize).max(1), 50.0) } else { (1, cell_w) };
+        for (j, label) in self.data_labels.iter().enumerate().take(cols).step_by(every) {
+            let x = r.x + left + (j as f32 + 0.5) * cell_w;
+            canvas.draw_text(label, RectF::new(x - room / 2.0, r.bottom() - bottom, room, bottom), &lab);
         }
     }
 
@@ -1935,11 +1998,6 @@ impl Chart {
     /// primeira série; os itens escondidos pela legenda ficam de fora.
     fn paint_round(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, area: RectF, data: &[Series]) {
         let Some(series) = data.first() else { return };
-        let visible: Vec<(usize, f64)> = series.values.iter().copied().enumerate().filter(|(i, v)| *v > 0.0 && !self.label_hidden(*i)).collect();
-        let total: f64 = visible.iter().map(|(_, v)| v).sum();
-        if total <= 0.0 {
-            return;
-        }
         // Com os nomes fora, sobra espaço em volta para eles.
         let outside = self.slice_labels == "outside";
         let room = if outside { area.width.min(area.height) * 0.18 + 30.0 } else { 0.0 };
@@ -1948,7 +2006,11 @@ impl Chart {
         let polar = self.kind == ChartKind::PolarArea;
         let donut = self.kind == ChartKind::Donut;
         let hole = if donut { radius * 0.56 } else { 0.0 };
-        let max = visible.iter().map(|(_, v)| *v).fold(0.0, f64::max);
+        let slices = self.slices(&series.values, radius, polar);
+        let (total, max) = (slices.total, slices.max);
+        if total <= 0.0 {
+            return;
+        }
         if polar {
             // Grade radial: círculos com os valores.
             let (_, top, step) = nice_scale(0.0, max);
@@ -1973,9 +2035,9 @@ impl Chart {
         label.font.weight = FontWeight::Bold;
         let hovered = self.hovered.get().map(|h| h.index);
         let mut hits = self.hits.borrow_mut();
-        for (i, v) in &visible {
-            let sweep = if polar { std::f32::consts::TAU / visible.len() as f32 } else { (*v / total) as f32 * std::f32::consts::TAU };
-            let outer = if polar { radius * (*v / polar_top) as f32 } else { radius } + if hovered == Some(*i) { 4.0 } else { 0.0 };
+        for pixels::Slice { index: i, value, sum: v, count } in &slices.list {
+            let sweep = if polar { std::f32::consts::TAU * *count as f32 / slices.count as f32 } else { (*v / total) as f32 * std::f32::consts::TAU };
+            let outer = if polar { radius * (*value / polar_top) as f32 } else { radius } + if hovered == Some(*i) { 4.0 } else { 0.0 };
             let color = self.slice_color(ctx, *i);
             // Fatia: arco de fora, volta pelo de dentro (ou pelo centro, na pizza).
             let (a0, sw) = (angle.to_degrees(), sweep.to_degrees());

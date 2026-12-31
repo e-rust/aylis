@@ -63,9 +63,8 @@ E o handler, um método do form (`self.Card1` já é um `Card`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Card1.allowed_chars(ui);
-        self.Card1.set_allowed_chars(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Card1: on_show");
     }
 }
 ```

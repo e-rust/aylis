@@ -213,6 +213,14 @@ impl FrmComboBoxFreeText {
 | `h_align` | Alinhamento horizontal | um de: `leading`, `center`, `trailing`, `justify` | Alinhamento do texto escolhido. |
 | `trimming` | Reticências | um de: `none`, `character`, `word` | Reticências quando o texto escolhido não couber. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `value` | texto | O código da opção escolhida (o texto, sem `values`); no `free_text` sem opção, o texto aceito. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -231,9 +239,8 @@ E o handler, um método do form (`self.ComboBox1` já é um `ComboBox`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn combo_box1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ComboBox1.item_index(ui);
-        self.ComboBox1.set_item_index(ui, atual + 1);
+    pub fn combo_box1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::ComboBox, valor: String) {
+        println!("{valor}");
     }
 }
 ```

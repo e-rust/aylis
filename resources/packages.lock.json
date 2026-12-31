@@ -221,7 +221,36 @@
               "size": 17586889,
               "sha256": "3dc4abfbc10228dc858770e6315b6328716e9f8570daf8fd8fa664ddcf7ad5e1",
               "extract": false,
-              "built": "aylis-tool skia-android"
+              "built": "aylis-tool skia-android",
+              "url": "https://github.com/e-rust/aylis/releases/download/tool-v0.35.0/skia-binaries-b7f043e0b1e2a850e702-armv7-linux-androideabi-ganesh-gl-jpegd-jpege-pdf-textlayout.tar.gz"
+            }
+          ]
+        }
+      }
+    },
+    "skia-windows-static": {
+      "title": "Skia para Windows com o runtime do Visual C++ dentro",
+      "description": "O Skia do skia-bindings 0.153.3 para x64 com o runtime estático, compilado pelo Aylis (o projeto do Skia não publica pronto; aylis-tool skia-static refaz). Só o publicar com o runtime dentro do .exe e o Skia usa.",
+      "version": "0.153.3",
+      "install": "extract",
+      "platforms": {
+        "windows-x86_64": {
+          "files": [
+            {
+              "name": "skia-binaries-b7f043e0b1e2a850e702-x86_64-pc-windows-msvc-ganesh-gl-jpegd-jpege-pdf-textlayout-static.tar.gz",
+              "size": 21972424,
+              "sha256": "f834879193677d6fd69565d9532dabf1e26b9e16313838b8a763476065a2af1c",
+              "extract": false,
+              "built": "aylis-tool skia-static",
+              "url": "https://github.com/e-rust/aylis/releases/download/tool-v0.35.0/skia-binaries-b7f043e0b1e2a850e702-x86_64-pc-windows-msvc-ganesh-gl-jpegd-jpege-pdf-textlayout-static.tar.gz"
+            },
+            {
+              "name": "skia-binaries-b7f043e0b1e2a850e702-x86_64-pc-windows-msvc-jpegd-jpege-pdf-textlayout-static.tar.gz",
+              "size": 19430925,
+              "sha256": "1d9d9947599eeef89bdcf093d2648e74c5a7bd4fd475cbc7ade1217d2f8086b2",
+              "extract": false,
+              "built": "aylis-tool skia-static",
+              "url": "https://github.com/e-rust/aylis/releases/download/tool-v0.35.0/skia-binaries-b7f043e0b1e2a850e702-x86_64-pc-windows-msvc-jpegd-jpege-pdf-textlayout-static.tar.gz"
             }
           ]
         }

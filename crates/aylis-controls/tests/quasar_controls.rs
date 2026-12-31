@@ -298,7 +298,7 @@ fn uploader_paint_does_not_read_the_disk_every_frame() {
     let (mut ui, f) = setup();
     let u = ui.add(Uploader::default(), f);
     place(&mut ui, u, 0.0, 0.0, 320.0, 220.0);
-    ui.set_prop(u, "files", file.to_string_lossy().as_ref()).unwrap();
+    ui.set_prop(u, "files", vec![file.to_string_lossy().into_owned()]).unwrap();
     let first = paint(&mut ui, f).texts;
     assert!(first.iter().any(|t| t.contains("2.0 KB")), "{first:?}");
     // O tamanho fica guardado: apagado o arquivo, a pintura seguinte não vai ao disco.
@@ -332,7 +332,7 @@ fn uploader_takes_the_focus_and_sends_with_ctrl_enter() {
     let (mut ui, f) = setup();
     let u = ui.add(Uploader::default(), f);
     place(&mut ui, u, 0.0, 0.0, 320.0, 220.0);
-    ui.set_prop(u, "files", "C:/x/a.txt").unwrap();
+    ui.set_prop(u, "files", r#"["C:/x/a.txt"]"#).unwrap();
     paint(&mut ui, f);
     let uploads = log(&mut ui, u, "on_upload");
     key(&mut ui, f, Key::Tab);

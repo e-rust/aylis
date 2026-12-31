@@ -77,16 +77,16 @@ pub use aylis_controls_industrial::{
     SignalLight, Silo, TankLevel, Thermometer, Valve, Wire,
 };
 // Os enums do acesso tipado gerado (`aylis::prelude::Aggregate`...).
-pub use aylis_controls_charts::bi::Aggregate;
+pub use aylis_controls_charts::bi::{Aggregate, PivotSeparator};
 pub use aylis_controls_charts::trader::{DrawMode, LowerPanel};
 pub use aylis_controls_industrial::{Port, SignalState, Symbol, ValveState};
 // Os registros (as listas em JSON, os resultados dos métodos e o que os eventos levam).
 pub use aylis_controls_charts::{
-    CHART_CLICK, CHART_SERIES, ChartClick, GRAPH_CABLE, GRAPH_NODE, GRAPH_ZONE, GraphCables, GraphNodes, GraphZones, MAP_LAYER, MAP_LINE, MAP_MARKER, MAP_MARKER_MOVE, MAP_POINT, MapLayer, MapLine, MapMarker, MapMarkerMove, MapPoint, set_tile_cache_limit,
+    CHART_CLICK, CHART_SERIES, ChartClick, TRADE, Trade, GRAPH_CABLE, GRAPH_NODE, GRAPH_ZONE, GraphCables, GraphNodes, GraphZones, MAP_LAYER, MAP_LINE, MAP_MARKER, MAP_MARKER_MOVE, MAP_POINT, MapLayer, MapLine, MapMarker, MapMarkerMove, MapPoint, set_tile_cache_limit,
     tile_cache_usage,
 };
 pub use aylis_controls_device::{
-    BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothDevice, BluetoothValue, CALL_RECORD, CallRecord, GATT_CHARACTERISTIC, GattCharacteristic, NFC_RECORD,
+    BLUETOOTH_DEVICE, BLUETOOTH_VALUE, BluetoothDevice, BluetoothValue, CALL_RECORD, CallRecord, GAMEPAD_DEVICE, GATT_CHARACTERISTIC, GamepadDevice, GattCharacteristic, NFC_RECORD,
     NOTIFICATION_BUTTON, NOTIFICATION_MESSAGE, NOTIFICATION_REPLY, NfcRecord, NotificationButton, NotificationMessage, NotificationReply, PAIRED_DEVICE, PERMISSION_ANSWER, PERMISSION_REASON, PERMISSION_RESULT, PairedDevice,
     PermissionAnswer, PermissionReason, PermissionResult, SHARED_CONTENT, SYSTEM_CALL_AUDIO, SYSTEM_CALL_DTMF, SYSTEM_CALL_END, SYSTEM_CALL_HOLD, SharedContent, SystemCallAudio,
     SystemCallDtmf, SystemCallEnd, SystemCallHold,

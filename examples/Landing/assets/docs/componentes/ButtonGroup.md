@@ -46,9 +46,8 @@ E o handler, um método do form (`self.ButtonGroup1` já é um `ButtonGroup`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn button_group1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ButtonGroup1.multiple(ui);
-        self.ButtonGroup1.set_multiple(ui, !atual);
+    pub fn button_group1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ButtonGroup1: on_change");
     }
 }
 ```

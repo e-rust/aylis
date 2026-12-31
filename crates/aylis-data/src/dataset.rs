@@ -381,6 +381,9 @@ pub struct ClientDataSet {
     pub(crate) pending_error: Option<String>,
     /// Erros de validação que o handler mandou (o `on_validate` adiado): campo e mensagem.
     pub(crate) field_errors: Vec<(String, String)>,
+    /// Os `error` que a recusa do `post` pôs nos controles ligados (o campo, o controle e a
+    /// mensagem): só eles são apagados depois, nunca um que o app escreveu.
+    pub(crate) shown_errors: Vec<(String, ComponentId, String)>,
     /// Campos que mandaram o texto digitado ao `on_set_text` por nome e
     /// esperam a resposta (`set_value` ou `set_field_error`).
     pub(crate) awaiting_text: Vec<String>,

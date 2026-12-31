@@ -18,13 +18,13 @@ A conexão com um banco de dados, do lado do servidor (uma API, um serviço). Di
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `provider` | Provedor | componente | Qual banco é: um `PostgresDriver`, `MySqlDriver`, `SqlServerDriver` ou `SqliteDriver`. |
+| `provider` | Provedor | componente | Qual banco é: um `PostgresDriver`, `MySqlDriver`, `SqlServerDriver`, `FirebirdDriver`, `OracleDriver` ou `SqliteDriver`. |
 | `host` | Embutido em | texto | O computador do banco. No SQL Server, pode ter a instância (`servidor\SQLEXPRESS`). |
 | `port` | Porta | inteiro | 0: a porta padrão do banco. |
-| `database` | Banco de dados | texto | O nome do banco de dados. No SQLite, o arquivo (`dados/loja.db`): um relativo é ao lado do executável. |
+| `database` | Banco de dados | texto | O nome do banco de dados. No SQLite, o arquivo (`dados/loja.db`): um relativo é ao lado do executável. No Firebird, o arquivo no computador do banco ou o apelido dele; no Oracle, o serviço. |
 | `user` | Usuário | texto | Com quem o programa entra no banco. |
 | `migrations` | Pasta das migrações | texto | A pasta dos scripts que criam e atualizam o banco, dentro dos `assets` (`assets/migrations`): `0001_clientes.sql`, `0002_pedidos.sql`. O `ApiServer` roda os que faltam antes de atender; noutro programa, chame o `migrate`. Vazia: o banco não é atualizado. |
-| `application_name` | Nome do programa | texto | O nome do programa que o banco vê (o `PROGRAM_NAME()` do SQL Server, o `application_name` do PostgreSQL, o `program_name` do MySQL), para uma regra de logon ou o monitor do banco. Vazio: o nome do executável. O SQLite não tem. |
+| `application_name` | Nome do programa | texto | O nome do programa que o banco vê (o `PROGRAM_NAME()` do SQL Server, o `application_name` do PostgreSQL, o `program_name` do MySQL, o módulo no Oracle), para uma regra de logon ou o monitor do banco. Vazio: o nome do executável. O SQLite e o Firebird não têm. |
 
 ### Limites
 
@@ -44,8 +44,8 @@ A conexão com um banco de dados, do lado do servidor (uma API, um serviço). Di
 |---|---|---|---|
 | `password_env` | Variável da senha | texto | A variável de ambiente que tem a senha. Com `_FILE` no fim do nome dela (`DB_PASSWORD_FILE`), a senha é lida do arquivo, como nos segredos do Docker. |
 | `url_env` | Variável da conexão | texto | A variável de ambiente com o endereço inteiro (`postgres://usuario:senha@host:5432/banco`). O que vier nela vale mais que o `host`, o `port`, o `database` e o `user`. |
-| `tls` | Conexão cifrada (TLS) | um de: `auto`, `off`, `require`, `verify` | A criptografia da conexão. `auto`: sem, neste computador; com, e conferindo o certificado, para fora dele. |
-| `ca_file` | Certificado da autoridade | texto | O certificado (PEM) de quem assinou o do servidor, se não for um conhecido do sistema. |
+| `tls` | Conexão cifrada (TLS) | um de: `auto`, `off`, `require`, `verify` | A criptografia da conexão. `auto`: sem, neste computador; com, e conferindo o certificado, para fora dele. O Firebird não usa certificados: a criptografia dele nasce da senha, e aqui só se confere que está ligada. |
+| `ca_file` | Certificado da autoridade | texto | O certificado (PEM) de quem assinou o do servidor, se não for um conhecido do sistema. No Oracle, a pasta da carteira (wallet). |
 | `session_variables` | Variáveis da sessão | lista de textos (`["a", "b"]`) | O que gravar na conexão a cada uso, para as triggers lerem: `app.user=@user` grava quem chamou a API, e `app.empresa=@user.empresa`, um dado dele. |
 
 ## Eventos
@@ -66,9 +66,8 @@ E o handler, um método do form (`self.Database1` já é um `Database`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn database1_statement(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Database1.host(ui);
-        self.Database1.set_host(ui, format!("{atual}!"));
+    pub fn database1_statement(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Database1: on_statement");
     }
 }
 ```

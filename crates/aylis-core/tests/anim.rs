@@ -174,3 +174,79 @@ fn a_hidden_or_minimized_form_does_not_ask_for_frames() {
     ui.tick();
     assert!((float(&ui, spinner, "opacity") - 0.75).abs() < 1e-3);
 }
+
+/// O `on_finish`: uma vez, com o valor final já valendo, e nunca na que repete, na parada ou na
+/// volta de um gatilho.
+#[test]
+fn on_finish_fires_once_at_the_end() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(100.0, 100.0));
+    let mut a = FloatAnimation::default();
+    a.0.stop_value = PropValue::Float(0.0);
+    a.0.duration = 1000.0;
+    let anim = ui.add(a, form);
+    let mut c = ColorAnimation::default();
+    c.0.duration = 500.0;
+    let color = ui.add(c, form);
+    for animation in [anim, color] {
+        assert!(ui.prop_infos(animation).iter().any(|p| p.name == "on_finish"));
+    }
+    let seen: Rc<RefCell<Vec<f64>>> = Rc::default();
+    let log = seen.clone();
+    ui.on(anim, "on_finish", move |ui, _, _| log.borrow_mut().push(float(ui, form, "opacity")));
+    let step = |ui: &mut Ui, time: f64| {
+        ui.set_time(time);
+        ui.tick();
+        ui.process_events();
+    };
+    ui.start_animation(anim).unwrap();
+    step(&mut ui, 0.5);
+    assert!(seen.borrow().is_empty());
+    step(&mut ui, 1.1);
+    assert_eq!(*seen.borrow(), [0.0], "com o valor final");
+    step(&mut ui, 2.0);
+    assert_eq!(seen.borrow().len(), 1, "uma vez");
+    // Parada no meio: não terminou.
+    ui.start_animation(anim).unwrap();
+    step(&mut ui, 2.5);
+    ui.stop_animation(anim);
+    step(&mut ui, 9.0);
+    // A que repete não termina.
+    ui.set_prop(anim, "looping", true).unwrap();
+    ui.start_animation(anim).unwrap();
+    step(&mut ui, 15.5);
+    ui.stop_animation(anim);
+    ui.set_prop(anim, "looping", false).unwrap();
+    assert_eq!(seen.borrow().len(), 1);
+    // Ida e volta: avisa depois da volta.
+    ui.set_prop(anim, "auto_reverse", true).unwrap();
+    ui.start_animation(anim).unwrap();
+    step(&mut ui, 16.7);
+    assert_eq!(seen.borrow().len(), 1);
+    step(&mut ui, 17.6);
+    assert_eq!(seen.borrow().len(), 2);
+}
+
+/// Abrir avisa no fim da entrada; fechar (a volta) não avisa.
+#[test]
+fn on_finish_does_not_fire_on_the_way_back() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let mut ui = Ui::new();
+    let form = ui.add_root(boxy(100.0, 100.0));
+    let mut a = FloatAnimation::default();
+    (a.0.start_value, a.0.trigger) = (PropValue::Float(0.0), Trigger::Open);
+    let anim = ui.add(a, form);
+    let count = Rc::new(Cell::new(0));
+    let seen = count.clone();
+    ui.on(anim, "on_finish", move |_, _, _| seen.set(seen.get() + 1));
+    for (open, time, expected) in [(true, 1.0, 1), (false, 2.0, 1), (true, 3.0, 2)] {
+        ui.play_open_animations(form, open);
+        ui.set_time(time);
+        ui.tick();
+        ui.process_events();
+        assert_eq!(count.get(), expected, "aberto: {open}");
+    }
+}

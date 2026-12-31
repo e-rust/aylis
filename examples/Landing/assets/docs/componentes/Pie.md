@@ -29,9 +29,8 @@ E o handler, um método do form (`self.Pie1` já é um `Pie`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Pie1.stroke_width(ui);
-        self.Pie1.set_stroke_width(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Pie1: on_show");
     }
 }
 ```

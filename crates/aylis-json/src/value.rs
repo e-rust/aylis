@@ -45,9 +45,9 @@ pub(crate) fn to_prop(value: &Value, kind: PropKind, theme: &Theme) -> Result<Pr
             Value::Array(_) | Value::Object(_) => PropValue::String(canonical(value, r).to_string()),
             _ => return Err(wrong("lista de objetos")),
         },
-        // A lista de textos: o array (o texto antigo com `;` é convertido: `list_from_text`).
+        // A lista de textos: o array (ou ele em texto).
         PropKind::List => match value {
-            Value::String(s) => PropValue::List(aylis_core::list_from_text(s)),
+            Value::String(s) => PropValue::List(aylis_core::list_from_text(s).ok_or_else(|| wrong("lista de textos, como [\"A\", \"B\"]"))?),
             Value::Array(items) => PropValue::List(
                 items
                     .iter()

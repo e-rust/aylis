@@ -1179,3 +1179,34 @@ Pedido: o C: encheu com a pasta de compilação já noutro disco. O Linux do WSL
 - **Compactar e mudar de lugar só com o sim do usuário.** Os dois pedem o WSL inteiro desligado: encerrar só a distribuição não solta o arquivo (medido por 60 s).
 - **Compactar pela API do Windows, e não pelo `diskpart` nem pelo `Optimize-VHD`,** que pedem administrador. O disco esparso do WSL ficou de fora: a Microsoft o bloqueou na 2.5 por risco de corromper dados, e nas versões novas ele ainda é experimental.
 - **A pasta do cargo 1.100 no Windows também.** O cargo novo guarda cada unidade em `build/<pacote>/<hash>`, e a limpeza, o índice e as pastas ao lado só conheciam a organização antiga: depois de atualizar o Rust, nada mais sairia. Os caminhos passaram para um módulo só (`aylis_tools::units`), que lê os dois. O que o cargo anterior deixou sai como substituído.
+
+## 68. O grupo de projetos, as senhas do celular e a confiança sem a IDE (30/12)
+
+Pedido: resolver tudo o que estava pendente antes de gerar a versão seguinte à 0.34.0.
+
+- **O grupo guarda só a lista e a ordem.** Tema, opções e publicação continuam em cada projeto, que abre sozinho como antes.
+- **Um projeto ativo por vez.** Executar, publicar e depurar valem para ele. Os outros ficam guardados com as abas e o que não foi salvo, e trocar de aba troca o ativo.
+- **A senha só é oferecida quando o app diz o que o campo é.** O `content_type` nasce em `none`, também no campo com `password`: um PIN ou um segredo de configuração não deve ir para o gerenciador de senhas.
+- **Quem diz que o login deu certo é o app** (`finish_autofill`). Uma senha recusada pelo servidor não deve ser guardada.
+- **O preenchimento do navegador ficou para depois:** a tela é um canvas, e o navegador só preenche campos dele.
+- **O leitor de códigos em Rust é o padrão onde não há ML Kit,** e uma escolha no celular. O ML Kit lê melhor o código ruim; o rxing não manda nada para ninguém e funciona igual em todos.
+- **A confiança continua sendo do usuário.** O MCP abre a janela da pergunta e espera, mas não tem como responder. O `aylis-tool trust` também recusa quando não há alguém no terminal.
+- **O WebSocket espera pelo sistema em vez de perguntar de tempos em tempos:** parado, não gasta bateria.
+- **A cor do vídeo na placa é um shader do Aylis.** O conversor do sistema mistura a cor dos vizinhos e cada fabricante faz de um jeito.
+
+## 69. As faltas da auditoria, todas (31/12)
+
+Pedido: "resolva tudo, não quero nada pendente", com o que só um iPhone confere apenas anotado. Entrou tudo na 0.35.0.
+
+- **O `InnerLoading` nasce desligado**, como no Quasar. Posto no designer, ele cobria a tela. Muda os forms que contavam com ele ligado sem escrever.
+- **Os leitores de documento ficam sempre registrados,** e só o motor é opcional. O componente aparece na paleta e na documentação, e a IDE não carrega o peso do motor.
+- **Recurso novo que muda a aparência ou o comportamento de um form nasce desligado** (`hover_highlight`, `rich_paste`, `tab_to_links`, `selectable`, `modal`, `zoomable`). Ligadas ficaram só as teclas que antes não faziam nada.
+- **As cores das peças têm nome no tema, com a cor de sempre como reserva.** O que fica sobre vídeo ou imagem continua em preto e branco.
+- **O provedor do assunto errado só avisa.** Recusar faria um form já gravado parar de abrir.
+- **A faixa de uma propriedade aparece na dica do Object Inspector** e não entrou no catálogo, que versões anteriores leem.
+- **O `WmiQuery.on_event` continua em JSON:** as propriedades dependem da classe do WMI consultada.
+- **O texto da direita para a esquerda** pergunta ao serviço de texto a posição de cada letra. O texto comum continua medido como antes, sem custo a mais.
+- **O exemplo é do designer, não do app.** A `WheelPicker` e a `CommandPalette` nascem vazias; o designer grava um exemplo ao criar, no idioma da IDE. Muda os forms que contavam com o padrão sem escrever.
+- **O que o Aylis monta sai da release no GitHub, e não mais do Drive** (o Skia do Windows sem a DLL e o do Android de 32 bits). O Drive fica só como reserva. Quem publica não depende da conta do autor.
+- **O Oracle usa a biblioteca que pede o Instant Client.** A que é só Rust devolveu 100 de 5.000 linhas, dizendo que não havia mais, e um erro de SQL derrubava a conexão. O Firebird é só Rust e não pede nada.
+- **O Oracle fora do computador local só conecta com TCPS,** ou com `tls: off` escrito. O Firebird cifra a conexão, mas não confere o certificado do servidor.

@@ -98,7 +98,11 @@ impl FrmToolBarStatus {
 
 ## Propriedades
 
-Só as comuns.
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `overflow` | Menu com os que não cabem | lógico | Os controles encostados à esquerda que não cabem na largura vão para um "»" na ponta, que abre um menu com eles: um botão vira um item com o texto (ou a dica) e o ícone dele, e os outros (um campo, uma lista) aparecem inteiros no menu. Desligado, eles passam da borda. |
 
 ## Em código
 
@@ -112,8 +116,8 @@ E o handler, um método do form (`self.ToolBar1` já é um `ToolBar`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.ToolBar1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ToolBar1: on_show");
     }
 }
 ```

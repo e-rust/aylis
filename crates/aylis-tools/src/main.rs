@@ -15,7 +15,7 @@
 //! aylis-tool load-library <biblioteca> [função]
 //! aylis-tool generate <projeto.aylisproj>
 //! aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]
-//! aylis-tool convert-lists <projeto.aylisproj>   as listas com `;` passadas a array
+//! aylis-tool trust <projeto.aylisproj>   confia no projeto, com a pergunta no terminal
 //! aylis-tool script <projeto.aylisproj> <roteiro.json> [--output estado.json] [--profile]
 //! aylis-tool setup [--target android|web]...  instala o Rust, o depurador e o servidor de linguagem
 //! aylis-tool ibge <pasta> [--offline]     os dados do exemplo do IBGE (examples/IBGE/assets/dados)
@@ -38,6 +38,7 @@ use aylis_tools::process::{Event, Level};
 use aylis_tools::{Control, Target, publish, run};
 
 fn main() -> ExitCode {
+    aylis_tools::process::keep_output_private();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Os comandos que compilam ou rodam ferramentas veem as dos pacotes do Aylis (o Rust de
     // `~/.aylis/tools`), como a IDE: sem isso, o `aylis-tool build` não achava o `cargo` que o
@@ -246,7 +247,21 @@ fn main() -> ExitCode {
             let work = value_of(&args, "--work").map(PathBuf::from).or_else(|| aylis_tools::toolpacks::Paths::user().map(|p| p.tools.parent().unwrap_or(&p.tools).join("skia-build"))).ok_or("informe --work")?;
             let built = skia_android::build(&work, &tools, &Control::new(), &mut print)?;
             skia_android::update_lock(&aylis_tools::aylis_root(), &built)?;
-            println!("{} ({} bytes, SHA-256 {}); o manifesto foi atualizado. Ponha o arquivo na pasta de pacotes (aylis-tool packages pack) e no espelho.", built.archive.display(), built.size, built.sha256);
+            println!("{} ({} bytes, SHA-256 {}); o manifesto foi atualizado. Anexe o arquivo à release desta versão do aylis-tool no GitHub.", built.archive.display(), built.size, built.sha256);
+            Ok(())
+        })(),
+        // O Skia do Windows com o runtime do Visual C++ dentro, que o projeto do Skia também não publica
+        // (o pacote skia-windows-static).
+        Some("skia-static") => (|| -> Result<(), String> {
+            use aylis_tools::{skia_android::Tools, skia_static};
+            let tools = Tools::find(value_of(&args, "--libclang").map(PathBuf::from), value_of(&args, "--ninja").map(PathBuf::from))?;
+            let work = value_of(&args, "--work").map(PathBuf::from).or_else(|| aylis_tools::toolpacks::Paths::user().map(|p| p.tools.parent().unwrap_or(&p.tools).join("skia-build"))).ok_or("informe --work")?;
+            let built = skia_static::build(&work, &tools, &Control::new(), &mut print)?;
+            skia_static::update_lock(&aylis_tools::aylis_root(), &built)?;
+            for b in &built {
+                println!("{} ({} bytes, SHA-256 {})", b.archive.display(), b.size, b.sha256);
+            }
+            println!("O manifesto foi atualizado. Anexe os arquivos à release desta versão do aylis-tool no GitHub.");
             Ok(())
         })(),
         // As bibliotecas do Maven que o ML Kit pede: resolve as dependências e regrava
@@ -407,6 +422,11 @@ fn main() -> ExitCode {
         },
         // As páginas que uma API mostra: refaz as prontas (docs e stats) ou cria e publica a
         // personalizada de um projeto: aylis-tool api-pages [<projeto.aylisproj>] [docs|stats]
+        // O grupo de projetos: criar, listar, pôr, tirar e ordenar (`check` e `build` aceitam o grupo).
+        Some("group") => match args.get(1) {
+            Some(path) => aylis_tools::group::command(std::path::Path::new(path), args.get(2).map_or("list", String::as_str), args.get(3).map_or("", String::as_str)).map(|text| println!("{text}")),
+            None => Err(aylis_tools::group::USAGE.into()),
+        },
         Some("api-pages") => aylis_tools::apipages::command(&args[1..]),
         Some("api-client") => match args.get(1) {
             Some(path) => Project::open(path).and_then(|mut p| aylis_tools::apiroutes::client_command(&mut p, &args[2..])),
@@ -421,18 +441,17 @@ fn main() -> ExitCode {
             }),
             None => Err("uso: aylis-tool load-library <biblioteca> [função]".into()),
         },
+        // "Confiar neste projeto?" no terminal, para quem está sem a IDE.
+        Some("trust") => match args.get(1) {
+            Some(path) => trust(std::path::Path::new(path)),
+            None => Err("uso: aylis-tool trust <projeto.aylisproj>".into()),
+        },
         // Renomeia o projeto (o .aylisproj, o pacote e o executável do Rust), como Projeto →
         // Renomear projeto da IDE: aylis-tool rename-project <projeto.aylisproj> <nome novo>
         // [--new-identifier]. Sem a opção, o identificador do app no celular fica o mesmo.
         Some("rename-project") => match (args.get(1), args.get(2)) {
             (Some(path), Some(name)) => rename_project(std::path::Path::new(path), name, args.iter().any(|a| a == "--new-identifier")),
             _ => Err("uso: aylis-tool rename-project <projeto.aylisproj> <nome novo> [--new-identifier]".into()),
-        },
-        // As listas de textos com `;` (até a 0.32) passadas a array, no projeto inteiro. Sai em
-        // 30/12/2026, com a conversão ao ler.
-        Some("convert-lists") => match args.get(1) {
-            Some(path) => convert_lists(std::path::Path::new(path)),
-            None => Err("uso: aylis-tool convert-lists <projeto.aylisproj>".into()),
         },
         // A ponte do MCP para o Claude Desktop e o Claude Code: stdio ↔ o servidor da IDE, com o
         // token lido de %LOCALAPPDATA%\aylis\mcp.json (nunca na configuração deles).
@@ -794,6 +813,8 @@ fn main() -> ExitCode {
             // Android vem do projeto, com as senhas de AYLIS_KEYSTORE_PASSWORD/AYLIS_KEY_PASSWORD.
             options.android_bundle = args.iter().any(|a| a == "--aab");
             options.installer = args.iter().any(|a| a == "--installer" || a == "--msi");
+            // --container: no Linux, compila num contêiner do Ubuntu 22.04 (a glibc mínima).
+            options.container = args.iter().any(|a| a == "--container");
             // --no-sign: não assina no Windows, mesmo com certificado nas Opções; no iPhone
             // (--target ios --device), o .ipa sem a assinatura da Apple, para o Sideloadly.
             options.unsigned = args.iter().any(|a| a == "--no-sign");
@@ -822,7 +843,7 @@ fn main() -> ExitCode {
             println!("pronto: {}", published.main.display());
             Ok(())
         }),
-        _ => Err("uso: aylis-tool check [<projeto.aylisproj> [--web]] | build <projeto.aylisproj> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--no-sign] [--abis a,b] [--device] [--store] [--upload] [--build n] [--brotli] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | wsl-disk [--clean] [--compact] [--move [pasta]] [--distro nome] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | android-libs | ios-libs | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | docs".into()),
+        _ => Err("uso: aylis-tool check [<projeto.aylisproj|grupo.aylisgroup> [--web]] | group <grupo.aylisgroup> [new|list|add|remove|up|down|rename] | build <projeto.aylisproj|grupo.aylisgroup> [--target t] [--release] [--no-generate] [--no-compile] [--json] | run <projeto.aylisproj> [--target t] [--device] [--serial s] [--coverage] | publish <projeto.aylisproj> [--target desktop|linux|windows-arm64|android|web|ios] [--out pasta] [--aab] [--installer] [--container] [--no-sign] [--abis a,b] [--device] [--store] [--upload] [--build n] [--brotli] | ci-ios <projeto.aylisproj> [--signed] | debug-android <projeto.aylisproj> [--serial s] [--lldb] | android-wifi [--serial s] | debug-agent [--listen endereço] [--dir pasta] | agent-run <projeto.aylisproj> --agent código | agent-dap --agent código --project <projeto.aylisproj> -- adaptador... | keystore <arquivo> [--alias a] [--name n] | clean [--days 7] | wsl-disk [--clean] [--compact] [--move [pasta]] [--distro nome] | installer-ide [--out pasta] [--skip-build] | ide-package --target linux|macos --binary aylis-ide [--out pasta] [--deb] [--rpm] [--allow-newer-glibc] | new <pasta> <nome> [--kind tipo] | load-library <biblioteca> [função] | generate <projeto.aylisproj> | script <projeto.aylisproj> <roteiro.json> | translations | resources | emoji <pasta> | bench <saída.json> | test-docs | bench-frames [--cameras 1,4,9,16,36] [--frames 600] [--width 1920 --height 1080] [--json saída.json] | android-libs | ios-libs | skia-android [--libclang pasta] [--ninja ninja.exe] [--work pasta] | skia-static [--libclang pasta] [--ninja ninja.exe] [--work pasta] | docs".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -1134,18 +1155,32 @@ fn rename_project(path: &std::path::Path, name: &str, new_identifier: bool) -> R
     Ok(())
 }
 
-/// O `convert-lists`: com o projeto aberto numa IDE, é o Salvar dela que converte (os forms abertos
-/// estão na memória).
-fn convert_lists(path: &std::path::Path) -> Result<(), String> {
-    if aylis_tools::instances::list().iter().any(|i| i.project.as_deref().is_some_and(|p| aylis_tools::instances::same_path(p, path))) {
-        return Err(format!("{} está aberto numa IDE do Aylis: use o Salvar dela ou feche o projeto antes", path.display()));
-    }
+/// O `trust`: a mesma pergunta da IDE, no terminal. Só com uma pessoa nele: um comando com a resposta
+/// vinda de outro programa não confia em nada.
+fn trust(path: &std::path::Path) -> Result<(), String> {
+    use std::io::{IsTerminal, Write};
     let project = Project::open(path)?;
-    let found = aylis_project::lists::convert_project(&project)?;
-    for list in &found {
-        println!("{}: {}.{}", list.file, list.component, list.property);
+    let dir = project.dir();
+    if aylis_tools::trust::is_trusted(&dir) {
+        println!("{} já é confiável", dir.display());
+        return Ok(());
     }
-    println!("{}: {} lista(s) convertida(s)", project.name, found.len());
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err("o aylis-tool trust pergunta a uma pessoa: rode num terminal".into());
+    }
+    println!("{} ({})\n\nCompilar e executar rodam código deste projeto (o build.rs, as macros, os scripts). Confie só em projetos de quem você conhece.", project.name, dir.display());
+    for command in project.build_commands() {
+        println!("• {command}");
+    }
+    print!("\nConfiar neste projeto? [s/N] ");
+    std::io::stdout().flush().map_err(|e| e.to_string())?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+    if !matches!(answer.trim().to_lowercase().as_str(), "s" | "sim" | "y" | "yes") {
+        return Err("o projeto continua no modo restrito".into());
+    }
+    aylis_tools::trust::trust(&dir)?;
+    println!("pronto: {} é confiável", dir.display());
     Ok(())
 }
 
@@ -1166,6 +1201,10 @@ fn targets(args: &[String]) -> Result<Vec<Target>, String> {
 }
 
 fn check(args: &[String]) -> Result<(), String> {
+    if let Some(file) = args.iter().find(|a| aylis_project::group::is_group(std::path::Path::new(a))) {
+        let web = args.iter().any(|a| a == "--web");
+        return aylis_tools::group::each(std::path::Path::new(file), |project| check_project(project, web));
+    }
     // Com um projeto: a verificação dele (a mesma que a IDE faz antes de Executar e Publicar).
     if let Some(file) = args.iter().find(|a| a.ends_with(".aylisproj")) {
         return check_project(std::path::Path::new(file), args.iter().any(|a| a == "--web"));
@@ -1214,6 +1253,13 @@ fn check_ui() -> aylis_core::Ui {
 /// que a IDE lê.
 fn build(args: &[String]) -> Result<(), String> {
     use aylis_tools::build::{self, BuildEvent};
+    // O grupo: cada projeto dele, com as mesmas opções.
+    if let Some(file) = args.first().filter(|a| aylis_project::group::is_group(std::path::Path::new(a))) {
+        return aylis_tools::group::each(std::path::Path::new(file), |project| {
+            let one: Vec<String> = std::iter::once(project.display().to_string()).chain(args[1..].iter().cloned()).collect();
+            build(&one)
+        });
+    }
     let json = args.iter().any(|a| a == "--json");
     let flag = |f: &str| args.iter().any(|a| a == f);
     let emit = |value: serde_json::Value| {

@@ -262,7 +262,7 @@ fn list_box_item_index_by_code_scrolls_to_the_item() {
     let (mut ui, f) = setup();
     let l = make(&mut ui, f, "ListBox", (10.0, 10.0, 200.0, 150.0));
     let items: Vec<String> = (0..100).map(|i| format!("Item {i}")).collect();
-    set(&mut ui, l, "items", items.join(";"));
+    set(&mut ui, l, "items", PropValue::List(items));
     paint(&mut ui, f);
     set(&mut ui, l, "item_index", 80i64);
     let ops = paint(&mut ui, f);

@@ -832,12 +832,26 @@ impl McpPrompt {
 
     /// O texto com cada `{argumento}` trocado pelo valor.
     pub fn fill(&self, args: &Map<String, Value>) -> String {
-        let mut text = self.text.clone();
-        for (name, _, _) in self.argument_list() {
-            let value = args.get(&name).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).unwrap_or_default();
-            text = text.replace(&format!("{{{name}}}"), &value);
+        // De uma passada só: um `{outro}` dentro de um valor é texto do usuário, não argumento.
+        let names: Vec<String> = self.argument_list().into_iter().map(|(name, _, _)| name).collect();
+        let (mut out, mut rest) = (String::with_capacity(self.text.len()), self.text.as_str());
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            rest = &rest[open..];
+            let found = names.iter().find(|n| rest[1..].strip_prefix(n.as_str()).is_some_and(|r| r.starts_with('}')));
+            match found {
+                Some(name) => {
+                    out.push_str(&args.get(name).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).unwrap_or_default());
+                    rest = &rest[name.len() + 2..];
+                }
+                None => {
+                    out.push('{');
+                    rest = &rest[1..];
+                }
+            }
         }
-        text
+        out.push_str(rest);
+        out
     }
 
     fn listed(&self, name: &str) -> Value {

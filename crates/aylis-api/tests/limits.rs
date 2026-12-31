@@ -135,14 +135,14 @@ fn waiting_for_the_turn() {
 
 #[test]
 fn one_for_each_value() {
-    let (mut ui, work) = load(json!({}), json!({ "lock_by": "pedido" }), json!({}));
+    let (mut ui, work) = load(json!({}), json!({ "lock_by": ["pedido"] }), json!({}));
     let port = start(&mut ui).unwrap();
     let call = |path: &'static str| Box::new(move || post(port, path, "ana", &[], "")) as Box<dyn Fn() -> Reply + Send + Sync>;
     assert_eq!(together(vec![call("/pedidos/1"), call("/pedidos/1"), call("/pedidos/2"), call("/pedidos/3"), call("/pedidos/3")]), [201, 201, 201, 409, 409]);
     assert_eq!((work.calls(), work.most()), (3, 3));
 
     // A mesma trava em duas rotas, com nomes de parâmetro diferentes; e por empresa.
-    let lock = |name: &str| json!({ "lock_by": format!("@user.empresa;{name}"), "lock_name": "pedido" });
+    let lock = |name: &str| json!({ "lock_by": ["@user.empresa", name], "lock_name": "pedido" });
     let (mut ui, _) = load(json!({}), lock("pedido"), lock("numero"));
     let port = start(&mut ui).unwrap();
     let call = |path: &'static str, who: &'static str| Box::new(move || post(port, path, who, &[], "")) as Box<dyn Fn() -> Reply + Send + Sync>;
@@ -152,7 +152,7 @@ fn one_for_each_value() {
     assert_eq!(together(vec![call("/pedidos/1", "a-ana"), call("/cancelar/1", "b-caio")]), [200, 201], "outra empresa, outro pedido");
 
     // A chave que depende de um parâmetro que não veio não trava.
-    let (mut ui, _) = load(json!({}), json!({ "lock_by": "nota" }), json!({}));
+    let (mut ui, _) = load(json!({}), json!({ "lock_by": ["nota"] }), json!({}));
     let port = start(&mut ui).unwrap();
     assert_eq!(same(port, 3, "/pedidos/1", "ana"), [201; 3]);
     let with = |nota: &'static str| Box::new(move || post(port, "/pedidos/1", "ana", &[], nota)) as Box<dyn Fn() -> Reply + Send + Sync>;
@@ -215,7 +215,7 @@ fn a_repeated_request_gets_the_first_reply() {
 #[test]
 fn what_failed_can_be_tried_again() {
     for (path, first) in [("/pedidos/falha", 500), ("/pedidos/panico", 500), ("/pedidos/recusa", 409)] {
-        let (mut ui, work) = load(json!({}), json!({ "repeat": "key", "max_concurrent": 1, "lock_by": "pedido" }), json!({}));
+        let (mut ui, work) = load(json!({}), json!({ "repeat": "key", "max_concurrent": 1, "lock_by": ["pedido"] }), json!({}));
         let port = start(&mut ui).unwrap();
         let call = || post(port, path, "ana", &[("Idempotency-Key", "k")], "").status;
         assert_eq!((call(), call(), call(), work.calls()), (first, 201, 201, 2), "{path}");
@@ -237,9 +237,9 @@ fn the_double_click() {
 #[test]
 fn the_wrong_registers() {
     for (change, text) in [
-        (json!({ "lock_by": "outro" }), "'outro'"),
-        (json!({ "lock_by": "@empresa" }), "@empresa"),
-        (json!({ "lock_by": "@user", "access": "public" }), "pública"),
+        (json!({ "lock_by": ["outro"] }), "'outro'"),
+        (json!({ "lock_by": ["@empresa"] }), "@empresa"),
+        (json!({ "lock_by": ["@user"], "access": "public" }), "pública"),
         (json!({ "lock_name": "pedido" }), "lock_by"),
         (json!({ "repeat": "key", "methods": "get", "params": [] }), "GET"),
         (json!({ "repeat": "content", "stream_body": true, "params": [] }), "repeat = key"),
@@ -372,7 +372,7 @@ fn two_copies_of_the_program() {
     assert_eq!([on(a.2, "1")().status, on(b.2, "1")().status, on(a.2, "1")().status], [201, 201, 429], "o limite conta as duas");
 
     // Sem o lugar comum, a rota que depende dele não arrisca.
-    let (c, _) = (copy(json!({ "lock_by": "pedido" })), ());
+    let (c, _) = (copy(json!({ "lock_by": ["pedido"] })), ());
     shared.0.lock().unwrap().broken = true;
     assert_eq!(on(c.2, "")().status, 503);
     assert_eq!(c.1.calls(), 0);

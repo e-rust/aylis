@@ -169,17 +169,8 @@ fn every_property_takes_extreme_values_without_panic() {
             }
         }
     }
-    // Os que ainda esperam a correção noutro lugar: aparecem na saída, sem derrubar o teste.
-    let (known, problems): (Vec<_>, Vec<_>) = problems.into_iter().partition(|p| KNOWN.iter().any(|k| p.starts_with(k)));
-    for p in &known {
-        eprintln!("conhecido: {p}");
-    }
     assert!(problems.is_empty(), "{} problemas:\n{}", problems.len(), problems.join("\n"));
 }
-
-/// Achados da varredura que ficam para depois, com o porquê. O `ComboBox` é mexido por outra
-/// frente agora (`combo.rs`): o `next_enabled` soma o passo a um `item_index` de `i64::MAX`.
-const KNOWN: &[&str] = &["ComboBox.item_index = "];
 
 // Os pânicos que a auditoria achou, um por um (o N7: botoes B2-B4, texto B9, graficos B1, B2 e
 // B15, midia B1, layouts B29, listas B30).
@@ -333,7 +324,7 @@ fn slicer_click_on_an_item_the_code_removed() {
     let s = make(&mut ui, f, "Slicer", (0.0, 0.0, 260.0, 110.0));
     ui.set_prop(s, "items", ["Norte", "Sul", "Leste", "Oeste", "Centro"]).unwrap();
     paint(&mut ui, f);
-    ui.set_prop(s, "items", "Só um").unwrap();
+    ui.set_prop(s, "items", r#"["Só um"]"#).unwrap();
     for x in (10..250).step_by(20) {
         for y in (10..110).step_by(15) {
             click(&mut ui, f, x as f32, y as f32);

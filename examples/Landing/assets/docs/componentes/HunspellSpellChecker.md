@@ -1,6 +1,6 @@
 # HunspellSpellChecker
 
-O corretor do Hunspell como provedor: o dicionário do idioma (`language`, ou o do campo) na pasta `dictionary` dos assets (`pt_BR.aff` e `pt_BR.dic`). O mesmo resultado em todas as plataformas; o dicionário é lido na primeira palavra conferida. Sem o dicionário, não marca nada.
+O corretor do Hunspell como provedor: o dicionário do idioma (`language`, ou o do campo) na pasta `dictionary` dos assets (`pt_BR.aff` e `pt_BR.dic`). O mesmo resultado em todas as plataformas; o dicionário é lido na primeira palavra conferida. Sem o dicionário, ou com ele quebrado, não marca nada e avisa uma vez por idioma: no console e no `on_error`, com os caminhos procurados ou o arquivo que não abriu.
 
 **Paleta:** Providers · **componente não visual**
 
@@ -24,7 +24,8 @@ O corretor do Hunspell como provedor: o dicionário do idioma (`language`, ou o 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_add_word` | — | — |  |
+| `on_add_word` | o usuário escolheu "Adicionar ao dicionário", com a palavra (o app grava onde quiser) | — |  |
+| `on_error` | o dicionário do idioma não foi achado (com os caminhos procurados) ou não abriu; uma vez por idioma | Ao falhar |  |
 
 ## Em código
 
@@ -38,9 +39,8 @@ E o handler, um método do form (`self.HunspellSpellChecker1` já é um `Hunspel
 
 ```rust
 impl FrmPrincipal {
-    pub fn hunspell_spell_checker1_add_word(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.HunspellSpellChecker1.language(ui);
-        self.HunspellSpellChecker1.set_language(ui, format!("{atual}!"));
+    pub fn hunspell_spell_checker1_add_word(&mut self, _ui: &mut Ui, _sender: crate::generated::HunspellSpellChecker, valor: String) {
+        println!("{valor}");
     }
 }
 ```

@@ -85,6 +85,7 @@ impl FrmOpenDialogImage {
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `image` | Imagem | texto | Caminho do arquivo, relativo à pasta do projeto (só os do projeto; um do disco, pelo `ImageView::set_image_file`). |
+| `fallback_image` | Imagem reserva | texto | A imagem do app mostrada quando não há `image` ou quando ela não abre (a silhueta de quem não tem foto); vazio: nada aparece. |
 | `fit` | Ajuste | um de: `contain`, `cover`, `stretch`, `center`, `original` | Como a imagem ocupa o controle: `contain` (inteira, mantendo a proporção), `cover` (cobre, cortando as bordas), `stretch` (estica), `center` ou `original` (tamanho real). |
 | `radius` | Raio dos cantos | número | Arredonda os cantos (recorta a imagem). |
 | `animate` | Animar | lógico | Toca o GIF e o WebP animados (desligado: o primeiro quadro). |
@@ -105,6 +106,7 @@ impl FrmOpenDialogImage {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_transform` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -118,9 +120,8 @@ E o handler, um método do form (`self.Image1` já é um `Image`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn image1_transform(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Image1.image(ui);
-        self.Image1.set_image(ui, format!("{atual}!"));
+    pub fn image1_transform(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Image1: on_transform");
     }
 }
 ```

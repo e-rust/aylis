@@ -33,9 +33,8 @@ E o handler, um método do form (`self.Conveyor1` já é um `Conveyor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Conveyor1.running(ui);
-        self.Conveyor1.set_running(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Conveyor1: on_show");
     }
 }
 ```

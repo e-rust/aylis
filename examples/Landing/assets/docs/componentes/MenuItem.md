@@ -104,6 +104,7 @@ impl FrmMainMenuEditor {
 | `shortcut` | Atalho | texto | Atalho: `"Ctrl+S"`, `"Ctrl+Shift+N"`, `"F9"`, `"Delete"`... |
 | `enabled` | Habilitado | lógico | Aceita clique e atalho; desligado, aparece apagado. |
 | `auto_check` | Marca sozinho | lógico | Clicar alterna `checked` sozinho. |
+| `group_index` | Grupo exclusivo | inteiro | Escolha única: entre os itens vizinhos com o mesmo número (maior que zero), marcar um desmarca os outros, e o clique marca o clicado. O marcado mostra o ● no lugar do ✓. 0: o item não é de grupo nenhum. |
 | `visible` | Visível | lógico | Aparece no menu; escondido, some (e o atalho também não vale). |
 
 ## Eventos

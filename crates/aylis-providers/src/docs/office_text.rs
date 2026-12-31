@@ -4,35 +4,9 @@
 //! ficam em outra parte do arquivo).
 
 use std::io::{Cursor, Read};
-use std::sync::Arc;
 
-use aylis_core::providers::{DocumentError, Paragraph, Provided, RunFormat, TableCell, TextBlock, TextDocument, TextDocumentProvider, TextReader, TextRun};
-use aylis_core::{Color, Component};
-
-/// Os textos DOCX e ODT, como componente: o provedor de textos padrão do `DocViewer` (sem
-/// provedor ligado, o visualizador já usa este).
-#[derive(Default)]
-pub struct OfficeText;
-
-impl Component for OfficeText {
-    fn class_name(&self) -> &'static str {
-        "OfficeText"
-    }
-
-    fn provided(&self) -> Option<Provided<'_>> {
-        Some(Provided::TextDocument(self))
-    }
-}
-
-impl TextDocumentProvider for OfficeText {
-    fn extensions(&self) -> Vec<String> {
-        vec!["docx".into(), "odt".into()]
-    }
-
-    fn text_reader(&self) -> TextReader {
-        Arc::new(read_text)
-    }
-}
+use aylis_core::providers::{DocumentError, Paragraph, RunFormat, TableCell, TextBlock, TextDocument, TextRun};
+use aylis_core::Color;
 
 /// O padrão do maior texto descompactado de um DOCX ou ODT.
 pub const MAX_DOCUMENT: usize = 64 * 1024 * 1024;
@@ -44,12 +18,59 @@ fn zip_entry(bytes: &[u8], name: &str, max: usize) -> Result<String, DocumentErr
     if file.size() > max as u64 {
         return Err(DocumentError::too_big());
     }
-    let mut xml = String::new();
-    file.take(max as u64 + 1).read_to_string(&mut xml).map_err(|e| DocumentError::corrupt(e.to_string()))?;
+    let mut xml = Vec::new();
+    file.take(max as u64 + 1).read_to_end(&mut xml).map_err(|e| DocumentError::corrupt(e.to_string()))?;
     if xml.len() > max {
         return Err(DocumentError::too_big());
     }
-    Ok(xml)
+    decode(xml)
+}
+
+/// O XML como texto: UTF-8, UTF-16 (com a marca do começo) ou Latin-1/Windows-1252, quando a
+/// declaração diz (`encoding="ISO-8859-1"`) ou os bytes não são UTF-8 e ela não diz nada.
+fn decode(bytes: Vec<u8>) -> Result<String, DocumentError> {
+    if let [a, b, rest @ ..] = bytes.as_slice()
+        && matches!((a, b), (0xFF, 0xFE) | (0xFE, 0xFF))
+    {
+        let little = *a == 0xFF;
+        let units: Vec<u16> = rest.chunks_exact(2).map(|c| if little { u16::from_le_bytes([c[0], c[1]]) } else { u16::from_be_bytes([c[0], c[1]]) }).collect();
+        return String::from_utf16(&units).map_err(|e| DocumentError::corrupt(e.to_string()));
+    }
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(200)]).to_ascii_lowercase();
+    let declared = head
+        .split_once("?>")
+        .and_then(|(declaration, _)| declaration.split_once("encoding"))
+        .and_then(|(_, rest)| rest.split(['"', '\'']).nth(1).map(str::to_string));
+    let latin = |name: &str| ["iso-8859-1", "latin1", "latin-1", "windows-1252", "cp1252"].contains(&name);
+    if declared.as_deref().is_some_and(latin) {
+        return Ok(windows_1252(&bytes));
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok(text),
+        Err(e) if declared.is_none() => Ok(windows_1252(e.as_bytes())),
+        Err(e) => Err(DocumentError::corrupt(e.to_string())),
+    }
+}
+
+/// O Windows-1252 (o Latin-1 com as aspas curvas, o travessão e o euro na faixa 0x80 a 0x9F).
+fn windows_1252(bytes: &[u8]) -> String {
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    bytes.iter().map(|&b| if (0x80..0xA0).contains(&b) { HIGH[usize::from(b) - 0x80] } else { char::from(b) }).collect()
+}
+
+/// O documento acabou antes de fechar tudo, ou nem é um documento: o leitor de XML só acusa o
+/// fecho trocado, e o texto cortado abria vazio.
+fn check_end(depth: usize, seen_body: bool, body: &str) -> Result<(), String> {
+    if !seen_body {
+        return Err(format!("o documento não tem o texto ({body})"));
+    }
+    if depth > 0 {
+        return Err("o documento está incompleto: o XML acaba no meio".into());
+    }
+    Ok(())
 }
 
 /// Lê um texto (DOCX ou ODT), com o maior texto descompactado (`max` bytes).
@@ -120,8 +141,11 @@ fn docx(xml: &str) -> Result<Vec<TextBlock>, String> {
     let (mut run, mut format) = (String::new(), RunFormat::default());
     let (mut in_text, mut in_run, mut in_props) = (false, false, false);
     let mut tables: Vec<Table> = Vec::new();
+    let (mut depth, mut seen_body) = (0usize, false);
     loop {
-        match reader.read_event().map_err(|e| e.to_string())? {
+        let event = reader.read_event().map_err(|e| e.to_string())?;
+        track(&event, &mut depth, &mut seen_body, "body");
+        match event {
             Event::Start(e) | Event::Empty(e) if local(e.name().as_ref()) == "pStyle" => {
                 para.level = attr(&e, "val").map_or(0, |s| heading_level(&s));
             }
@@ -192,7 +216,22 @@ fn docx(xml: &str) -> Result<Vec<TextBlock>, String> {
             _ => {}
         }
     }
+    check_end(depth, seen_body, "w:body")?;
     Ok(blocks)
+}
+
+/// Quantas tags estão abertas, e se a do texto (`body`) apareceu.
+fn track(event: &quick_xml::events::Event, depth: &mut usize, seen_body: &mut bool, body: &str) {
+    use quick_xml::events::Event;
+    match event {
+        Event::Start(e) => {
+            *depth += 1;
+            *seen_body |= local(e.name().as_ref()) == body;
+        }
+        Event::Empty(e) => *seen_body |= local(e.name().as_ref()) == body,
+        Event::End(_) => *depth = depth.saturating_sub(1),
+        _ => {}
+    }
 }
 
 fn odt(xml: &str) -> Result<Vec<TextBlock>, String> {
@@ -201,8 +240,11 @@ fn odt(xml: &str) -> Result<Vec<TextBlock>, String> {
     let mut blocks = Vec::new();
     let mut stack: Vec<(String, u8)> = Vec::new();
     let mut tables: Vec<Table> = Vec::new();
+    let (mut depth, mut seen_body) = (0usize, false);
     loop {
-        match reader.read_event().map_err(|e| e.to_string())? {
+        let event = reader.read_event().map_err(|e| e.to_string())?;
+        track(&event, &mut depth, &mut seen_body, "text");
+        match event {
             Event::Start(e) => match local(e.name().as_ref()) {
                 "p" => stack.push((String::new(), 0)),
                 "h" => stack.push((String::new(), attr(&e, "outline-level").and_then(|l| l.parse().ok()).unwrap_or(1))),
@@ -262,6 +304,7 @@ fn odt(xml: &str) -> Result<Vec<TextBlock>, String> {
             _ => {}
         }
     }
+    check_end(depth, seen_body, "office:text")?;
     Ok(blocks)
 }
 

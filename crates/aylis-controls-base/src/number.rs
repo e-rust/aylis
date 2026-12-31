@@ -31,6 +31,17 @@ pub struct NumberBox {
     separator: char,
     /// Separador de milhar do idioma (o `.` no pt-BR: `1.234` é mil duzentos e trinta e quatro).
     thousands: char,
+    /// A seta apertada.
+    held: Option<HeldArrow>,
+}
+
+/// A seta do campo que o usuário está segurando.
+struct HeldArrow {
+    up: bool,
+    /// O ponteiro está sobre ela: fora dela, a repetição espera.
+    over: bool,
+    /// Já repetiu: a primeira repetição demora mais, para um clique lento valer um passo só.
+    repeating: bool,
 }
 
 impl Default for NumberBox {
@@ -40,7 +51,7 @@ impl Default for NumberBox {
         edit.filter = Some(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | '-' | '+'));
         edit.silent = true;
         edit.right_inset = SPIN;
-        let mut n = Self { edit, value: 0.0, min: 0.0, max: 100.0, increment: 1.0, decimals: 0, separator: '.', thousands: ',' };
+        let mut n = Self { edit, value: 0.0, min: 0.0, max: 100.0, increment: 1.0, decimals: 0, separator: '.', thousands: ',', held: None };
         n.show();
         n
     }
@@ -138,13 +149,41 @@ impl NumberBox {
         }
     }
 
+    /// A seta em `p` (`true`: a de cima), ou `None` fora delas.
+    fn arrow_at(&self, p: PointF) -> Option<bool> {
+        let b = self.edit.base.bounds();
+        (p.x >= b.width - SPIN && p.x < b.width && p.y >= 0.0 && p.y < b.height).then_some(p.y < b.height / 2.0)
+    }
+
     fn step(&mut self, ctx: &mut EventCtx<'_>, times: f64) {
         let current = self.parse_here(&self.edit.text).unwrap_or(self.value);
         self.set(ctx, current + self.increment * times);
     }
 }
 
+// Segurar uma seta repete o passo, como no `UpDown`.
+impl aylis_core::Timed for NumberBox {
+    fn timer_interval(&self) -> Option<f64> {
+        self.held.as_ref().filter(|h| h.over).map(|h| if h.repeating { 0.08 } else { 0.4 })
+    }
+
+    fn timer(&mut self, ctx: &mut EventCtx<'_>) {
+        let Some(held) = self.held.as_mut() else { return };
+        held.repeating = true;
+        let times = if held.up { 1.0 } else { -1.0 };
+        self.step(ctx, times);
+    }
+}
+
 impl Component for NumberBox {
+    fn timed(&self) -> Option<&dyn aylis_core::Timed> {
+        Some(self)
+    }
+
+    fn timed_mut(&mut self) -> Option<&mut dyn aylis_core::Timed> {
+        Some(self)
+    }
+
     // O `on_change` do valor mudado pelo código leva o mesmo que o do usuário.
     // O `text` só vale ao confirmar: o número é o valor.
     fn change_args(&self, name: &str, _value: &aylis_core::PropValue) -> Option<EventArgs> {
@@ -189,11 +228,31 @@ impl Component for NumberBox {
             let up = event.position.y < self.edit.base.bounds().height / 2.0;
             if !self.edit.read_only {
                 self.step(ctx, if up { 1.0 } else { -1.0 });
+                self.held = Some(HeldArrow { up, over: true, repeating: false });
             }
             ctx.set_handled();
             return;
         }
         self.edit.pointer_down(ctx, event);
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let at = self.arrow_at(event.position);
+        match self.held.as_mut() {
+            Some(held) => held.over = at == Some(held.up),
+            None => self.edit.pointer_move(ctx, event),
+        }
+    }
+
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if self.held.take().is_none() {
+            self.edit.pointer_up(ctx, event);
+        }
+    }
+
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        self.held = None;
+        self.edit.pointer_cancel(ctx);
     }
 
     fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
@@ -236,6 +295,7 @@ impl Component for NumberBox {
     }
 
     fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
+        self.held = None;
         self.commit(ctx);
         self.edit.focus_exit(ctx);
     }

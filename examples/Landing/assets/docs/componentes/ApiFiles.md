@@ -41,9 +41,8 @@ E o handler, um método do form (`self.ApiFiles1` já é um `ApiFiles`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ApiFiles1.path(ui);
-        self.ApiFiles1.set_path(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ApiFiles1: on_show");
     }
 }
 ```

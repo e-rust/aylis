@@ -334,7 +334,7 @@ pub fn catalog(ui: &Ui, features: &[(&str, &str)]) -> String {
         let commands: &[(&str, &str)] = match class.name {
             // O foco do form: quem tem e o próximo/anterior do Tab.
             "Form" => &[("show()", "show:void"), ("close()", "close:bool"), ("focused()", "focused:string"), ("focus_next()", "focus_next:void"), ("focus_prev()", "focus_prev:void")],
-            "OpenDialog" | "SaveDialog" => &[("execute()", "execute:void")],
+            "OpenDialog" | "SaveDialog" | "MessageDialog" => &[("execute()", "execute:void")],
             "VideoPlayer" | "MediaPlayer" => &[
                 ("play()", "media:void"),
                 ("pause()", "media:void"),

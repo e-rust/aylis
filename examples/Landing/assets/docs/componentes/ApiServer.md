@@ -92,12 +92,24 @@ O servidor HTTP da API (console e serviço). Com `active`, atende as rotas de to
 | `metrics_token_env` | Variável do token das métricas | texto | A variável de ambiente com o token de quem lê as métricas pela rede (`Bearer`). |
 | `stats` | Quem vê as estatísticas | um de: `auto`, `local`, `public`, `off` | Quem vê a página das estatísticas. `auto`: com o `metrics_token_env`, quem tem o token; sem ele, só este computador. `public` a abre, sem token, para quem alcança a API: use numa rede de confiança. O `metrics_path` não muda. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `url` | texto | O endereço da API com o `base_path` (vazio: parada). |
+| `docs_url` | texto | O endereço da documentação (vazio: parada ou sem a página). |
+| `stats_url` | texto | O endereço da página das estatísticas (vazio: parada ou sem a página). |
+| `running` | lógico | O servidor está no ar. |
+| `last_error` | texto | A falha da última tentativa de ligar (vazia: nenhuma). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_request` | um pedido foi atendido: o método, o caminho, o status, o tempo e o usuário | — |  |
-| `on_error` | o servidor não ligou (a porta em uso, o segredo que falta, duas rotas iguais), com o motivo | — |  |
+| `on_error` | o servidor não ligou (a porta em uso, o segredo que falta, duas rotas iguais), com o motivo | Ao falhar |  |
 | `on_block` | — | — |  |
 
 ## Em código
@@ -113,8 +125,10 @@ E o handler, um método do form (`self.ApiServer1` já é um `ApiServer`):
 ```rust
 impl FrmPrincipal {
     pub fn api_server1_request(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ApiServer1.active(ui);
-        self.ApiServer1.set_active(ui, !atual);
+        let url = self.ApiServer1.url(ui);
+        let docs_url = self.ApiServer1.docs_url(ui);
+        let stats_url = self.ApiServer1.stats_url(ui);
+        println!("url: {url}, docs_url: {docs_url}, stats_url: {stats_url}");
     }
 }
 ```

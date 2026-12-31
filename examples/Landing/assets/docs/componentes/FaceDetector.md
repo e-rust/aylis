@@ -25,8 +25,8 @@ Acha rostos: a posição, a inclinação da cabeça e, se pedido, os pontos, os 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_detected` | — | — |  |
-| `on_error` | — | — |  |
+| `on_detected` | a análise da imagem terminou, com os rostos achados | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -40,9 +40,8 @@ E o handler, um método do form (`self.FaceDetector1` já é um `FaceDetector`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn face_detector1_detected(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FaceDetector1.landmarks(ui);
-        self.FaceDetector1.set_landmarks(ui, !atual);
+    pub fn face_detector1_detected(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FaceDetector1: on_detected");
     }
 }
 ```

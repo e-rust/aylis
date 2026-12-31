@@ -100,3 +100,24 @@ fn rotation_still_hits_the_figure() {
     assert_eq!(at(&ui, form, 120.0, 150.0), Some(back));
     assert_eq!(at(&ui, form, 150.0, 120.0), Some(line));
 }
+
+/// A linha e o arco não têm o que preencher: o `fill` não aparece no Object Inspector nem vai para
+/// o JSON, e o form que o tem gravado continua abrindo.
+#[test]
+fn an_open_shape_does_not_offer_the_fill() {
+    let json = r##"{"aylis": 1, "root": {"class": "Form", "name": "frm", "children": [
+        {"class": "Line", "name": "a", "fill": "#ff0000", "stroke": "#00ff00"},
+        {"class": "Arc", "name": "b", "fill": "#ff0000"},
+        {"class": "Pie", "name": "c", "fill": "#ff0000"}]}}"##;
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = aylis_json::load(&mut ui, json, None).expect("o form antigo abre");
+    let offered = |ui: &Ui, name: &str| {
+        let id = ui.find_path(&format!("frm.{name}")).unwrap();
+        ui.prop_infos(id).iter().any(|p| p.name == "fill" && !p.runtime)
+    };
+    assert_eq!([offered(&ui, "a"), offered(&ui, "b"), offered(&ui, "c")], [false, false, true]);
+    let saved = aylis_json::save(&ui, form).unwrap();
+    assert_eq!(saved.matches("\"fill\"").count(), 1, "{saved}");
+    assert!(saved.contains("\"stroke\""), "{saved}");
+}

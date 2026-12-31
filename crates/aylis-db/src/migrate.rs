@@ -27,7 +27,7 @@ impl DbMigration {
     /// o outro, `0001_clientes.postgres.sql`. Os de outro banco ficam de fora, e os que não são `.sql`
     /// também.
     pub fn from_files(files: impl IntoIterator<Item = (String, String)>, dialect: &str) -> Result<Vec<DbMigration>, String> {
-        const BANKS: [&str; 4] = ["postgres", "mysql", "sqlserver", "sqlite"];
+        const BANKS: [&str; 6] = ["postgres", "mysql", "sqlserver", "sqlite", "firebird", "oracle"];
         let mut found: BTreeMap<i64, (bool, DbMigration)> = BTreeMap::new();
         for (name, sql) in files {
             let Some(stem) = name.strip_suffix(".sql").filter(|s| !s.contains(['/', '\\'])) else { continue };
@@ -76,59 +76,94 @@ impl DbPool {
     /// Roda os scripts que faltam neste banco, na ordem, e devolve os nomes deles. Com várias cópias do
     /// programa ligando juntas, uma faz e as outras esperam.
     ///
-    /// Cada script vai numa transação: se falhar, o banco fica como antes dele. No MySQL, que confirma
-    /// sozinho cada `create` e `alter`, o que falhou no meio fica marcado, e é preciso consertar à mão.
+    /// Cada script vai numa transação: se falhar, o banco fica como antes dele. No MySQL, no Firebird e no
+    /// Oracle, em que cada `create` e `alter` é confirmado sozinho, o que falhou no meio fica marcado, e é
+    /// preciso consertar à mão.
     pub fn migrate(&self, migrations: &[DbMigration]) -> Result<Vec<String>, DbError> {
         if migrations.is_empty() {
             return Ok(Vec::new());
         }
         // Uma conexão própria, sem o prazo dos comandos: criar um índice pode levar minutos. Ela fecha no
         // fim, e a trava vai junto.
-        let pool = self.unlimited();
+        let pool = self.single(Duration::ZERO);
         let db = pool.connect()?;
-        lock(&db)?;
-        let key = if db.dialect() == "mysql" { "varchar(200) character set utf8mb4" } else { "varchar(200)" };
-        let now = match db.dialect() {
-            "sqlserver" => "datetime2 default sysutcdatetime()",
-            "mysql" => "datetime default current_timestamp",
-            _ => "timestamp default current_timestamp",
-        };
-        if db.query("select version from aylis_migrations where 1 = 0", &[]).is_err() {
-            let made = db.script(&format!("create table aylis_migrations (version bigint not null primary key, name {key} not null, mark varchar(40) not null, done int not null, applied_at {now})"));
-            // No SQLite não há trava: outra cópia pode ter criado agora.
-            if made.is_err() {
-                db.query("select version from aylis_migrations where 1 = 0", &[]).map_err(|_| made.unwrap_err())?;
-            }
+        if !matches!(db.dialect(), "firebird" | "oracle") {
+            lock(&db)?;
+            return run_missing(&db, migrations);
         }
-        let applied: BTreeMap<i64, (String, String, i64)> =
-            db.query_as::<(i64, String, String, i64)>("select version, name, mark, done from aylis_migrations", &[])?.into_iter().map(|(v, n, m, d)| (v, (n, m, d))).collect();
-        if let Some((v, (name, ..))) = applied.iter().find(|(_, (_, _, done))| *done == 0) {
-            return Err(wrong(format!("o script {name} parou no meio da última vez: confira o banco, termine ou desfaça o que ele fez e, na tabela aylis_migrations, ponha done = 1 ou apague a linha da versão {v}")));
-        }
-        let last = applied.keys().next_back().copied().unwrap_or(0);
-        let mut ran = Vec::new();
-        for m in migrations {
-            match applied.get(&m.version) {
-                Some((_, mark, _)) if *mark == m.mark() => continue,
-                Some((name, ..)) => return Err(wrong(format!("o script {name} já rodou neste banco e mudou depois: desfaça a mudança e escreva outra versão"))),
-                None if m.version < last => return Err(wrong(format!("o script {} é mais velho que o último que rodou neste banco ({last}): dê a ele um número maior", m.name))),
-                None => {}
-            }
-            let failed = |e: DbError| DbError { message: format!("o script {} falhou: {}", m.name, e.message), statement: String::new(), ..e };
-            if apply(&db, m).map_err(failed)? {
-                ran.push(m.name.clone());
-            }
-        }
-        Ok(ran)
+        // Estes não têm uma trava da conexão para qualquer usuário: outra conexão deixa uma linha sem
+        // confirmar numa tabela só disto, e quem tentar a mesma linha espera. A tabela fica sempre vazia.
+        create(&db, "aylis_migrations_lock", "id int not null primary key")?;
+        let waiting = self.single(WAIT);
+        let holder = waiting.connect()?;
+        let mut done = None;
+        let held: Result<(), DbError> = holder.transaction(|h| {
+            h.execute("insert into aylis_migrations_lock (id) values (1)", &[])?;
+            done = Some(run_missing(&db, migrations));
+            Err(DbError::default())
+        });
+        done.unwrap_or_else(|| Err(held.err().map(|e| if matches!(e.kind, DbErrorKind::Timeout | DbErrorKind::Conflict) { busy() } else { e }).unwrap_or_default()))
     }
+}
+
+/// Cria uma tabela destas, se faltar. Outra cópia pode criá-la ao mesmo tempo.
+fn create(db: &Db, name: &str, columns: &str) -> Result<(), DbError> {
+    let exists = || db.query(&format!("select 1 from {name} where 1 = 0"), &[]).map(|_| ());
+    if exists().is_ok() {
+        return Ok(());
+    }
+    let mut made = Ok(());
+    for tried in 0..10 {
+        made = db.script(&format!("create table {name} ({columns})"));
+        if made.is_ok() || exists().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(20 * tried));
+    }
+    made
+}
+
+fn run_missing(db: &Db, migrations: &[DbMigration]) -> Result<Vec<String>, DbError> {
+    let (number, key, now) = match db.dialect() {
+        "sqlserver" => ("bigint", "varchar(200)", "datetime2 default sysutcdatetime()"),
+        "mysql" => ("bigint", "varchar(200) character set utf8mb4", "datetime default current_timestamp"),
+        "oracle" => ("number(19)", "varchar2(200 char)", "timestamp default current_timestamp"),
+        _ => ("bigint", "varchar(200)", "timestamp default current_timestamp"),
+    };
+    create(db, "aylis_migrations", &format!("version {number} not null primary key, name {key} not null, mark varchar(40) not null, done int not null, applied_at {now}"))?;
+    let applied: BTreeMap<i64, (String, String, i64)> =
+        db.query_as::<(i64, String, String, i64)>("select version, name, mark, done from aylis_migrations", &[])?.into_iter().map(|(v, n, m, d)| (v, (n, m, d))).collect();
+    if let Some((v, (name, ..))) = applied.iter().find(|(_, (_, _, done))| *done == 0) {
+        return Err(wrong(format!("o script {name} parou no meio da última vez: confira o banco, termine ou desfaça o que ele fez e, na tabela aylis_migrations, ponha done = 1 ou apague a linha da versão {v}")));
+    }
+    let last = applied.keys().next_back().copied().unwrap_or(0);
+    let mut ran = Vec::new();
+    for m in migrations {
+        match applied.get(&m.version) {
+            Some((_, mark, _)) if *mark == m.mark() => continue,
+            Some((name, ..)) => return Err(wrong(format!("o script {name} já rodou neste banco e mudou depois: desfaça a mudança e escreva outra versão"))),
+            None if m.version < last => return Err(wrong(format!("o script {} é mais velho que o último que rodou neste banco ({last}): dê a ele um número maior", m.name))),
+            None => {}
+        }
+        let failed = |e: DbError| DbError { message: format!("o script {} falhou: {}", m.name, e.message), statement: String::new(), ..e };
+        if apply(db, m).map_err(failed)? {
+            ran.push(m.name.clone());
+        }
+    }
+    Ok(ran)
+}
+
+fn busy() -> DbError {
+    DbError::new(DbErrorKind::Busy, "outra cópia do programa está atualizando o banco há mais de 10 minutos")
 }
 
 /// `false`: outra cópia já tinha feito.
 fn apply(db: &Db, m: &DbMigration) -> Result<bool, DbError> {
     let add = |db: &Db, done: i32| db.execute("insert into aylis_migrations (version, name, mark, done) values (:version, :name, :mark, :done)", &[("version", &m.version), ("name", &m.name), ("mark", &m.mark()), ("done", &done)]);
-    if m.alone() || db.dialect() == "mysql" {
+    let sql = m.sql.trim_start_matches('\u{feff}');
+    if m.alone() || matches!(db.dialect(), "mysql" | "firebird" | "oracle") {
         add(db, 0)?;
-        db.script(&m.sql)?;
+        db.script(sql)?;
         db.execute("update aylis_migrations set done = 1 where version = :version", &[("version", &m.version)])?;
         return Ok(true);
     }
@@ -136,7 +171,7 @@ fn apply(db: &Db, m: &DbMigration) -> Result<bool, DbError> {
         if db.value::<i64>("select count(*) from aylis_migrations where version = :version", &[("version", &m.version)])? > 0 {
             return Ok(false);
         }
-        db.script(m.sql.trim_start_matches('\u{feff}'))?;
+        db.script(sql)?;
         add(db, 1)?;
         Ok(true)
     })
@@ -154,7 +189,7 @@ fn lock(db: &Db) -> Result<(), DbError> {
     let began = Instant::now();
     while db.value::<Option<i64>>(sql, &[])? != Some(1) {
         if began.elapsed() > WAIT {
-            return Err(DbError::new(DbErrorKind::Busy, "outra cópia do programa está atualizando o banco há mais de 10 minutos"));
+            return Err(busy());
         }
         std::thread::sleep(Duration::from_millis(300));
     }

@@ -14,6 +14,14 @@ Observa a pasta `path` (com as de dentro, se `recursive`) enquanto `enabled`, e 
 | `recursive` | Incluir subpastas | lógico | Observa também as pastas de dentro. |
 | `enabled` | Habilitado | lógico | Observando; desligado, não gasta nada. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `active` | lógico | Está observando de verdade. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -33,8 +41,8 @@ E o handler, um método do form (`self.FolderWatcher1` já é um `FolderWatcher`
 ```rust
 impl FrmPrincipal {
     pub fn folder_watcher1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FolderWatcher1.path(ui);
-        self.FolderWatcher1.set_path(ui, format!("{atual}!"));
+        let active = self.FolderWatcher1.active(ui);
+        println!("active: {active}");
     }
 }
 ```

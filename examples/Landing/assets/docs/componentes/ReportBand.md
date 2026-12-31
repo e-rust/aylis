@@ -37,9 +37,8 @@ E o handler, um método do form (`self.ReportBand1` já é um `ReportBand`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ReportBand1.group_field(ui);
-        self.ReportBand1.set_group_field(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ReportBand1: on_show");
     }
 }
 ```

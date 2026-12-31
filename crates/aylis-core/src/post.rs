@@ -21,7 +21,7 @@
 //! frente do mouse e do teclado: a entrada parava de chegar.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::ui::Ui;
@@ -32,12 +32,31 @@ pub type Job = Box<dyn FnOnce(&mut Ui) + Send>;
 /// Acorda a interface (vem da plataforma; pode ser chamada de qualquer thread).
 pub type WakeFn = Arc<dyn Fn() + Send + Sync>;
 
+/// Um acorde pendente há mais que isto (ms) se perdeu, ou a tela está ocupada: pedir outro custa uma
+/// mensagem por segundo e, no primeiro caso, traz a tela de volta. Sem isso, um acorde perdido calava
+/// as outras threads para sempre (a IDE sem responder ao MCP, 29/12).
+const WAKE_LOST: u64 = 1000;
+
+/// Os milissegundos desde o primeiro uso. Na web não há acorde perdido (nem `Instant`): sempre 0.
+fn now_ms() -> u64 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+    }
+    #[cfg(target_arch = "wasm32")]
+    0
+}
+
 #[derive(Default)]
 pub(crate) struct PostQueue {
     jobs: Mutex<VecDeque<Job>>,
     wake: Mutex<Option<WakeFn>>,
     /// Já pediu para acordar e o `process_posted` ainda não rodou: não pede de novo.
     wake_pending: AtomicBool,
+    /// Quando pediu (em ms, [`now_ms`]). O sistema pode perder um acorde (a fila de mensagens do
+    /// Windows cheia): passado o [`WAKE_LOST`], o próximo pedido acorda de novo.
+    woke_at: AtomicU64,
     /// Os controles com quadro novo vindo de outra thread ([`Poster::frame_ready`]), lidos pela
     /// tela uma vez por quadro dela ([`Ui::take_ready_frames`]).
     frames: Mutex<Vec<crate::ComponentId>>,
@@ -80,11 +99,13 @@ impl Poster {
     /// Só acorda a interface (ela repinta se algo mudou, e roda o que estiver agendado).
     ///
     /// Um acorde pendente vale por todos até o [`Ui::process_posted`]: só o primeiro chama a
-    /// função da plataforma.
+    /// função da plataforma. Se ele não foi atendido em um segundo, o próximo chama de novo.
     pub fn wake(&self) {
-        if self.0.wake_pending.swap(true, Ordering::SeqCst) {
+        let now = now_ms();
+        if self.0.wake_pending.swap(true, Ordering::SeqCst) && now.saturating_sub(self.0.woke_at.load(Ordering::SeqCst)) < WAKE_LOST {
             return;
         }
+        self.0.woke_at.store(now, Ordering::SeqCst);
         let wake = self.0.wake.lock().ok().and_then(|w| w.clone());
         match wake {
             Some(wake) => wake(),
@@ -203,6 +224,26 @@ impl Ui {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+
+    /// O acorde que o sistema perdeu: os `post` seguintes esperam por ele só um segundo.
+    #[test]
+    fn a_lost_wake_is_asked_again() {
+        let mut ui = Ui::new();
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let counter = wakes.clone();
+        ui.set_wake(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        let poster = ui.poster();
+        poster.post(|_| {});
+        poster.post(|_| {});
+        assert_eq!(wakes.load(Ordering::SeqCst), 1);
+        std::thread::sleep(std::time::Duration::from_millis(WAKE_LOST + 50));
+        poster.post(|_| {});
+        poster.post(|_| {});
+        assert_eq!(wakes.load(Ordering::SeqCst), 2);
+        assert_eq!(ui.process_posted(), 4);
+    }
 
     /// Muitos `post` (de várias threads) acordam a interface uma vez só até o `process_posted`;
     /// depois dele, o próximo `post` acorda de novo.

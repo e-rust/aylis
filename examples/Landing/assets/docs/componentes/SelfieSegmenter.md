@@ -20,8 +20,8 @@ Separa as pessoas do fundo: o recorte (com o fundo transparente) fica em `cutout
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_segmented` | — | — |  |
-| `on_error` | — | — |  |
+| `on_segmented` | a pessoa foi separada do fundo, com a máscara | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,9 +35,8 @@ E o handler, um método do form (`self.SelfieSegmenter1` já é um `SelfieSegmen
 
 ```rust
 impl FrmPrincipal {
-    pub fn selfie_segmenter1_segmented(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SelfieSegmenter1.tracking(ui);
-        self.SelfieSegmenter1.set_tracking(ui, !atual);
+    pub fn selfie_segmenter1_segmented(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SelfieSegmenter1: on_segmented");
     }
 }
 ```

@@ -2,7 +2,7 @@
 
 ![SevenSegment](img/SevenSegment.png)
 
-Mostrador de 7 segmentos (números, `-`, `.` e algumas letras).
+Mostrador de 7 segmentos (números, `-`, `.`, `:` e algumas letras). O ponto e os dois-pontos (`12:30`) ficam entre os dígitos, sem ocupar o lugar de um. O `b` e o `d` minúsculos têm o desenho deles, que não se confunde com o 8 e o 0.
 
 **Paleta:** Industrial · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 

@@ -145,7 +145,7 @@ fn the_clipboard_component_copies_and_pastes_files_by_name() {
     let (mut ui, form) = scene();
     let clip = ui.create("Clipboard", Some(form)).unwrap();
     let paths = if cfg!(windows) { ["C:/dados/a b.txt", "C:/dados/relatório.pdf"] } else { ["/dados/a b.txt", "/dados/relatório.pdf"] };
-    let copied = ui.invoke(clip, "copy_files", &[PropValue::from(paths.join(";"))]).unwrap();
+    let copied = ui.invoke(clip, "copy_files", &[PropValue::from(paths)]).unwrap();
     assert_eq!(copied, PropValue::Bool(true));
     assert_eq!(clipboard::files(&mut ui).len(), 2);
     let pasted = ui.invoke(clip, "paste_files", &[]).unwrap();

@@ -1490,4 +1490,52 @@ mod tests {
         assert!(out.join(&p.out_name).is_file(), "o instalador: {log}");
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    /// A atualização de ponta a ponta, com os argumentos do `Updater`: a versão 2 por cima da 1,
+    /// em silêncio, e o app volta aberto uma vez. Só para este usuário (sem UAC), numa pasta
+    /// temporária, e desinstala no fim.
+    #[test]
+    #[ignore = "instala e desinstala um app de verdade (só para este usuário)"]
+    fn the_inno_update_reopens_the_app() {
+        let iscc = iscc().expect("o Inno Setup");
+        let base = std::env::temp_dir().join(format!("aylis_relaunch_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let (installed, opened) = (base.join("app"), base.join("abriu.txt"));
+        let mut project = aylis_project::create(&base.join("proj"), "Sonda Relaunch").unwrap();
+        project.publish.windows.run_after_install = false;
+        let run = |program: &Path, args: &[String]| {
+            let status = Command::new(program).args(args).status().unwrap();
+            assert!(status.success(), "{} {args:?}: {status}", program.display());
+        };
+        let install = |version: u32, project: &Project, relaunch: bool| {
+            let (source, exe) = (base.join("main.rs"), base.join(format!("v{version}.exe")));
+            let code = format!("use std::io::Write;\nfn main() {{ writeln!(std::fs::OpenOptions::new().create(true).append(true).open({:?}).unwrap(), \"{version}\").unwrap(); }}\n", opened.display().to_string());
+            std::fs::write(&source, code).unwrap();
+            run(Path::new("rustc"), &["-o".into(), exe.display().to_string(), source.display().to_string()]);
+            let out = base.join(format!("out{version}"));
+            std::fs::create_dir_all(&out).unwrap();
+            let plan = Plan::new(project, &exe, &[]);
+            let script = base.join("instalador.iss");
+            std::fs::write(&script, format!("\u{feff}{}", inno_script(&plan, &out, "6F1D2C3B-0000-4000-8000-0000000000AA"))).unwrap();
+            run(&iscc, &["/Qp".into(), script.display().to_string()]);
+            let mut args: Vec<String> = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"].map(String::from).to_vec();
+            if relaunch {
+                args.push("/RELAUNCH".into());
+            }
+            args.push(format!("/DIR={}", installed.display()));
+            run(&out.join(&plan.out_name), &args);
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        };
+        install(1, &project, false);
+        let first = std::fs::read_to_string(&opened).unwrap_or_default();
+        project.publish.version = "2.0.0".into();
+        install(2, &project, true);
+        let second = std::fs::read_to_string(&opened).unwrap_or_default();
+        run(&installed.join("unins000.exe"), &["/VERYSILENT".into(), "/SUPPRESSMSGBOXES".into(), "/NORESTART".into()]);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let left = installed.join("unins000.exe").exists();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!((first.as_str(), second.trim(), left), ("", "2", false), "só a atualização abre o app, uma vez, já na versão nova");
+    }
 }

@@ -42,9 +42,8 @@ E o handler, um método do form (`self.EventInterceptor1` já é um `EventInterc
 
 ```rust
 impl FrmPrincipal {
-    pub fn event_interceptor1_intercept(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EventInterceptor1.enabled(ui);
-        self.EventInterceptor1.set_enabled(ui, !atual);
+    pub fn event_interceptor1_intercept(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("EventInterceptor1: on_intercept");
     }
 }
 ```

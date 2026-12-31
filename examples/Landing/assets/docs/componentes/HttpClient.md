@@ -23,13 +23,21 @@ Um cliente HTTP (componente não visual). `base_url` é o começo dos endereços
 | `proxy_url` | Endereço do proxy | texto | O endereço do proxy do `proxy: custom` (`http://10.0.0.1:3128`; com `usuário:senha@` se ele pedir). |
 | `provider` | Provedor | componente | O provedor (vazio: o do Aylis). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `busy` | lógico | Há pedidos esperando resposta. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_response` | — | — |  |
-| `on_error` | — | — |  |
-| `on_progress` | — | — |  |
+| `on_response` | a resposta chegou inteira (também a de erro do servidor: confira o status) | — |  |
+| `on_error` | o pedido não chegou ao servidor ou a resposta não veio (sem rede, o prazo), com o motivo | Ao falhar |  |
+| `on_progress` | o andamento mudou | — |  |
 
 ## Em código
 
@@ -44,8 +52,8 @@ E o handler, um método do form (`self.HttpClient1` já é um `HttpClient`):
 ```rust
 impl FrmPrincipal {
     pub fn http_client1_response(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.HttpClient1.base_url(ui);
-        self.HttpClient1.set_base_url(ui, format!("{atual}!"));
+        let busy = self.HttpClient1.busy(ui);
+        println!("busy: {busy}");
     }
 }
 ```

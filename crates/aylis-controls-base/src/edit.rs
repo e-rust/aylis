@@ -125,6 +125,10 @@ pub struct Edit {
     /// Celular: a faixa de sugestões e a correção automática do teclado do sistema
     /// (desligue em códigos, logins, identificadores).
     pub keyboard_suggestions: bool,
+    /// O que o campo guarda, para o gerenciador de senhas do celular oferecer preencher e guardar:
+    /// `username` e `password` no login, `new_password` no cadastro e na troca, `one_time_code` no
+    /// código por mensagem. Padrão `none`: nada é oferecido, também num campo de senha.
+    pub content_type: aylis_core::autofill::ContentType,
     /// Os tipos de imagem que o teclado do celular pode mandar (`image/gif`, `image/png`), com o
     /// `on_keyboard_image` ligado; vazio: PNG, JPEG, GIF e WebP.
     pub keyboard_image_types: Vec<String>,
@@ -247,6 +251,7 @@ impl Default for Edit {
             language: String::new(),
             spell_provider: None,
             keyboard_suggestions: true,
+            content_type: Default::default(),
             keyboard_image_types: Vec::new(),
             text_menu: true,
             caret_color: None,
@@ -470,6 +475,9 @@ impl Edit {
         let style = self.text_style.borrow().clone();
         let display = self.display();
         let target = x - self.text_left.get() + self.scroll.get();
+        if let Some(line) = ctx.ui.bidi_line(&display, &style, 0) {
+            return line.index_at(target);
+        }
         let width = |n: usize| ctx.ui.measure_text(&display[..byte_index(&display, n)], &style).width;
         // Busca binária: as larguras dos prefixos crescem com o número de caracteres.
         let (mut lo, mut hi) = (0usize, self.len());
@@ -689,7 +697,7 @@ impl Edit {
         crate::text_menu::add_text_items(ctx.ui, menu, ctx.id, what, Self::menu_closed);
         // No toque, embaixo das alças (o dedo não cobre o menu nem o texto); no mouse, no clique.
         let at = if touch {
-            let x = if self.has_selection() { self.x_of(ctx, self.selection().0) } else { at.x };
+            let x = if self.has_selection() { self.x_of(ctx.ui, self.selection().0) } else { at.x };
             PointF::new(x, self.line_bottom.get() + crate::text_menu::BELOW_HANDLES)
         } else {
             at
@@ -728,10 +736,32 @@ impl Edit {
     }
 
     /// Onde fica (x local) o começo do caractere `n`, como na última pintura.
-    fn x_of(&self, ctx: &EventCtx<'_>, n: usize) -> f32 {
+    fn x_of(&self, ui: &Ui, n: usize) -> f32 {
         let style = self.text_style.borrow().clone();
         let display = self.display();
-        self.text_left.get() - self.scroll.get() + ctx.ui.measure_text(&display[..byte_index(&display, n)], &style).width
+        let x = match ui.bidi_line(&display, &style, 0) {
+            Some(line) => line.x_of(n),
+            None => ui.measure_text(&display[..byte_index(&display, n)], &style).width,
+        };
+        self.text_left.get() - self.scroll.get() + x
+    }
+
+    /// Para onde a seta leva o cursor num campo com hebraico ou árabe: para o lado dela na tela,
+    /// que no texto pode ser para trás. `None`: o texto comum, em que a direita é sempre a frente.
+    fn bidi_arrow(&self, ui: &Ui, right: bool, word: bool, extend: bool) -> Option<usize> {
+        let line = ui.bidi_line(&self.display(), &self.text_style.borrow(), 0)?;
+        if self.has_selection() && !extend {
+            // A ponta da seleção que está do lado da seta.
+            let (a, b) = self.selection();
+            return Some(if (line.x_of(a) <= line.x_of(b)) == right { b } else { a });
+        }
+        if word {
+            return line.rtl_at(self.caret).then(|| if right { self.prev_word(self.caret) } else { self.next_word(self.caret) });
+        }
+        Some(match line.step(self.caret, right) {
+            aylis_core::bidi::Step::To(index) => index,
+            _ => self.caret,
+        })
     }
 
     /// Troca o trecho `start..end` (bytes) por `text` (a correção escolhida no menu).
@@ -1013,10 +1043,8 @@ pub(crate) fn paint_preedit(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, caret: 
 /// O cursor de texto (o menu de contexto pela tecla Menu abre embaixo dele).
 impl aylis_core::TextCaret for Edit {
     fn caret_rect(&self, ui: &aylis_core::Ui) -> Option<RectF> {
-        let style = self.text_style.borrow().clone();
-        let display = self.display();
-        let x = self.text_left.get() - self.scroll.get() + ui.measure_text(&display[..byte_index(&display, self.caret)], &style).width;
-        let height = (style.font.size * 1.4).max(1.0);
+        let x = self.x_of(ui, self.caret);
+        let height = (self.text_style.borrow().font.size * 1.4).max(1.0);
         let bottom = if self.line_bottom.get() > 0.0 { self.line_bottom.get() } else { self.base.bounds().height };
         Some(RectF::new(x, (bottom - height).max(0.0), 1.0, height.min(bottom.max(1.0))))
     }
@@ -1090,6 +1118,7 @@ impl Component for Edit {
         language: String => "Behavior",
         spell_provider: Option<ComponentId> => "Behavior",
         keyboard_suggestions: bool => "Behavior",
+        content_type: aylis_core::autofill::ContentType => "Behavior",
         keyboard_image_types: Vec<String> => "Behavior",
         text_menu: bool => "Behavior",
         caret_color: Option<Color> => "Caret",
@@ -1166,7 +1195,9 @@ impl Component for Edit {
         let mut changed = false;
         match event.key {
             Key::Left => {
-                let to = if self.has_selection() && !shift {
+                let to = if let Some(to) = self.bidi_arrow(ctx.ui, false, ctrl, shift) {
+                    to
+                } else if self.has_selection() && !shift {
                     self.selection().0
                 } else if ctrl {
                     self.prev_word(self.caret)
@@ -1176,7 +1207,9 @@ impl Component for Edit {
                 self.move_to(to, shift);
             }
             Key::Right => {
-                let to = if self.has_selection() && !shift {
+                let to = if let Some(to) = self.bidi_arrow(ctx.ui, true, ctrl, shift) {
+                    to
+                } else if self.has_selection() && !shift {
                     self.selection().1
                 } else if ctrl {
                     self.next_word(self.caret)
@@ -1502,12 +1535,21 @@ impl Component for Edit {
         // seleção à vista, sem o cursor.
         let focused = ctx.state.focused || self.menu_open;
         let display = self.display();
-        let width_of = |canvas: &mut dyn Canvas, n: usize| {
-            canvas.measure_text(&display[..byte_index(&display, n)], &style).width
+        // Com hebraico ou árabe, o lugar de cada letra vem do serviço de texto; no resto, é a
+        // largura do começo do texto (e nada a mais é medido).
+        let bidi = ctx.ui.bidi_line(&display, &style, 0);
+        let width_of = |canvas: &mut dyn Canvas, n: usize| match &bidi {
+            Some(line) => line.x_of(n),
+            None => canvas.measure_text(&display[..byte_index(&display, n)], &style).width,
+        };
+        // Os pedaços da linha que os caracteres de `a` a `b` ocupam (um só, no texto comum).
+        let spans_of = |canvas: &mut dyn Canvas, a: usize, b: usize| match &bidi {
+            Some(line) => line.spans(a, b),
+            None => vec![(width_of(canvas, a), width_of(canvas, b))],
         };
 
         // Rola na horizontal para manter o cursor visível.
-        let total = width_of(canvas, self.len());
+        let total = canvas.measure_text(&display, &style).width;
         let caret_x = width_of(canvas, self.caret);
         let mut scroll = self.scroll.get();
         // Fora da edição o texto aparece do começo (com "…"): o clique que dá o foco
@@ -1549,13 +1591,14 @@ impl Component for Edit {
         // repintaria o que saiu dela).
         let clip = inner.inflate(1.0);
         canvas.clip_rect(if self.plain { clip.intersect(boxr).unwrap_or(inner) } else { clip });
-        let mut selected_rect = None;
+        let mut selected_rects = Vec::new();
         if focused && self.has_selection() {
             let (start, end) = self.selection();
-            let (x1, x2) = (width_of(canvas, start), width_of(canvas, end));
-            let rect = RectF::new(origin + x1, line_y + 1.0, x2 - x1, (line_height - 2.0).max(0.0));
-            canvas.fill_rect(rect, s.radius.min(2.0), &Brush::Solid(selection_color(ctx.theme.color("selection"), see_through)));
-            selected_rect = Some(rect);
+            for (x1, x2) in spans_of(canvas, start, end) {
+                let rect = RectF::new(origin + x1, line_y + 1.0, x2 - x1, (line_height - 2.0).max(0.0));
+                canvas.fill_rect(rect, s.radius.min(2.0), &Brush::Solid(selection_color(ctx.theme.color("selection"), see_through)));
+                selected_rects.push(rect);
+            }
         }
         let mut shown = style.clone();
         shown.h_align = self.h_align;
@@ -1576,20 +1619,25 @@ impl Component for Edit {
             canvas.draw_text(&display, RectF::new(origin, inner.y, total + 8.0, inner.height), &shown);
             // Tema com a cor do texto selecionado (o branco sobre o azul do Win32): o trecho
             // selecionado de novo, nessa cor.
-            if let (Some(rect), Some(&color)) = (selected_rect.filter(|_| !see_through), ctx.theme.colors.get("selection_text")) {
-                canvas.save();
-                canvas.clip_rect(rect);
-                let mut sel = shown.clone();
-                sel.color = color;
-                canvas.draw_text(&display, RectF::new(origin, inner.y, total + 8.0, inner.height), &sel);
-                canvas.restore();
+            if let Some(&color) = ctx.theme.colors.get("selection_text").filter(|_| !see_through) {
+                for &rect in &selected_rects {
+                    canvas.save();
+                    canvas.clip_rect(rect);
+                    let mut sel = shown.clone();
+                    sel.color = color;
+                    canvas.draw_text(&display, RectF::new(origin, inner.y, total + 8.0, inner.height), &sel);
+                    canvas.restore();
+                }
             }
             // A palavra sugerida, apagada, depois do cursor.
             if !self.completion.is_empty() {
                 let mut ghost = shown.clone();
                 ghost.color = ctx.theme.color("text_muted");
                 let w = canvas.measure_text(&self.completion, &ghost).width + 8.0;
-                canvas.draw_text(&self.completion, RectF::new(origin + caret_x, inner.y, w, inner.height), &ghost);
+                // No hebraico, o cursor do fim está no começo da linha: a sugestão fica depois do
+                // texto, sem cobrir as letras.
+                let after = if bidi.is_some() { total } else { caret_x };
+                canvas.draw_text(&self.completion, RectF::new(origin + after, inner.y, w, inner.height), &ghost);
             }
         }
         // Palavras erradas: o sublinhado ondulado (medido como o texto).
@@ -1601,8 +1649,9 @@ impl Component for Edit {
                     continue;
                 }
                 let (a, b) = (self.text[..start].chars().count(), self.text[..end].chars().count());
-                let (x1, x2) = (origin + width_of(canvas, a), origin + width_of(canvas, b));
-                draw_wave(canvas, x1, x2, y, &wave);
+                for (x1, x2) in spans_of(canvas, a, b) {
+                    draw_wave(canvas, origin + x1, origin + x2, y, &wave);
+                }
             }
         }
         if ctx.state.focused && !ctx.state.disabled {
@@ -1616,7 +1665,9 @@ impl Component for Edit {
                 let char_w = next_char.map_or(style.font.size * 0.55, |c| canvas.measure_text(&c, &style).width);
                 let color = self.caret_color.unwrap_or(style.color);
                 let halo = see_through.then(|| caret_halo(ctx.theme, color));
-                draw_caret(canvas, self.caret_style, origin + caret_x, line_y + 2.0, line_height - 4.0, char_w, self.caret_width, color, halo);
+                // O bloco e o sublinhado cobrem o caractere, que no hebraico está à esquerda.
+                let back = if self.caret_style != CaretStyle::Line && bidi.as_ref().is_some_and(|l| l.rtl_at(self.caret)) { char_w } else { 0.0 };
+                draw_caret(canvas, self.caret_style, origin + caret_x - back, line_y + 2.0, line_height - 4.0, char_w, self.caret_width, color, halo);
             }
             if blink > 0.0 {
                 let next = if visible { blink / 2.0 - phase } else { blink - phase };

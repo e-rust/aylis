@@ -14,6 +14,12 @@ Linha do tempo (o `v-timeline`): `items` é a lista de registros `TIMELINE_ITEM`
 |---|---|---|---|
 | `item_height` | Altura do item | número | A altura de cada evento na linha, em pontos. |
 
+### Comportamento
+
+| Propriedade | No Object Inspector | Tipo | O que faz |
+|---|---|---|---|
+| `scrollable` | Rolável | lógico | Com mais eventos que a altura, a linha do tempo rola (a roda, o dedo e, com o foco, as setas, PageUp, PageDown, Home e End). Desligado, os que passam ficam fora da vista. |
+
 ### Dados
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
@@ -32,9 +38,8 @@ E o handler, um método do form (`self.Timeline1` já é um `Timeline`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Timeline1.item_height(ui);
-        self.Timeline1.set_item_height(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Timeline1: on_show");
     }
 }
 ```

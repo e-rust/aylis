@@ -209,6 +209,8 @@ struct Session {
     lines: Lines,
     run: u32,
     dev: Option<Arc<DevServer>>,
+    /// A janela da pergunta "Confiar neste projeto?", aberta uma vez.
+    trust_window: Option<std::process::Child>,
 }
 
 impl Session {
@@ -225,6 +227,7 @@ impl Session {
             lines: Lines::default(),
             run: 0,
             dev: None,
+            trust_window: None,
         })
     }
 
@@ -590,10 +593,30 @@ impl Session {
 
     // -- compilar e executar --
 
+    /// O projeto não é confiável: abre a pergunta para o usuário, uma por vez, e diz ao agente o que
+    /// fazer. Recusada, não abre de novo: quem mudar de ideia confia pela IDE.
+    fn ask_trust(&mut self) -> String {
+        let waiting = "abri uma janela com a pergunta \"Confiar neste projeto?\": peça ao usuário para responder nela (o MCP não confirma) e chame de novo";
+        let state = match &mut self.trust_window {
+            None => match crate::mcp::open_trust_window(&self.project.path) {
+                Ok(child) => {
+                    self.trust_window = Some(child);
+                    waiting.to_string()
+                }
+                Err(e) => format!("não deu para abrir a janela da pergunta: {e}"),
+            },
+            Some(child) => match child.try_wait() {
+                Ok(None) => waiting.replace("abri uma janela", "está aberta uma janela"),
+                _ => "o usuário já viu a janela da pergunta e não confiou: não insista".into(),
+            },
+        };
+        format!("{} Agora: {state}.", crate::trust::RESTRICTED)
+    }
+
     /// Começa um trabalho numa thread (um por vez).
     fn start(&mut self, tool: &str, title: String, work: impl FnOnce(&Project, &Control, &mut dyn FnMut(Event)) -> Outcome + Send + 'static) -> Result<(), String> {
         if !crate::trust::is_trusted(&self.project.dir()) {
-            return Err(crate::trust::RESTRICTED.into());
+            return Err(self.ask_trust());
         }
         if let Some(w) = self.work.as_ref().filter(|w| !w.finished()) {
             return Err(format!("já há um trabalho em andamento ({}): espere com build_wait ou pare com stop", w.title));
@@ -940,7 +963,7 @@ impl Direct {
             "rename_project" => {
                 let path = session.project.path.clone();
                 if !crate::trust::is_trusted(&session.project.dir()) {
-                    return text(crate::trust::RESTRICTED, true);
+                    return text(session.ask_trust(), true);
                 }
                 if let Err(e) = session.stop() {
                     return text(e, true);

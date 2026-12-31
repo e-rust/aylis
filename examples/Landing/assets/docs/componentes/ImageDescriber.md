@@ -16,12 +16,12 @@ Descreve uma imagem numa frase (em inglês), para a acessibilidade. O ML Kit usa
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_text` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_text` | a descrição da imagem ficou pronta | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -35,8 +35,8 @@ E o handler, um método do form (`self.ImageDescriber1` já é um `ImageDescribe
 
 ```rust
 impl FrmPrincipal {
-    pub fn image_describer1_text(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.ImageDescriber1;
+    pub fn image_describer1_text(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ImageDescriber1: on_text");
     }
 }
 ```

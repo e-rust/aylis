@@ -78,9 +78,13 @@ pub fn len() -> usize {
 
 /// Reabre a aba fechada mais recente (Ctrl+Shift+T). A que não abre mais (o arquivo saiu do
 /// disco) deixa o erro na barra de status.
-pub fn reopen(ui: &mut Ui, state: &Shared, _ids: &Ids) {
+pub fn reopen(ui: &mut Ui, state: &Shared, ids: &Ids) {
     match pop() {
         Some(Closed::Form(path)) => {
+            // De outro projeto do grupo: ele volta a ser o ativo.
+            if !crate::group::activate_owner(ui, state, ids, &path) {
+                return;
+            }
             crate::actions::open_form_path(state, &path);
             // A aba do form volta no designer (é o que se fechou).
             state.borrow_mut().code_view = false;

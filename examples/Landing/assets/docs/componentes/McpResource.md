@@ -37,8 +37,8 @@ E o handler, um método do form (`self.McpResource1` já é um `McpResource`):
 ```rust
 impl FrmPrincipal {
     pub fn mcp_resource1_read(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.McpResource1.uri(ui);
-        self.McpResource1.set_uri(ui, format!("{atual}!"));
+        let atual = self.McpResource1.text(ui);
+        self.McpResource1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

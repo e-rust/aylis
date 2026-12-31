@@ -303,7 +303,7 @@ fn the_websocket_client_talks_and_reconnects() {
     let (port, connections) = ws_server();
     let (mut ui, id) = app(json!({
         "class": "WebSocketClient", "name": "wsAlertas", "url": format!("ws://127.0.0.1:{port}/alertas"),
-        "protocols": "chat", "active": true, "reconnect_delay": 100, "reconnect_max_delay": 400
+        "protocols": ["chat"], "active": true, "reconnect_delay": 100, "reconnect_max_delay": 400
     }));
     let log = record(&mut ui, id, &["on_open", "on_message", "on_binary", "on_close", "on_error"]);
     // Carregado com `active`: conecta na primeira volta do timer.
@@ -347,6 +347,46 @@ fn the_websocket_client_talks_and_reconnects() {
     }
     assert_eq!(has(&log, "on_open"), 3, "desligado não reconecta");
     assert!(ui.invoke(id, "send", &[s("x")]).is_err(), "fechado não manda");
+}
+
+/// A mensagem do app sai na hora (a conexão dormia até 50 ms antes de olhar a fila), uma grande chega
+/// inteira, e o componente liberado fecha a conexão.
+#[test]
+fn the_websocket_client_sends_at_once_and_closes_when_freed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+        loop {
+            match ws.read() {
+                Ok(m @ (tungstenite::Message::Text(_) | tungstenite::Message::Binary(_))) => ws.send(m).unwrap(),
+                Ok(tungstenite::Message::Close(frame)) => return frame.map(|f| u16::from(f.code)),
+                Ok(_) => {}
+                Err(e) => panic!("sem fechamento: {e}"),
+            }
+        }
+    });
+    let (mut ui, id) = app(json!({ "class": "WebSocketClient", "name": "ws", "url": format!("ws://127.0.0.1:{port}"), "active": true, "auto_reconnect": false }));
+    let log = record(&mut ui, id, &["on_open", "on_message", "on_binary"]);
+    pump_until(&mut ui, 10.0, |_| has(&log, "on_open") == 1);
+    let start = Instant::now();
+    for i in 1..=40 {
+        // A pausa põe a conexão para dormir entre uma e outra.
+        std::thread::sleep(Duration::from_millis(3));
+        ui.invoke(id, "send", &[s("oi")]).unwrap();
+        while has(&log, "on_message") < i && start.elapsed() < Duration::from_secs(10) {
+            ui.process_posted();
+            std::thread::yield_now();
+        }
+    }
+    assert!(start.elapsed() < Duration::from_millis(900), "40 idas e voltas em {:?}", start.elapsed());
+    let big = vec![7u8; 3_000_000];
+    ui.invoke(id, "send_binary", &[s(&aylis_core::image::encode_base64(&big))]).unwrap();
+    pump_until(&mut ui, 10.0, |_| has(&log, "on_binary") == 1);
+    assert_eq!(aylis_core::image::decode_base64(&log.borrow().last().unwrap().1).unwrap().len(), big.len());
+    ui.free(id);
+    ui.process_posted();
+    assert_eq!(server.join().unwrap(), Some(1001));
 }
 
 #[test]

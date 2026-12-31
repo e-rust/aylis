@@ -48,9 +48,8 @@ E o handler, um método do form (`self.WindowSettings1` já é um `WindowSetting
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WindowSettings1.animation(ui);
-        self.WindowSettings1.set_animation(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("WindowSettings1: on_show");
     }
 }
 ```

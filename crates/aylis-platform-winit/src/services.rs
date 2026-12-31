@@ -278,6 +278,10 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
         services.media_session = Some(Box::new(linux_media::Mpris::default()));
     }
     #[cfg(any(target_os = "ios", target_os = "macos"))]
+    if services.media_session.is_none() {
+        services.media_session = Some(Box::new(apple_media::AppleMediaSession::default()));
+    }
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     if services.push.is_none() {
         services.push = Some(Box::new(apple_push::ApplePush::new()));
     }
@@ -304,6 +308,9 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
         if services.biometrics.is_none() {
             services.biometrics = Some(Box::new(ios_device::IosBiometrics));
         }
+        if services.system_call.is_none() {
+            services.system_call = Some(Box::new(ios_call::IosSystemCall));
+        }
     }
     // Arquivos, permissões e biometria pela AylisActivity.
     #[cfg(target_os = "android")]
@@ -319,6 +326,7 @@ pub(crate) fn install_services(ui: &mut Ui, renderer: &Painters, chosen: Rendere
         }
         if services.phone.is_none() {
             services.phone = Some(Box::new(android_device::AndroidPhone));
+            services.autofill = Some(Box::new(crate::android_jni::Autofill));
         }
         if services.picture_in_picture.is_none() {
             services.picture_in_picture = Some(Box::new(android_device::AndroidPictureInPicture::new(poster.clone())));

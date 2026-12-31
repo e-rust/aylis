@@ -35,10 +35,10 @@ Visualizador de documentos: PDF, planilhas (XLSX, XLS, ODS, CSV) e textos (DOCX,
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_load` | — | — |  |
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
 | `on_page_change` | — | — |  |
-| `on_zoom_change` | — | — |  |
+| `on_zoom_change` | — | Ao mudar o zoom |  |
 
 ## Em código
 
@@ -52,9 +52,8 @@ E o handler, um método do form (`self.DocViewer1` já é um `DocViewer`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn doc_viewer1_load(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DocViewer1.file(ui);
-        self.DocViewer1.set_file(ui, format!("{atual}!"));
+    pub fn doc_viewer1_load(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DocViewer1: on_load");
     }
 }
 ```

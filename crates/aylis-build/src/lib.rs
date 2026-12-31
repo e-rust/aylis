@@ -289,7 +289,8 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("TesseractOcr", "ocr"),
     ("MlKitOcr", "ocr"),
     ("MlKitProvider", "ml"),
-    ("BarcodeScanner", "ml"),
+    ("RxingProvider", "barcode-reader"),
+    ("BarcodeScanner", "barcode-reader"),
     ("FaceDetector", "ml"),
     ("FaceMeshDetector", "ml"),
     ("ImageLabeler", "ml"),
@@ -364,6 +365,8 @@ pub const CLASSES: &[(&str, &str)] = &[
     ("PostgresDriver", "db-postgres"),
     ("MySqlDriver", "db-mysql"),
     ("SqlServerDriver", "db-sqlserver"),
+    ("FirebirdDriver", "db-firebird"),
+    ("OracleDriver", "db-oracle"),
     ("SqliteDriver", "db-sqlite"),
     ("HttpClient", "http"),
     ("EventStreamClient", "http"),
@@ -412,7 +415,6 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         // O OCR do Windows (`Windows.Media.Ocr`); nas outras, o erro sem provedor.
         ("TextRecognizer", &[Windows, MacOs, Linux, Android, Ios]),
         // O ML Kit do Google; nas outras, o erro sem provedor.
-        ("BarcodeScanner", &[Android, Ios]),
         ("FaceDetector", &[Android, Ios]),
         ("ImageLabeler", &[Android, Ios]),
         ("ObjectDetector", &[Android, Ios]),
@@ -476,14 +478,16 @@ pub const CLASS_PLATFORMS: &[(&str, &[Platform])] = {
         ("PostgresDriver", &[Windows, MacOs, Linux]),
         ("MySqlDriver", &[Windows, MacOs, Linux]),
         ("SqlServerDriver", &[Windows, MacOs, Linux]),
+        ("FirebirdDriver", &[Windows, MacOs, Linux]),
+        ("OracleDriver", &[Windows, MacOs, Linux]),
         ("SqliteDriver", &[Windows, MacOs, Linux]),
         // O ciclo de serviço do sistema (o serviço do Windows, o systemd, o launchd).
         ("ServiceEvents", &[Windows, MacOs, Linux]),
         // A janela pequena por cima dos outros apps: o Picture-in-Picture do Android 8+.
         ("PictureInPicture", &[Android]),
-        // A chamada do app no sistema: o ConnectionService autogerenciado do Android 8+ (o
-        // CallKit do iOS fica para depois).
-        ("SystemCall", &[Android]),
+        // A chamada do app no sistema: o ConnectionService autogerenciado do Android 8+ e o
+        // CallKit do iOS.
+        ("SystemCall", &[Android, Ios]),
     ]
 };
 

@@ -1129,7 +1129,7 @@ impl Memo {
         let r = Self::row_of(&rows, index);
         let at = index.clamp(row.start, row.end);
         let row_width = ui.measure_text(&expand_tabs(&self.slice(row.start, row.end)), &style).width;
-        let x = ui.measure_text(&expand_tabs(&self.slice(row.start, at)), &style).width + self.shift(row_width);
+        let x = self.x_in_row(ui, row, at, &style) + self.shift(row_width);
         let (origin, scroll) = (self.origin.get(), self.scroll.get());
         Some(RectF::new(origin.x - scroll.x + x, origin.y + r as f32 * lh - scroll.y, 0.0, lh))
     }
@@ -1828,6 +1828,7 @@ impl Memo {
         row: (usize, usize),
         window: (usize, usize),
         long: Option<(&[super::Block], &str)>,
+        bidi: Option<&aylis_core::bidi::BidiLine>,
         x: f32,
         y: f32,
         lh: f32,
@@ -1842,6 +1843,11 @@ impl Memo {
             Some((blocks, line)) if a == rs => super::x_of_char(blocks, line, b - rs, &mut |s: &str| canvas.measure_text(&expand_tabs(s), style).width),
             _ => canvas.measure_text(&expand_tabs(&self.slice(a, b)), style).width,
         };
+        // Onde estão os caracteres de `a` a `b` (com hebraico ou árabe, talvez em dois lugares).
+        let spans_of = |canvas: &mut dyn Canvas, a: usize, b: usize| match bidi {
+            Some(line) => line.spans(a.max(rs) - rs, b.min(re) - rs),
+            None => vec![(width_of(canvas, rs, a.max(rs)), width_of(canvas, rs, b.min(re)))],
+        };
         let mark = |canvas: &mut dyn Canvas, a: usize, b: usize, fill: Option<aylis_core::Color>, border: Option<aylis_core::Color>| {
             if b <= rs || a >= re.max(rs + 1) || a > re {
                 return;
@@ -1850,14 +1856,15 @@ impl Memo {
             if b < window.0 || a > window.1 {
                 return;
             }
-            let x1 = x + width_of(canvas, rs, a.max(rs));
-            let x2 = x + width_of(canvas, rs, b.min(re));
-            let r = RectF::new(x1, y + 1.0, (x2 - x1).max(2.0), lh - 2.0);
-            if let Some(f) = fill {
-                canvas.fill_rect(r, 2.0, &Brush::Solid(f));
-            }
-            if let Some(b) = border {
-                canvas.stroke_rect(r, 2.0, &Stroke::new(b, 1.0));
+            for (x1, x2) in spans_of(canvas, a, b) {
+                let (x1, x2) = (x + x1, x + x2);
+                let r = RectF::new(x1, y + 1.0, (x2 - x1).max(2.0), lh - 2.0);
+                if let Some(f) = fill {
+                    canvas.fill_rect(r, 2.0, &Brush::Solid(f));
+                }
+                if let Some(b) = border {
+                    canvas.stroke_rect(r, 2.0, &Stroke::new(b, 1.0));
+                }
             }
         };
         let accent = ctx.theme.color("primary");
@@ -1875,10 +1882,10 @@ impl Memo {
         }
         // O nome sob o mouse com Ctrl: sublinhado, como um link.
         if let Some((a, b)) = self.link.filter(|&(a, b)| b > rs && a < re.max(rs + 1)) {
-            let x1 = x + width_of(canvas, rs, a.max(rs));
-            let x2 = x + width_of(canvas, rs, b.min(re));
             let line_y = y + lh - 2.5;
-            canvas.draw_line(PointF::new(x1, line_y), PointF::new(x2, line_y), &Stroke::new(accent, 1.0));
+            for (x1, x2) in spans_of(canvas, a, b) {
+                canvas.draw_line(PointF::new(x + x1, line_y), PointF::new(x + x2, line_y), &Stroke::new(accent, 1.0));
+            }
         }
         for d in &self.diagnostics {
             let (a, b) = (d.start, d.end.max(d.start + 1));
@@ -1890,9 +1897,10 @@ impl Memo {
                 2 => ctx.theme.color("warning"),
                 _ => ctx.theme.color("primary"),
             };
-            let x1 = x + width_of(canvas, rs, a.max(rs));
-            let x2 = (x + width_of(canvas, rs, b.min(re))).max(x1 + 6.0);
-            crate::edit::draw_wave(canvas, x1, x2, y + lh - 3.0, &Stroke::new(color, 1.2));
+            for (x1, x2) in spans_of(canvas, a, b) {
+                let x1 = x + x1;
+                crate::edit::draw_wave(canvas, x1, (x + x2).max(x1 + 6.0), y + lh - 3.0, &Stroke::new(color, 1.2));
+            }
         }
     }
 

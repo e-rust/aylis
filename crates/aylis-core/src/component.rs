@@ -799,6 +799,12 @@ pub trait LayoutHooks {
         false
     }
 
+    /// O ponto (em coordenadas do controle) é dele mesmo com um filho embaixo: as barras do
+    /// `ScrollBox` que rola nos dois eixos ficam por cima do conteúdo. Padrão: não.
+    fn over_children(&self, _point: crate::PointF) -> bool {
+        false
+    }
+
     /// O form rola (o dedo, a roda, o "trazer à vista" do teclado) quando o conteúdo passa da
     /// parte visível. `false` (o `fixed_content` do `Form`): nunca rola. Só vale no form.
     fn scrolls_content(&self) -> bool {
@@ -811,6 +817,12 @@ pub trait LayoutHooks {
     /// quem mostra um filho por vez (as páginas de um TabControl, os slides de um Carousel).
     /// Padrão: não acompanha.
     fn tracks_children(&self) -> bool {
+        false
+    }
+
+    /// Mede no [`auto_height`](Self::auto_height) o filho `client` sem `auto_size` (o `Frame`, o
+    /// form de dentro): a mudança num neto refaz também a altura deste. Padrão: não mede.
+    fn measures_client(&self) -> bool {
         false
     }
 }
@@ -1442,6 +1454,8 @@ pub struct ControlBase {
     /// Fica da esquerda para a direita mesmo com a interface espelhada (árabe), ele e os
     /// filhos: o designer da IDE, um gráfico, um mapa.
     pub(crate) keep_left_to_right: bool,
+    /// O sentido da leitura dele e dos filhos (o `bidi_mode` do form e do `FlowLayout`).
+    pub(crate) bidi_mode: crate::BidiMode,
     /// As cores próprias (vazio = as do tema).
     pub(crate) colors: ColorOverride,
     /// A fonte própria; o que ficar sem valor vem do pai.
@@ -1668,6 +1682,7 @@ impl ControlBase {
             design_hidden: false,
             design_only: false,
             keep_left_to_right: false,
+            bidi_mode: crate::BidiMode::Inherit,
             colors: ColorOverride::default(),
             font: FontOverride::default(),
             scroll_offset: PointF::ZERO,
@@ -1750,6 +1765,16 @@ impl ControlBase {
     /// Fica da esquerda para a direita (ele e os filhos) com a interface espelhada.
     pub fn keep_left_to_right(&self) -> bool {
         self.keep_left_to_right
+    }
+
+    /// O sentido da leitura escolhido para ele e os filhos ([`crate::BidiMode`]).
+    pub fn bidi_mode(&self) -> crate::BidiMode {
+        self.bidi_mode
+    }
+
+    pub fn set_bidi_mode(&mut self, mode: crate::BidiMode) -> &mut Self {
+        self.bidi_mode = mode;
+        self
     }
 
     pub fn set_keep_left_to_right(&mut self, on: bool) -> &mut Self {

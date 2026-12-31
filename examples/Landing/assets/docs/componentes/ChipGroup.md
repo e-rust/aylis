@@ -117,9 +117,8 @@ E o handler, um método do form (`self.ChipGroup1` já é um `ChipGroup`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn chip_group1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ChipGroup1.multiple(ui);
-        self.ChipGroup1.set_multiple(ui, !atual);
+    pub fn chip_group1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ChipGroup1: on_change");
     }
 }
 ```

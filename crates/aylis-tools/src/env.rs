@@ -893,7 +893,7 @@ fn install_language_server() -> Option<Fix> {
 
 /// O `vswhere` do instalador do Visual Studio, com os `args` (`-property ...`): a primeira
 /// linha da resposta, se houver.
-fn vswhere(args: &[&str]) -> Option<String> {
+pub(crate) fn vswhere(args: &[&str]) -> Option<String> {
     let program_files = std::env::var("ProgramFiles(x86)").ok()?;
     let vswhere = Path::new(&program_files).join("Microsoft Visual Studio/Installer/vswhere.exe");
     if !vswhere.is_file() {
@@ -1072,6 +1072,7 @@ impl AndroidDevice {
 /// Os aparelhos do `adb devices -l`, também os que não estão prontos (sem autorização,
 /// offline), para a IDE mostrar.
 pub fn android_device_list(sdk: &Path) -> Vec<AndroidDevice> {
+    crate::process::keep_output_private();
     output(&adb(sdk).display().to_string(), &["devices", "-l"]).map(|o| parse_devices(&o)).unwrap_or_default()
 }
 

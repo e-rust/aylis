@@ -38,9 +38,8 @@ E o handler, um método do form (`self.Watchlist1` já é um `Watchlist`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn watchlist1_select(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Watchlist1.symbols(ui);
-        self.Watchlist1.set_symbols(ui, format!("{atual}!"));
+    pub fn watchlist1_select(&mut self, _ui: &mut Ui, _sender: crate::generated::Watchlist, valor: String) {
+        println!("{valor}");
     }
 }
 ```

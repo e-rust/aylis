@@ -8,7 +8,7 @@ use std::cell::Cell;
 
 use aylis_core::{
     Brush, Canvas, Component, ControlBase, CursorShape, EventArgs, EventCtx, Image, Key, KeyEvent, PaintCtx, PointF,
-    PointerButton, PointerEvent, RectF, Stroke, TextAlign, WheelEvent, properties,
+    PointerButton, PointerEvent, PointerKind, RectF, Stroke, TextAlign, WheelEvent, properties,
 };
 use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
 
@@ -133,7 +133,30 @@ impl Rows {
     fn page(&self, row: f32) -> usize {
         ((self.view.get() / row) as usize).max(1)
     }
+
+    /// As linhas entregues ao leitor de tela e à automação: todas até [`ACCESS_ALL`]; numa lista
+    /// maior, só as visíveis, como no grid (200 mil itens custavam 46 ms por atualização).
+    fn access_range(&self, count: usize, row: f32) -> std::ops::Range<usize> {
+        if count <= ACCESS_ALL {
+            return 0..count;
+        }
+        let first = ((self.offset.get() / row) as usize).min(count - 1);
+        let rows = (self.view.get() / row).ceil() as usize + 1;
+        first..(first + rows).min(count)
+    }
+
+    /// Onde a linha `index` está, no controle (`None`: fora da parte visível).
+    fn line_rect(&self, index: usize, row: f32, width: f32) -> Option<RectF> {
+        let y = 1.0 + index as f32 * row - self.offset.get();
+        let view = self.view.get();
+        (y + row > 0.0 && (view <= 0.0 || y < view)).then(|| RectF::new(2.0, y, width - 4.0, row))
+    }
 }
+
+/// Até este tamanho, a lista entrega todos os itens à acessibilidade e à automação.
+const ACCESS_ALL: usize = 1000;
+/// Quanto dura a busca por letras: passado este tempo (s), a próxima letra começa outra.
+const TYPE_AHEAD: f64 = 1.0;
 
 /// Moldura padrão (fundo e borda do estilo).
 fn frame(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) -> RectF {
@@ -173,7 +196,11 @@ fn key_index(key: Key, current: i64, count: usize, page: usize) -> Option<usize>
 /// Com `multi_select` (no modo estendido do Windows): o clique
 /// escolhe um, Ctrl+clique marca/desmarca, Shift+clique e Shift+setas estendem, Ctrl+A
 /// seleciona tudo e Ctrl+Espaço alterna o atual. `selected` guarda os índices ("1;4;5") e
-/// `on_change` traz os textos selecionados separados por `;`. `item_index` é o item atual.
+/// `on_change` traz os textos selecionados separados por `;`. `item_index` é o item atual. Com
+/// `drag_select`, arrastar o mouse pela lista estende a seleção.
+///
+/// Digitar vai ao item que começa pelas letras (sem diferenciar maiúsculas nem acentos); a mesma
+/// letra repetida passa pelos que começam por ela.
 pub struct ListBox {
     pub base: ControlBase,
     /// Os itens.
@@ -186,9 +213,16 @@ pub struct ListBox {
     pub multi_select: bool,
     /// Os índices escolhidos com `multi_select`, separados por `;` (`"1;4;5"`); vazio: nenhum.
     pub selected: String,
+    /// Com `multi_select`: arrastar o mouse apertado estende a seleção até o item sob ele (uma
+    /// lista `draggable` leva o item, e não estende).
+    pub drag_select: bool,
     list: Vec<String>,
     marks: Vec<bool>,
     anchor: Option<usize>,
+    /// O arrasto do `drag_select` em curso: as marcas de quando apertou.
+    selecting: Option<Vec<bool>>,
+    /// As letras da busca e a hora da última.
+    typed: (String, f64),
     rows: Rows,
     hovered: Option<usize>,
     /// O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`).
@@ -206,9 +240,12 @@ impl Default for ListBox {
             item_height: 28.0,
             multi_select: false,
             selected: String::new(),
+            drag_select: false,
             list: Vec::new(),
             marks: Vec::new(),
             anchor: None,
+            selecting: None,
+            typed: (String::new(), 0.0),
             rows: Rows::default(),
             hovered: None,
         }
@@ -356,6 +393,53 @@ impl ListBox {
         (y >= 0.0 && i < self.list.len()).then_some(i)
     }
 
+    /// O arrasto do `drag_select` até a altura `y`: a faixa da âncora até o item (acima e abaixo
+    /// da lista, o primeiro e o último à vista, que rolam) fica como o item apertado ficou, e o
+    /// resto como estava.
+    fn drag_to(&mut self, ctx: &mut EventCtx<'_>, y: f32) {
+        let Some(before) = &self.selecting else { return };
+        let Some(anchor) = self.anchor.filter(|&a| a < self.marks.len()) else { return };
+        if before.len() != self.marks.len() {
+            return; // a lista mudou no meio do arrasto
+        }
+        let at = ((y - 1.0 + self.rows.offset.get()) / self.row()).max(0.0) as usize;
+        let index = at.min(self.list.len() - 1);
+        if index as i64 == self.item_index {
+            return;
+        }
+        let on = before[anchor];
+        self.marks.clone_from(before);
+        self.marks[anchor.min(index)..=anchor.max(index)].fill(on);
+        self.item_index = index as i64;
+        self.store_selected();
+        ctx.fire("on_change", EventArgs::Text(self.selected_texts().join(";")));
+        let row = self.row();
+        self.rows.reveal(index, row);
+        ctx.repaint();
+    }
+
+    /// Mais uma letra da busca: o item que começa pelo digitado, a partir do atual (dando a
+    /// volta). A mesma letra repetida ("aaa") vai ao próximo que começa por ela.
+    fn type_ahead(&mut self, letter: char, now: f64) -> Option<usize> {
+        if now - self.typed.1 > TYPE_AHEAD {
+            self.typed.0.clear();
+        }
+        self.typed.0.push(letter);
+        self.typed.1 = now;
+        let query = aylis_core::text::fold(&self.typed.0);
+        let first = query.chars().next()?;
+        let repeated = query.chars().all(|c| c == first);
+        let query = if repeated { first.to_string() } else { query };
+        let (count, size) = (self.list.len(), query.chars().count());
+        let current = usize::try_from(self.item_index).ok();
+        // Uma letra só anda para o próximo; mais letras ainda podem ser o próprio item atual.
+        let from = current.map_or(0, |c| if repeated { c + 1 } else { c });
+        (0..count).map(|i| (from + i) % count).find(|&i| {
+            let start: String = self.list[i].chars().take(size).collect();
+            aylis_core::text::fold(&start).starts_with(&query)
+        })
+    }
+
     fn choose(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
         if index as i64 != self.item_index {
             self.item_index = index as i64;
@@ -404,7 +488,8 @@ impl Component for ListBox {
         item_index: i64 [index(count)] => "Data",
         item_height: f32 [min(0.0), max(10000.0)] => "Appearance",
         multi_select: bool => "Behavior",
-        selected: String as NumberList => "Data";
+        selected: String as NumberList => "Data",
+        drag_select: bool => "Behavior";
         events: on_change: String;
         on_set: sync
     }
@@ -420,6 +505,10 @@ impl Component for ListBox {
             if let Some(i) = self.index_at(event.position.y) {
                 if self.multi_select {
                     self.select_multi(ctx, i, event.modifiers.ctrl, event.modifiers.shift);
+                    // O dedo rola a lista, e o item `draggable` sai dela.
+                    if self.drag_select && event.kind != PointerKind::Touch && !self.base.draggable() {
+                        self.selecting = Some(self.marks.clone());
+                    }
                 } else {
                     self.choose(ctx, i);
                 }
@@ -428,15 +517,24 @@ impl Component for ListBox {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+        self.selecting = None;
         if self.rows.bar_up() {
             ctx.repaint();
         }
+    }
+
+    fn pointer_cancel(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.selecting = None;
+        self.rows.bar_up();
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if self.rows.bar_move(event.position) {
             ctx.repaint();
             return;
+        }
+        if self.selecting.is_some() {
+            self.drag_to(ctx, event.position.y);
         }
         if self.rows.bar_hover(Some(event.position)) {
             ctx.repaint();
@@ -464,6 +562,25 @@ impl Component for ListBox {
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let page = self.rows.page(self.row());
+        // As letras procuram o item; o espaço só no meio de uma busca ("São P").
+        let letter = match event.key {
+            Key::Char(c) if c != ' ' && !c.is_control() => Some(c),
+            Key::Char(' ') | Key::Space if !self.typed.0.is_empty() && ctx.ui.time() - self.typed.1 <= TYPE_AHEAD => Some(' '),
+            _ => None,
+        };
+        let m = event.modifiers;
+        if let Some(c) = letter.filter(|_| !m.ctrl && !m.alt && !m.meta && !self.list.is_empty()) {
+            let now = ctx.ui.time();
+            if let Some(i) = self.type_ahead(c, now) {
+                if self.multi_select {
+                    self.select_multi(ctx, i, false, false);
+                } else {
+                    self.choose(ctx, i);
+                }
+                ctx.set_handled();
+            }
+            return;
+        }
         if self.multi_select && !self.list.is_empty() {
             match event.key {
                 Key::Char('a') | Key::Char('A') if event.modifiers.ctrl => {
@@ -533,23 +650,26 @@ impl Component for ListBox {
 
 impl aylis_core::AccessibleItems for ListBox {
     fn access_items(&self, _: &aylis_core::Ui, _: aylis_core::ComponentId) -> Vec<AccessItem> {
-        let row = self.row();
-        let (width, view) = (self.base.bounds().width, self.rows.view.get());
-        self.list
-            .iter()
-            .enumerate()
-            .map(|(i, text)| {
-                let item = AccessItem::new(ItemRole::ListItem, text.clone()).selected(self.is_selected(i));
-                let y = 1.0 + i as f32 * row - self.rows.offset.get();
-                if y + row > 0.0 && (view <= 0.0 || y < view) { item.rect(RectF::new(2.0, y, width - 4.0, row)) } else { item }
+        let (row, width) = (self.row(), self.base.bounds().width);
+        self.rows
+            .access_range(self.list.len(), row)
+            .map(|i| {
+                let mut item = AccessItem::new(ItemRole::ListItem, self.list[i].clone()).selected(self.is_selected(i));
+                item.rect = self.rows.line_rect(i, row, width);
+                item.row = Some(i);
+                item
             })
             .collect()
     }
 
+    /// A lista grande entrega só as linhas à vista: o total vai aqui.
+    fn access_table_size(&self, _: &aylis_core::Ui) -> Option<(usize, usize)> {
+        (self.list.len() > ACCESS_ALL).then_some((self.list.len(), 1))
+    }
+
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
-        if index >= self.list.len() {
-            return false;
-        }
+        let row = self.row();
+        let Some(index) = self.rows.access_range(self.list.len(), row).nth(index) else { return false };
         if self.multi_select {
             self.select_multi(ctx, index, true, false);
         } else {
@@ -570,7 +690,8 @@ impl aylis_core::DragDrop for ListBox {
 // RadioGroup
 
 /// Grupo de opções exclusivas com título e moldura. `items`
-/// são as opções, `item_index` a escolhida, `columns` colunas. `on_change` traz o texto.
+/// são as opções, `item_index` a escolhida, `columns` colunas. `on_change` traz o texto. As de
+/// `disabled_items` ficam apagadas: o clique não as escolhe e as setas passam por cima.
 pub struct RadioGroup {
     pub base: ControlBase,
     /// O título na moldura.
@@ -581,14 +702,15 @@ pub struct RadioGroup {
     pub item_index: i64,
     /// Em quantas colunas as opções se distribuem.
     pub columns: u32,
-    focus_index: Cell<usize>,
+    /// Os índices das opções desligadas (`["1", "3"]`): aparecem apagadas e não são escolhidas.
+    pub disabled_items: Vec<String>,
 }
 
 impl Default for RadioGroup {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 120.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, caption: String::new(), items: Vec::new(), item_index: -1, columns: 1, focus_index: Cell::new(0) }
+        Self { base, caption: String::new(), items: Vec::new(), item_index: -1, columns: 1, disabled_items: Vec::new() }
     }
 }
 
@@ -602,6 +724,26 @@ impl RadioGroup {
 
     fn item_count(&self) -> usize {
         self.items.len()
+    }
+
+    /// A opção `index` pode ser escolhida (não está em `disabled_items`).
+    pub fn item_enabled(&self, index: usize) -> bool {
+        !self.disabled_items.iter().any(|s| s.trim().parse::<usize>() == Ok(index))
+    }
+
+    /// Liga ou desliga a opção `index`.
+    pub fn set_item_enabled(&mut self, index: usize, enabled: bool) {
+        let mut off: Vec<usize> = self.disabled_items.iter().filter_map(|s| s.trim().parse().ok()).filter(|&i| i != index).collect();
+        if !enabled {
+            off.push(index);
+            off.sort_unstable();
+        }
+        self.disabled_items = off.iter().map(usize::to_string).collect();
+    }
+
+    /// A primeira opção que se pode escolher.
+    fn first_enabled(&self) -> Option<usize> {
+        (0..self.item_count()).find(|&i| self.item_enabled(i))
     }
 
     /// A opção marcada, lida e pintada: o `item_index` gravado cortado de -1 à última (o form
@@ -632,7 +774,7 @@ impl RadioGroup {
 
     /// A opção para onde a tecla leva, pela posição na tela: ↑/↓ andam na coluna, ←/→ passam à
     /// coluna do lado (na mesma linha); Home e End vão à primeira e à última. Sem opção marcada,
-    /// qualquer uma delas marca a primeira.
+    /// qualquer uma delas marca a primeira. As desligadas são puladas.
     fn key_target(&self, key: &Key) -> Option<usize> {
         let count = self.item_count();
         if count == 0 {
@@ -640,23 +782,27 @@ impl RadioGroup {
         }
         let current = self.current();
         if current < 0 {
-            return matches!(key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End).then_some(0);
+            return matches!(key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End).then(|| self.first_enabled()).flatten();
         }
         let (i, rows, last) = (current as usize, self.rows(), count - 1);
+        let next = |t: usize| match key {
+            Key::Up => t.checked_sub(1).filter(|n| n / rows == i / rows),
+            Key::Down => Some(t + 1).filter(|n| *n <= last && n / rows == i / rows),
+            Key::Left => t.checked_sub(rows),
+            Key::Right => Some(t + rows).filter(|n| *n <= last),
+            _ => None,
+        };
         let target = match key {
-            Key::Up => i.checked_sub(1).filter(|t| t / rows == i / rows),
-            Key::Down => Some(i + 1).filter(|t| *t <= last && t / rows == i / rows),
-            Key::Left => i.checked_sub(rows),
-            Key::Right => Some(i + rows).filter(|t| *t <= last),
-            Key::Home => Some(0),
-            Key::End => Some(last),
+            Key::Up | Key::Down | Key::Left | Key::Right => std::iter::successors(next(i), |&t| next(t)).find(|&t| self.item_enabled(t)),
+            Key::Home => self.first_enabled(),
+            Key::End => (0..count).rev().find(|&t| self.item_enabled(t)),
             _ => return None,
         };
         Some(target.unwrap_or(i))
     }
 
     fn choose(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
-        if index as i64 != self.item_index {
+        if index as i64 != self.item_index && self.item_enabled(index) {
             self.item_index = index as i64;
             ctx.fire("on_change", EventArgs::Text(self.text()));
         }
@@ -688,7 +834,8 @@ impl Component for RadioGroup {
         caption: String => "Appearance",
         items: Vec<String> => "Data",
         item_index: i64 [index(item_count)] => "Data",
-        columns: u32 [min(1.0), max(64.0)] => "Appearance";
+        columns: u32 [min(1.0), max(64.0)] => "Appearance",
+        disabled_items: Vec<String> => "Data";
         events: on_change: String
     }
 
@@ -714,17 +861,22 @@ impl Component for RadioGroup {
         let mut text = ctx.text_style();
         text.h_align = TextAlign::Leading;
         paint_group_frame(canvas, ctx, &self.caption);
-        let primary = theme.color("primary");
+        let normal = (theme.color("primary"), theme.color("text_muted"), text.color);
+        let marker = usize::try_from(self.current()).ok().or_else(|| self.first_enabled());
         for (i, item) in self.items.iter().enumerate() {
             let cell = self.cell(i);
+            // A opção desligada sai apagada (com o grupo desligado, o tema já apaga tudo).
+            let fade = if self.item_enabled(i) || ctx.state.disabled { 1.0 } else { 0.4 };
+            let (primary, muted) = (normal.0.with_opacity(fade), normal.1.with_opacity(fade));
+            text.color = normal.2.with_opacity(fade);
             let dot = RectF::new(cell.x, cell.y + (RADIO_ROW - 18.0) / 2.0, 18.0, 18.0);
             let on = i as i64 == self.current();
             canvas.fill_ellipse(dot, &Brush::Solid(theme.color("surface")));
-            canvas.stroke_ellipse(dot, &Stroke::new(if on { primary } else { theme.color("text_muted") }, 1.5));
+            canvas.stroke_ellipse(dot, &Stroke::new(if on { primary } else { muted }, 1.5));
             if on {
                 canvas.fill_ellipse(dot.inflate(-4.5), &Brush::Solid(primary));
             }
-            if ctx.state.focused && (on || (self.current() < 0 && i == self.focus_index.get())) {
+            if ctx.state.focused && marker == Some(i) {
                 canvas.stroke_ellipse(dot.inflate(2.0), &Stroke::new(theme.color("focus_ring"), 1.5));
             }
             canvas.draw_text(item, RectF::new(dot.right() + 8.0, cell.y, cell.width - 30.0, RADIO_ROW), &text);
@@ -745,12 +897,12 @@ impl aylis_core::AccessibleItems for RadioGroup {
         self.items.clone()
             .into_iter()
             .enumerate()
-            .map(|(i, t)| AccessItem::new(ItemRole::Radio, t).checked(i as i64 == self.current()).selected(i as i64 == self.current()).rect(self.cell(i)))
+            .map(|(i, t)| AccessItem::new(ItemRole::Radio, t).checked(i as i64 == self.current()).selected(i as i64 == self.current()).disabled(!self.item_enabled(i)).rect(self.cell(i)))
             .collect()
     }
 
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
-        if index >= self.items.len() {
+        if index >= self.items.len() || !self.item_enabled(index) {
             return false;
         }
         self.choose(ctx, index);
@@ -784,7 +936,10 @@ pub(crate) fn paint_group_frame(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, cap
     if !weight_chosen(ctx) {
         text.font.weight = aylis_core::FontWeight::Bold;
     }
-    let width = if caption.is_empty() { 0.0 } else { canvas.measure_text(caption, &text).width + 12.0 };
+    // O título não passa da moldura: o que não cabe sai com reticências.
+    let room = (r.width - 20.0).max(0.0);
+    let natural = if caption.is_empty() { 0.0 } else { canvas.measure_text(caption, &text).width + 12.0 };
+    let width = natural.min(room);
     let stroke = Stroke::new(s.border_color, s.border_width.max(1.0));
     if width > 0.0 {
         // A borda é desenhada em três recortes, deixando o vão do título.
@@ -799,7 +954,7 @@ pub(crate) fn paint_group_frame(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, cap
             canvas.stroke_rect(frame, s.radius, &stroke);
             canvas.restore();
         }
-        crate::mnemonic::draw_text(canvas, caption, at, RectF::new(r.x + 16.0, r.y, width, 20.0), &text);
+        crate::mnemonic::draw_text(canvas, caption, at, RectF::new(r.x + 16.0, r.y, if natural > room { (width - 12.0).max(0.0) } else { width }, 20.0), &text);
     } else {
         canvas.stroke_rect(frame, s.radius, &stroke);
     }
@@ -825,12 +980,13 @@ impl ListItem {
 
 /// Lista de itens com título, detalhe e imagem opcional,
 /// pensada também para o celular (linhas altas, rolagem com o dedo). `items` é a lista de
-/// registros [`LIST_VIEW_ITEM`] (`[{"title": "Ana", "detail": "Cliente desde 2020"}]`).
+/// registros [`LIST_VIEW_ITEM`] (`[{"title": "Ana", "detail": "Cliente desde 2020",
+/// "image": "assets/ana.png"}]`; o `image` é o caminho do recurso ou o nome de um ícone).
 /// `on_change` traz o índice; `on_item_click` também.
 pub struct ListView {
     pub base: ControlBase,
-    /// Os itens, em JSON: `[{"title": "Ana", "detail": "Cliente desde 2020"}]` (o detalhe é
-    /// opcional).
+    /// Os itens, em JSON: `[{"title": "Ana", "detail": "Cliente desde 2020", "image": "user"}]`
+    /// (o detalhe e a imagem, um recurso ou um ícone, são opcionais).
     pub items: String,
     /// O item escolhido, a partir de 0; -1: nenhum.
     pub item_index: i64,
@@ -839,6 +995,10 @@ pub struct ListView {
     /// Seta › à direita de cada item (navegação).
     pub accessory: bool,
     list: Vec<ListItem>,
+    /// O `image` de cada item do JSON (o caminho ou o nome do ícone), na ordem do `list`.
+    pictures: Vec<String>,
+    /// As imagens já achadas pelo caminho (não uma ida ao disco por linha pintada).
+    loaded: std::cell::RefCell<std::collections::HashMap<String, Image>>,
     rows: Rows,
     hovered: Option<usize>,
     /// O que o mouse apertou: `Some(Some(i))` um item, `Some(None)` a área vazia, a barra ou um
@@ -856,6 +1016,8 @@ impl Default for ListView {
             item_index: -1,
             item_height: 56.0,
             accessory: false,
+            pictures: Vec::new(),
+            loaded: Default::default(),
             list: Vec::new(),
             rows: Rows::default(),
             hovered: None,
@@ -866,7 +1028,15 @@ impl Default for ListView {
 
 impl ListView {
     pub fn set_items(&mut self, items: Vec<ListItem>) {
-        let records: Vec<ListViewItemRecord> = items.iter().map(|i| ListViewItemRecord { title: i.text.clone(), detail: i.detail.clone() }).collect();
+        self.pictures.clear();
+        self.store(items);
+    }
+
+    /// Guarda os itens e refaz o `items` (o `pictures` diz o `image` de cada um).
+    fn store(&mut self, items: Vec<ListItem>) {
+        self.pictures.resize(items.len(), String::new());
+        let records: Vec<ListViewItemRecord> =
+            items.iter().zip(&self.pictures).map(|(i, image)| ListViewItemRecord { title: i.text.clone(), detail: i.detail.clone(), image: image.clone() }).collect();
         self.items = to_json(&records);
         self.list = items;
         if self.item_index >= self.list.len() as i64 {
@@ -877,7 +1047,17 @@ impl ListView {
     pub fn add(&mut self, item: ListItem) {
         self.list.push(item);
         let all = std::mem::take(&mut self.list);
-        self.set_items(all);
+        self.store(all);
+    }
+
+    /// A imagem do caminho `path`, guardada depois de achada.
+    fn picture(&self, ctx: &PaintCtx<'_>, path: &str) -> Option<Image> {
+        if let Some(image) = self.loaded.borrow().get(path) {
+            return Some(image.clone());
+        }
+        let image = ctx.resource_image(path)?;
+        self.loaded.borrow_mut().insert(path.to_string(), image.clone());
+        Some(image)
     }
 
     pub fn item(&self, index: usize) -> Option<&ListItem> {
@@ -890,7 +1070,8 @@ impl ListView {
 
     fn sync(&mut self, name: &str) {
         if name == "items" {
-            self.list = parse_list::<ListViewItemRecord>(&self.items).into_iter().map(|r| ListItem::new(r.title, r.detail)).collect();
+            self.loaded.borrow_mut().clear();
+            (self.list, self.pictures) = parse_list::<ListViewItemRecord>(&self.items).into_iter().map(|r| (ListItem::new(r.title, r.detail), r.image.trim().to_string())).unzip();
         }
         if self.item_index >= self.list.len() as i64 {
             self.item_index = -1;
@@ -922,8 +1103,10 @@ impl ListView {
     }
 }
 
-/// Um item do `ListView`: o título e o detalhe (o texto menor embaixo).
-pub const LIST_VIEW_ITEM: aylis_core::RecordInfo = aylis_core::RecordInfo { name: "ListViewItem", fields: &[("title", aylis_core::PropKind::String), ("detail", aylis_core::PropKind::String)] };
+/// Um item do `ListView`: o título, o detalhe (o texto menor embaixo) e a imagem à esquerda (o
+/// caminho do recurso, `assets/ana.png`, ou o nome de um ícone, `user`).
+pub const LIST_VIEW_ITEM: aylis_core::RecordInfo =
+    aylis_core::RecordInfo { name: "ListViewItem", fields: &[("title", aylis_core::PropKind::String), ("detail", aylis_core::PropKind::String), ("image", aylis_core::PropKind::String)] };
 
 /// Um item do `ListView` no JSON do `items` (o [`LIST_VIEW_ITEM`]).
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -932,6 +1115,8 @@ struct ListViewItemRecord {
     title: String,
     #[serde(skip_serializing_if = "is_default")]
     detail: String,
+    #[serde(skip_serializing_if = "is_default")]
+    image: String,
 }
 
 impl Component for ListView {
@@ -1063,10 +1248,20 @@ impl Component for ListView {
                 canvas.fill_rect(line, 0.0, &Brush::Solid(theme.color("hover_overlay")));
             }
             let mut left = line.x + 14.0;
-            if let Some(image) = &item.image {
+            let name = self.pictures.get(i).map_or("", String::as_str);
+            let by_name = item.image.is_none() && !name.is_empty();
+            if by_name && ctx.ui.icon(name).is_some() {
+                let (size, side) = (row - 16.0, (row - 16.0).min(24.0));
+                ctx.draw_icon(canvas, name, RectF::new(left + (size - side) / 2.0, y + (row - side) / 2.0, side, side), title.color);
+                left += size + 12.0;
+            } else if by_name || item.image.is_some() {
+                let image = item.image.clone().or_else(|| self.picture(ctx, name));
                 let size = row - 16.0;
                 let dest = RectF::new(left, y + 8.0, size, size);
-                if let Some(natural) = canvas.image_size(image) {
+                // Sem a imagem (o caminho errado), o lugar dela fica: os títulos continuam
+                // alinhados.
+                if let Some((image, natural)) = image.and_then(|image| canvas.image_size(&image).map(|s| (image, s))) {
+                    let image = &image;
                     let (src, dest) = aylis_core::ImageFit::Cover.place(natural, dest);
                     canvas.save();
                     canvas.clip_round_rect(RectF::new(left, y + 8.0, size, size), 6.0);
@@ -1100,24 +1295,28 @@ impl Component for ListView {
 
 impl aylis_core::AccessibleItems for ListView {
     fn access_items(&self, _: &aylis_core::Ui, _: aylis_core::ComponentId) -> Vec<AccessItem> {
-        let row = self.row();
-        let width = self.base.bounds().width;
-        self.list
-            .iter()
-            .enumerate()
-            .map(|(i, it)| {
+        let (row, width) = (self.row(), self.base.bounds().width);
+        self.rows
+            .access_range(self.list.len(), row)
+            .map(|i| {
+                let it = &self.list[i];
                 let name = if it.detail.is_empty() { it.text.clone() } else { format!("{}, {}", it.text, it.detail) };
-                AccessItem::new(ItemRole::ListItem, name)
-                    .selected(i as i64 == self.item_index)
-                    .rect(RectF::new(0.0, 1.0 + i as f32 * row - self.rows.offset.get(), width, row))
+                let mut item = AccessItem::new(ItemRole::ListItem, name).selected(i as i64 == self.item_index);
+                item.rect = self.rows.line_rect(i, row, width);
+                item.row = Some(i);
+                item
             })
             .collect()
     }
 
+    /// A lista grande entrega só as linhas à vista: o total vai aqui.
+    fn access_table_size(&self, _: &aylis_core::Ui) -> Option<(usize, usize)> {
+        (self.list.len() > ACCESS_ALL).then_some((self.list.len(), 1))
+    }
+
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, action: ItemAction) -> bool {
-        if index >= self.list.len() {
-            return false;
-        }
+        let row = self.row();
+        let Some(index) = self.rows.access_range(self.list.len(), row).nth(index) else { return false };
         self.choose(ctx, index);
         if action == ItemAction::Click {
             ctx.fire("on_item_click", EventArgs::Value((index as i64).into()));
@@ -1144,6 +1343,9 @@ pub struct TreeNode {
     pub data: String,
     #[serde(skip_serializing_if = "is_default")]
     pub expanded: bool,
+    /// O texto em negrito (o item ativo, um total).
+    #[serde(skip_serializing_if = "is_default")]
+    pub bold: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<TreeNode>,
 }
@@ -1157,6 +1359,7 @@ pub static TREE_NODE: aylis_core::RecordInfo = aylis_core::RecordInfo {
         ("icon", aylis_core::PropKind::String),
         ("data", aylis_core::PropKind::String),
         ("expanded", aylis_core::PropKind::Bool),
+        ("bold", aylis_core::PropKind::Bool),
         ("children", aylis_core::PropKind::RecordList(&TREE_NODE)),
     ],
 };
@@ -1190,7 +1393,7 @@ impl TreeNode {
 /// `on_change` traz o caminho do nó (`Brasil/São Paulo`).
 pub struct TreeView {
     pub base: ControlBase,
-    /// Os nós em JSON (o registro `TreeNode`: `text`, `icon`, `data`, `expanded`, `children`):
+    /// Os nós em JSON (o registro `TreeNode`: `text`, `icon`, `data`, `expanded`, `bold`, `children`):
     /// `[{"text": "Brasil", "icon": "flag", "children": [{"text": "São Paulo"}]}]`.
     pub items: String,
     /// Altura de cada linha, em pontos.
@@ -1782,6 +1985,9 @@ impl Component for TreeView {
             }
             if let Some(icon) = parts.icon.filter(|_| !node.icon.is_empty()) {
                 ctx.draw_icon(canvas, &node.icon, icon, style.color);
+            }
+            if node.bold {
+                style.font.weight = aylis_core::FontWeight::Bold;
             }
             canvas.draw_text(&node.text, parts.text, &style);
         }

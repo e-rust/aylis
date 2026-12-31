@@ -159,7 +159,12 @@ pub struct ComboBox {
     query: String,
     /// O Espaço acabou de abrir a lista: o texto " " que vem com ele não entra na pesquisa.
     space_opened: bool,
+    /// As letras digitadas em seguida na lista sem pesquisa, e quando veio a última.
+    letters: (String, f64),
 }
+
+/// Quanto tempo as letras digitadas em seguida contam como uma palavra só, em segundos.
+const LETTERS_TIME: f64 = 1.0;
 
 impl Default for ComboBox {
     fn default() -> Self {
@@ -197,6 +202,7 @@ impl Default for ComboBox {
             typed: false,
             query: String::new(),
             space_opened: false,
+            letters: (String::new(), f64::NEG_INFINITY),
         }
     }
 }
@@ -367,6 +373,54 @@ impl ComboBox {
             i += step;
         }
         None
+    }
+
+    /// A opção ligada a `step` linhas de `from`; com o alvo desligado, a mais perto dele no
+    /// caminho (ou a primeira depois dele).
+    fn enabled_near(&self, from: i64, step: i64) -> Option<usize> {
+        let last = self.item_list().len() as i64 - 1;
+        let target = from.saturating_add(step).clamp(0, last.max(0));
+        let dir = step.signum();
+        let (mut at, mut best) = (from, None);
+        while let Some(i) = self.next_enabled(at, dir) {
+            at = i as i64;
+            if best.is_some() && (at - target) * dir > 0 {
+                break;
+            }
+            best = Some(i);
+            if (at - target) * dir >= 0 {
+                break;
+            }
+        }
+        best
+    }
+
+    /// As letras da lista sem pesquisa, como no `<select>`: a mesma letra repetida passa pelas
+    /// opções que começam com ela, e letras diferentes em seguida formam o começo da palavra.
+    fn jump_to(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
+        let now = ctx.ui.time();
+        if now - self.letters.1 > LETTERS_TIME {
+            self.letters.0.clear();
+        }
+        if self.letters.0.is_empty() && text.trim().is_empty() {
+            return;
+        }
+        self.letters.0.push_str(&fold(text));
+        self.letters.1 = now;
+        let typed = &self.letters.0;
+        let first = typed.chars().next().unwrap_or_default();
+        let same = typed.chars().all(|c| c == first);
+        let prefix = if same { first.to_string() } else { typed.clone() };
+        let items = self.item_list();
+        let count = items.len();
+        // A mesma letra começa depois da escolhida; a palavra pode ainda ser a escolhida.
+        let current = self.item_index.clamp(-1, count as i64 - 1);
+        let start = if same { (current + 1) as usize } else { current.max(0) as usize };
+        let hit = (0..count).map(|k| (start + k) % count).find(|&i| self.item_enabled(i) && fold(items[i]).trim_start().starts_with(&prefix));
+        if let Some(i) = hit {
+            self.choose(ctx, i);
+            self.mark_chosen(ctx);
+        }
     }
 
     fn choose(&mut self, ctx: &mut EventCtx<'_>, index: usize) {
@@ -928,8 +982,28 @@ impl Component for ComboBox {
             return;
         }
         self.space_opened = false;
+        // O Espaço no meio de uma palavra digitada ("São P") é parte dela, não abre a lista.
+        if event.key == Key::Space && !self.searching() && !self.letters.0.is_empty() && ctx.ui.time() - self.letters.1 <= LETTERS_TIME {
+            ctx.set_handled();
+            return;
+        }
+        let plain = !event.modifiers.ctrl && !event.modifiers.alt && !event.modifiers.meta;
         // As setas pulam as opções desligadas (C20 do Tabernáculo).
         match event.key {
+            Key::Home | Key::End | Key::PageUp | Key::PageDown if plain => {
+                let count = self.item_list().len() as i64;
+                let page = self.drop_down_count.max(1);
+                let to = match event.key {
+                    Key::Home => self.next_enabled(-1, 1),
+                    Key::End => self.next_enabled(count, -1),
+                    Key::PageDown => self.enabled_near(self.item_index.clamp(-1, count), page),
+                    _ => self.enabled_near(self.item_index.clamp(0, count), -page),
+                };
+                if let Some(i) = to {
+                    self.choose(ctx, i);
+                    self.mark_chosen(ctx);
+                }
+            }
             Key::Up if !event.modifiers.alt => {
                 if let Some(i) = self.next_enabled(self.item_index.max(0), -1).or_else(|| self.next_enabled(-1, 1).filter(|_| self.item_index < 0)) {
                     self.choose(ctx, i);
@@ -967,10 +1041,12 @@ impl Component for ComboBox {
             }
             return;
         }
-        if !self.searching() {
+        if std::mem::take(&mut self.space_opened) && text == " " {
+            ctx.set_handled();
             return;
         }
-        if std::mem::take(&mut self.space_opened) && text == " " {
+        if !self.searching() {
+            self.jump_to(ctx, text);
             ctx.set_handled();
             return;
         }
@@ -1371,6 +1447,17 @@ impl Component for ComboPopup {
             self.touch_rest -= event.delta.y;
             let rows = (self.touch_rest / ROW).trunc();
             self.touch_rest -= rows * ROW;
+            rows as isize
+        } else if event.lines {
+            // Uma linha por dente no passo padrão da roda; o `wheel_step` do app aumenta ou
+            // diminui na mesma proporção, e o que sobra fica para o próximo dente.
+            let turn = -event.delta.y / aylis_core::WHEEL_LINE;
+            if turn * self.touch_rest < 0.0 {
+                self.touch_rest = 0.0;
+            }
+            self.touch_rest += turn;
+            let rows = (self.touch_rest + turn.signum() * 0.001).trunc();
+            self.touch_rest -= rows;
             rows as isize
         } else if event.delta.y > 0.0 {
             -1

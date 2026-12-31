@@ -517,3 +517,188 @@ fn measure_the_thick_outline() {
     }
     println!("contorno de 32 px, 3 linhas de 48 px: {best:.1} ms (a melhor de 5)");
 }
+
+fn set_tool(ui: &mut Ui, pc: ComponentId, tool: &str) {
+    ui.set_prop(pc, "tool", tool).unwrap();
+}
+
+fn press(x: f32, y: f32) -> PointerEvent {
+    PointerEvent { position: PointF::new(x, y), button: PointerButton::Primary, ..Default::default() }
+}
+
+fn checksum(ui: &mut Ui, pc: ComponentId) -> PropValue {
+    ui.invoke(pc, "checksum", &[]).unwrap()
+}
+
+#[test]
+fn escape_gives_up_the_shape_and_keeps_the_redo() {
+    let (mut ui, form, pc) = scene();
+    set_tool(&mut ui, pc, "rectangle");
+    drag(&mut ui, form, (10.0, 10.0), (50.0, 50.0), PointerButton::Primary);
+    ui.invoke(pc, "undo", &[]).unwrap();
+    let blank = checksum(&mut ui, pc);
+    for tool in ["line", "rectangle", "ellipse", "arrow"] {
+        set_tool(&mut ui, pc, tool);
+        ui.pointer_down(form, press(20.0, 20.0));
+        ui.pointer_move(form, press(80.0, 60.0));
+        ui.key_down(form, KeyEvent { key: Key::Escape, ..Default::default() });
+        ui.pointer_move(form, press(90.0, 70.0));
+        ui.pointer_up(form, press(90.0, 70.0));
+        assert_eq!(checksum(&mut ui, pc), blank, "{tool}");
+        assert!(ui.get::<PaintCanvas>(pc).unwrap().can_redo(), "{tool}: o refazer continua");
+    }
+    // A alça da borda também: o tamanho fica.
+    ui.control_mut(pc).unwrap().set_rect(0.0, 0.0, 212.0, 112.0);
+    ui.pointer_down(form, press(203.0, 103.0));
+    ui.pointer_move(form, press(260.0, 140.0));
+    ui.key_down(form, KeyEvent { key: Key::Escape, ..Default::default() });
+    ui.pointer_up(form, press(260.0, 140.0));
+    assert_eq!(checksum(&mut ui, pc), blank);
+    assert_eq!(ui.invoke(pc, "redo", &[]).unwrap(), PropValue::Bool(true));
+    assert_ne!(checksum(&mut ui, pc), blank);
+}
+
+/// Desfazer e refazer tudo passa pelos mesmos pixels, com todas as operações (traço, forma,
+/// balde, seleção movida, tamanho, imagem nova).
+#[test]
+fn undo_and_redo_go_through_the_same_images() {
+    let (mut ui, form, pc) = scene();
+    let mut seen = vec![checksum(&mut ui, pc)];
+    let steps: [&dyn Fn(&mut Ui); 7] = [
+        &|ui| {
+            set_tool(ui, pc, "brush");
+            drag(ui, form, (5.0, 5.0), (150.0, 80.0), PointerButton::Primary);
+        },
+        &|ui| {
+            set_tool(ui, pc, "ellipse");
+            drag(ui, form, (60.0, 20.0), (120.0, 70.0), PointerButton::Primary);
+        },
+        &|ui| {
+            set_tool(ui, pc, "fill");
+            ui.pointer_down(form, press(90.0, 30.0));
+            ui.pointer_up(form, press(90.0, 30.0));
+        },
+        &|ui| {
+            set_tool(ui, pc, "select");
+            drag(ui, form, (55.0, 15.0), (100.0, 60.0), PointerButton::Primary);
+            drag(ui, form, (70.0, 30.0), (120.0, 50.0), PointerButton::Primary);
+            ui.invoke(pc, "deselect", &[]).unwrap();
+        },
+        &|ui| {
+            ui.invoke(pc, "resize", &[PropValue::Int(130), PropValue::Int(150)]).unwrap();
+        },
+        &|ui| {
+            ui.set_prop(pc, "back_color", "#336699").unwrap();
+            ui.invoke(pc, "new", &[PropValue::Int(70), PropValue::Int(65)]).unwrap();
+        },
+        &|ui| {
+            set_tool(ui, pc, "pencil");
+            drag(ui, form, (2.0, 2.0), (60.0, 60.0), PointerButton::Primary);
+        },
+    ];
+    for step in steps {
+        step(&mut ui);
+        ui.layout();
+        let now = checksum(&mut ui, pc);
+        assert_ne!(seen.last(), Some(&now));
+        seen.push(now);
+    }
+    for _ in 0..2 {
+        for expected in seen.iter().rev().skip(1) {
+            assert_eq!(ui.invoke(pc, "undo", &[]).unwrap(), PropValue::Bool(true));
+            assert_eq!(checksum(&mut ui, pc), *expected);
+        }
+        for expected in &seen[1..] {
+            assert_eq!(ui.invoke(pc, "redo", &[]).unwrap(), PropValue::Bool(true));
+            assert_eq!(checksum(&mut ui, pc), *expected);
+        }
+    }
+}
+
+/// 25 traços numa imagem 4K: antes, 20 cópias inteiras (663 MB); agora, só os blocos mudados.
+#[test]
+fn the_undo_of_a_4k_image_keeps_only_what_changed() {
+    let (mut ui, form, pc) = scene();
+    ui.invoke(pc, "new", &[PropValue::Int(3840), PropValue::Int(2160)]).unwrap();
+    ui.layout();
+    set_tool(&mut ui, pc, "brush");
+    for i in 0..25 {
+        drag(&mut ui, form, (10.0, 10.0 + i as f32 * 10.0), (380.0, 280.0), PointerButton::Primary);
+    }
+    let canvas = ui.get::<PaintCanvas>(pc).unwrap();
+    println!("desfazer de 20 traços em 4K: {:.2} MB (antes: 663 MB)", canvas.history_bytes() as f64 / 1e6);
+    assert!(canvas.history_bytes() < 10_000_000, "{}", canvas.history_bytes());
+    let mut count = 0;
+    while ui.invoke(pc, "undo", &[]).unwrap() == PropValue::Bool(true) {
+        count += 1;
+    }
+    assert_eq!(count, 20, "o limite de passos");
+}
+
+#[test]
+fn the_shape_preview_is_kept_between_frames() {
+    let (mut ui, form, pc) = scene();
+    set_tool(&mut ui, pc, "ellipse");
+    ui.pointer_down(form, press(20.0, 20.0));
+    ui.pointer_move(form, press(80.0, 60.0));
+    let paint = |ui: &mut Ui| {
+        let mut canvas = pages::RecordingCanvas::new(None);
+        ui.paint(form, &mut canvas);
+        canvas.ops.iter().filter(|op| matches!(op, pages::Op::Image { .. })).count()
+    };
+    let images = paint(&mut ui);
+    assert_eq!(paint(&mut ui), images);
+    assert_eq!(paint(&mut ui), images);
+    assert_eq!(ui.get::<PaintCanvas>(pc).unwrap().shape_renders(), 1);
+    ui.pointer_move(form, press(90.0, 60.0));
+    assert_eq!(paint(&mut ui), images);
+    assert_eq!(ui.get::<PaintCanvas>(pc).unwrap().shape_renders(), 2);
+}
+
+#[test]
+fn ctrl_wheel_and_pinch_zoom_around_the_pointer_when_zoomable() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("p", 400.0, 300.0));
+    let mut host = aylis_controls::ScrollBox::default();
+    host.both = true;
+    let scroll = ui.add(host, form);
+    ui.control_mut(scroll).unwrap().set_rect(0.0, 0.0, 400.0, 300.0);
+    let pc = ui.add(PaintCanvas::default(), scroll);
+    ui.invoke(pc, "new", &[PropValue::Int(800), PropValue::Int(600)]).unwrap();
+    ui.layout();
+    let wheel = |ui: &mut Ui, up: f32, ctrl: bool| {
+        ui.wheel(form, WheelEvent { position: PointF::new(200.0, 150.0), delta: PointF::new(0.0, up), modifiers: Modifiers { ctrl, ..Default::default() }, ..Default::default() });
+        ui.process_posted();
+        ui.layout();
+    };
+    let zoom = |ui: &Ui| ui.get_prop(pc, "zoom").unwrap().to_f64().unwrap();
+    wheel(&mut ui, 100.0, true);
+    assert_eq!(zoom(&ui), 1.0, "nasce desligado");
+    ui.set_prop(scroll, "scroll_position", 0.0).unwrap();
+    ui.set_prop(pc, "zoomable", true).unwrap();
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = seen.clone();
+    ui.on(pc, "on_zoom_change", move |_, _, args| log.borrow_mut().push(args.clone()));
+    // O pixel da imagem debaixo do ponteiro.
+    let under = |ui: &Ui| {
+        let z = zoom(ui) as f32;
+        let at = |name: &str| ui.get_prop(scroll, name).unwrap().to_f32().unwrap();
+        ((200.0 + at("scroll_x")) / z, (150.0 + at("scroll_position")) / z)
+    };
+    let before = under(&ui);
+    for _ in 0..5 {
+        wheel(&mut ui, 100.0, true);
+    }
+    assert!((zoom(&ui) - 1.1f64.powi(5)).abs() < 1e-3, "{}", zoom(&ui));
+    let after = under(&ui);
+    assert!((before.0 - after.0).abs() < 1.5 && (before.1 - after.1).abs() < 1.5, "{before:?} {after:?}");
+    assert_eq!(seen.borrow().len(), 5);
+    // A pinça.
+    ui.gesture(form, GestureEvent { phase: GesturePhase::Update, center: PointF::new(100.0, 100.0), scale: 2.0, delta_scale: 2.0, ..Default::default() });
+    assert!((zoom(&ui) - 2.0 * 1.1f64.powi(5)).abs() < 1e-3, "{}", zoom(&ui));
+    // A roda sem o Ctrl continua rolando a caixa.
+    let z = zoom(&ui);
+    wheel(&mut ui, -100.0, false);
+    assert_eq!(zoom(&ui), z);
+}

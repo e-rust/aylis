@@ -13,6 +13,7 @@ pub mod trader;
 
 pub use chart::{CHART_CLICK, CHART_SERIES, Chart, ChartClick, ChartKind, LegendPosition, PointStyle, TitleAlign, ValueFormat, Series, SeriesFill, SeriesKind, parse_time};
 pub use graph::{GRAPH_CABLE, GRAPH_NODE, GRAPH_ZONE, GraphCable, GraphCables, GraphNode, GraphNodes, GraphSelection, GraphZone, GraphZones, NodeGraph};
+pub use trader::{TRADE, Trade};
 pub use sync::{ChartSync, SYNC_EVENT, SYNC_RANGE, SyncEvent, SyncKind};
 pub use map::{
     MAP_LAYER, MAP_LINE, MAP_MARKER, MAP_MARKER_MOVE, MAP_POINT, MapLayer, MapLine, MapMarker, MapMarkerMove, MapPoint, MapView, TILE_CACHE_LIMIT, cache_tile, project,

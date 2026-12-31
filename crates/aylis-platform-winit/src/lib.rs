@@ -191,6 +191,21 @@ mod linux_session;
 /// macOS: as janelas dos outros programas, o cursor, a sessão, os aparelhos e os monitores.
 #[cfg(target_os = "macos")]
 mod mac_system;
+/// macOS: a transparência da janela, manter acordado, o arrasto do form `dockable` e compartilhar.
+#[cfg(target_os = "macos")]
+mod mac_window;
+/// macOS e iOS: os controles de mídia do sistema (o `MediaSession`).
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod apple_media;
+/// Android: o texto e a seleção do campo com foco para o teclado do sistema.
+#[cfg(any(target_os = "android", test))]
+mod ime_text;
+/// iOS: a chamada do app no sistema (o `SystemCall`), pelo CallKit e o push de chamada.
+#[cfg(target_os = "ios")]
+mod ios_call;
+/// A chamada que uma mensagem de push pede, pelas regras gravadas (o push de chamada do iOS).
+#[cfg(any(target_os = "ios", test))]
+mod call_rules;
 /// Linux: o tratador de erros do X11, um só e encadeado ao do winit.
 #[cfg(all(target_os = "linux", not(target_os = "android")))]
 mod x_errors;
@@ -214,6 +229,8 @@ mod win_wmi;
 mod desktop_bluetooth;
 #[cfg(any(target_os = "android", test))]
 mod radio_lines;
+#[cfg(target_os = "ios")]
+mod ios_autofill;
 #[cfg(target_os = "ios")]
 mod ios_keyboard;
 #[cfg(target_os = "ios")]
@@ -922,6 +939,9 @@ fn run_on(
     let proxy = std::sync::Mutex::new(event_loop.create_proxy());
     ui.set_wake(std::sync::Arc::new(move || {
         if let Ok(p) = proxy.lock() {
+            #[cfg(windows)]
+            win32::send_wake(&p);
+            #[cfg(not(windows))]
             let _ = p.send_event(());
         }
     }));
@@ -936,7 +956,7 @@ fn run_on(
             if !win32::wake_for_frames()
                 && let Ok(p) = proxy.lock()
             {
-                let _ = p.send_event(());
+                win32::send_wake(&p);
             }
         }));
     }
@@ -948,6 +968,10 @@ fn run_on(
         ios_keyboard::watch(move || {
             let _ = proxy.send_event(());
         });
+        let proxy = event_loop.create_proxy();
+        ui.services_mut().autofill = Some(Box::new(ios_autofill::Autofill::new(move || {
+            let _ = proxy.send_event(());
+        })));
     }
     // O fuso do aparelho, para "hoje" e horários locais.
     aylis_core::platform::set_local_offset_fn(diag::local_offset);
@@ -1103,6 +1127,8 @@ fn run_on(
         #[cfg(web)]
         floating: Default::default(),
         monitor_check: Default::default(),
+        #[cfg(windows)]
+        monitor_reader: Default::default(),
         #[cfg(not(any(web, mobile)))]
         placements: match &options_placements {
             Some(dir) => placements::Placements::at(Some(dir.join("placements.json"))),
@@ -1470,6 +1496,8 @@ struct FormWindow {
     /// janela escondida pode trazer a imagem dela de volta à tela).
     #[cfg_attr(any(web, mobile), allow(dead_code))]
     options_pending: bool,
+    /// Wayland: o primeiro quadro espera o `RedrawRequested` (a moldura do winit sai junto com ele).
+    first_frame_waits: bool,
 }
 
 struct App {
@@ -1559,6 +1587,8 @@ struct App {
     floating: web_windows::Floating,
     /// A trava de 2 s da conferência dos monitores e o despertar que ela deixa.
     monitor_check: window_monitors::MonitorCheck,
+    #[cfg(windows)]
+    monitor_reader: monitors::MonitorReader,
     /// As posições guardadas dos forms com `remember_placement`.
     #[cfg(not(any(web, mobile)))]
     placements: placements::Placements,
@@ -2322,8 +2352,13 @@ impl App {
     /// form escondido fica sem janela), e no desktop, só com o ícone da bandeja. Sem isso, o
     /// `idle_work` parava antes dos timers, da bandeja e do `Show`, e o `about_to_wait` saía sem
     /// prazo novo: o laço girava a 100% de CPU com o prazo vencido, e o clique na bandeja não
-    /// chegava mais (relatado por um app de gravação, 21/12).
+    /// chegava mais (relatado por um app de gravação, 21/12). No iOS, o app que o push de chamada
+    /// abriu por trás da tela bloqueada, enquanto a chamada durar.
     fn lives_without_windows(&self) -> bool {
+        #[cfg(target_os = "ios")]
+        if ios_call::busy() {
+            return true;
+        }
         if !self.started_once || cfg!(any(web, mobile)) {
             return false;
         }
@@ -2757,6 +2792,8 @@ impl ApplicationHandler for App {
         #[cfg(target_os = "android")]
         self.apply_keyboard_edits();
         #[cfg(target_os = "ios")]
+        self.apply_field_edits();
+        #[cfg(target_os = "ios")]
         for index in 0..self.windows.len() {
             self.update_safe_area(index);
         }
@@ -2844,7 +2881,7 @@ impl ApplicationHandler for App {
                 self.follow_monitor(index, false);
                 // A janela de um form `dockable` arrastada pela barra de título: o destino sob o
                 // mouse (a faixa de abas de outra janela do app) acende.
-                #[cfg(any(windows, all(target_os = "linux", not(target_os = "android"))))]
+                #[cfg(any(windows, target_os = "macos", all(target_os = "linux", not(target_os = "android"))))]
                 self.window_drag_over(index);
                 #[cfg(not(any(web, mobile)))]
                 if self.windows[index].focused {
@@ -2859,6 +2896,15 @@ impl ApplicationHandler for App {
                 // de outras janelas só ficam marcados: o quadro delas sai no ritmo do monitor, pelo
                 // `about_to_wait` (pedir já faria pintar a cada quadro que chega).
                 self.ui.take_ready_frames();
+                // No Wayland a janela aparece com o primeiro quadro, e o winit os pede em qualquer
+                // ordem: sai um de cada vez, na ordem de abertura (o diálogo por cima da principal).
+                if self.windows[index].first_frame_waits {
+                    if self.windows[..index].iter().any(|w| w.first_frame_waits) {
+                        self.windows[index].window.request_redraw();
+                        return;
+                    }
+                    self.windows[index].first_frame_waits = false;
+                }
                 // Acordada só pelos quadros antes de dar um quadro do monitor: marca e deixa a
                 // pintura para a vez dela (o `about_to_wait` espera o `frame_due`). Sem isso, com
                 // pinturas baratas, a tela pintava a cada quadro que chegava (~1.000 por segundo

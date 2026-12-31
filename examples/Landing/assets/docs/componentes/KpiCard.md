@@ -16,6 +16,7 @@ Cartão de indicador: título, o valor grande, a variação contra o período an
 | `prefix` | Prefixo | texto | O texto antes do valor (`R$`). |
 | `suffix` | Sufixo | texto | O texto depois do valor (`%`, `kg`). |
 | `decimals` | Casas decimais | inteiro | Casas decimais do valor. |
+| `value_format` | Formato dos números | um de: `short`, `full`, `percent` | Como o valor aparece: `full` (1.234.567), `short` (1,2 M) ou `percent` (60%). |
 | `subtitle` | Subtítulo | texto | O texto ao lado da variação ("vs. mês anterior"). |
 
 ### Comportamento

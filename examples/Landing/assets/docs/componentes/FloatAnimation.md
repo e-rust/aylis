@@ -22,26 +22,29 @@ Anima uma propriedade numérica (posição, tamanho, opacidade).
 | `enabled` | Habilitado | lógico | Desligada, o gatilho não a dispara, e a que está rodando (a `looping` também) para onde está. |
 | `keyframes` | Passos (keyframes) | texto | Sequência de passos (`0:0; 0.6:1.15; 1:1`: fração do tempo e valor), no lugar de ir de `start_value` a `stop_value` (só números). |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_finish` | a animação chegou ao fim, com o valor final já valendo (não na `looping`, na parada nem na volta do gatilho) | Ao terminar |  |
+
 ## Em código
 
 No form, o `FloatAnimation1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "FloatAnimation", "name": "FloatAnimation1" }
+{ "class": "FloatAnimation", "name": "FloatAnimation1", "on_finish": "float_animation1_finish" }
 ```
 
 E o handler, um método do form (`self.FloatAnimation1` já é um `FloatAnimation`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.FloatAnimation1.property(ui);
-        self.FloatAnimation1.set_property(ui, format!("{atual}!"));
+    pub fn float_animation1_finish(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("FloatAnimation1: on_finish");
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)
 
 ## Mais sobre o FloatAnimation
 

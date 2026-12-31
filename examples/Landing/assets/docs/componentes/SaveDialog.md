@@ -88,6 +88,7 @@ impl FrmSaveDialogExport {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `default_ext` | Extensão padrão | texto | A extensão do arquivo digitado sem uma, com ou sem o ponto (`pdf`); vazia: o nome fica como foi digitado. |
 | `filter` | Filtro | texto | `Imagens\|*.png;*.jpg\|Todos\|*.*` |
 | `initial_dir` | Pasta inicial | texto | A pasta em que o diálogo abre; vazio: a que o sistema escolher. |
 | `multiple` | Vários | lógico | Deixa escolher vários arquivos de uma vez. |

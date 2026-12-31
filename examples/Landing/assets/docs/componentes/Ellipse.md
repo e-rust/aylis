@@ -27,9 +27,8 @@ E o handler, um método do form (`self.Ellipse1` já é um `Ellipse`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Ellipse1.stroke_width(ui);
-        self.Ellipse1.set_stroke_width(ui, atual + 10.0);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Ellipse1: on_show");
     }
 }
 ```

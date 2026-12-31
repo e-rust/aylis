@@ -181,6 +181,17 @@ pub struct ChatView {
     scroll: Cell<f32>,
     stick_bottom: Cell<bool>,
     view_height: Cell<f32>,
+    /// A barra de rolagem à direita, com o mouse. Desligada (o padrão): só a roda e o dedo.
+    pub scroll_bar: bool,
+    /// O texto das mensagens pode ser selecionado com o mouse e copiado (Ctrl+C; Ctrl+A, a
+    /// mensagem inteira). O controle passa a receber o foco: o clique tira o cursor do campo de
+    /// escrever, e as setas, PageUp, PageDown, Home e End rolam a conversa.
+    pub selectable: bool,
+    /// O texto selecionado: a mensagem e os bytes do `text` dela (de onde começou e até onde).
+    selection: Cell<Option<(usize, usize, usize)>>,
+    selecting: bool,
+    /// Arrastando a barra: onde o polegar foi pego (distância do topo dele).
+    bar_drag: Option<f32>,
     /// O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`).
     pub overscroll: aylis_core::Overscroll,
 }
@@ -198,6 +209,11 @@ impl Default for ChatView {
             scroll: Cell::new(0.0),
             stick_bottom: Cell::new(true),
             view_height: Cell::new(0.0),
+            scroll_bar: false,
+            selectable: false,
+            selection: Cell::new(None),
+            selecting: false,
+            bar_drag: None,
         }
     }
 }
@@ -206,6 +222,10 @@ impl ChatView {
     /// Dispõe de novo a partir da mensagem `index` (as de antes ficam como estão).
     fn touch(&self, index: usize) {
         self.dirty_from.set(self.dirty_from.get().min(index));
+        // A mensagem mudou (ou saiu): os índices da seleção não valem mais.
+        if self.selection.get().is_some_and(|(m, _, _)| m >= index) {
+            self.selection.set(None);
+        }
     }
 
     pub fn add_message(&mut self, message: ChatMessage) {
@@ -340,6 +360,91 @@ impl ChatView {
         let y = p.y + self.scroll.get();
         self.layout.borrow().1.iter().position(|pl| pl.bubble.contains(PointF::new(p.x, y)))
     }
+
+    /// O texto selecionado (vazio: nada).
+    pub fn selected_text(&self) -> String {
+        let Some((m, a, b)) = self.selection.get() else { return String::new() };
+        self.messages.get(m).and_then(|m| m.text.get(a.min(b)..a.max(b))).unwrap_or_default().to_string()
+    }
+
+    /// A altura do que vem antes do texto na bolha: o autor e a citação.
+    fn text_top(&self, m: &ChatMessage, pl: &Placed) -> f32 {
+        let author = if pl.first && !m.mine && self.show_authors { 18.0 } else { 0.0 };
+        pl.bubble.y + PAD_Y + author + if m.reply.is_some() { 44.0 } else { 0.0 }
+    }
+
+    /// O byte do texto da mensagem `index` sob o ponto (preso à linha mais perto).
+    fn text_index(&self, ctx: &EventCtx<'_>, index: usize, p: PointF) -> usize {
+        let layout = self.layout.borrow();
+        let (Some(m), Some(pl)) = (self.messages.get(index), layout.1.get(index)) else { return 0 };
+        let style = TextStyle { font: ctx.ui.font_of(ctx.id), ..Default::default() };
+        let line = ((p.y + self.scroll.get() - self.text_top(m, pl)) / Self::line_height(&style)).max(0.0) as usize;
+        let line = line.min(pl.lines.len().saturating_sub(1));
+        let (Some(&start), Some(text)) = (line_starts(&m.text, &pl.lines).get(line), pl.lines.get(line)) else { return 0 };
+        let x = p.x - pl.bubble.x - PAD_X;
+        let mut before = 0.0;
+        for (at, _) in text.char_indices().skip(1).chain([(text.len(), ' ')]) {
+            let w = ctx.ui.measure_text(&text[..at], &style).width;
+            if x < (before + w) / 2.0 {
+                return start + text[..at].char_indices().last().map_or(0, |(i, _)| i);
+            }
+            before = w;
+        }
+        start + text.len()
+    }
+
+    /// O polegar da barra (topo e altura), se há o que rolar.
+    fn bar(&self) -> Option<(f32, f32)> {
+        let (view, max) = (self.view_height.get(), self.max_scroll());
+        if !self.scroll_bar || max <= 0.5 || view <= 0.0 {
+            return None;
+        }
+        let h = (view * view / (view + max)).max(24.0).min(view);
+        Some(((view - h) * (self.scroll.get() / max).clamp(0.0, 1.0), h))
+    }
+
+    /// Arrastando a barra até `y`: rola junto.
+    fn drag_bar(&mut self, ctx: &mut EventCtx<'_>, y: f32) {
+        let (Some(grab), Some((_, h))) = (self.bar_drag, self.bar()) else { return };
+        let room = (self.view_height.get() - h).max(1.0);
+        self.scroll_to(ctx, ((y - grab) / room).clamp(0.0, 1.0) * self.max_scroll());
+    }
+
+    /// Rola até `to` (no fim, volta a acompanhar as mensagens novas). `false` se já estava lá.
+    fn scroll_to(&mut self, ctx: &mut EventCtx<'_>, to: f32) -> bool {
+        let max = self.max_scroll();
+        let next = to.clamp(0.0, max);
+        if (next - self.scroll.get()).abs() < 0.5 {
+            return false;
+        }
+        self.scroll.set(next);
+        self.stick_bottom.set(next >= max - 1.0);
+        ctx.repaint();
+        true
+    }
+}
+
+/// A largura da faixa da barra que aceita o clique (a barra pintada é mais fina).
+const BAR_HIT: f32 = 12.0;
+
+/// Quanto cada seta do teclado rola a conversa.
+const SCROLL_STEP: f32 = 40.0;
+
+/// Onde cada linha da tela começa no `text`: a quebra come o espaço e o `\n` entre elas.
+fn line_starts(text: &str, lines: &[String]) -> Vec<usize> {
+    let mut at = 0;
+    lines
+        .iter()
+        .map(|line| {
+            let start = text[at..].find(line.as_str()).map_or(at, |p| at + p);
+            at = (start + line.len()).min(text.len());
+            // Uma linha vazia também passa pela quebra dela.
+            if line.is_empty() && text[at..].starts_with('\n') {
+                at += 1;
+            }
+            start
+        })
+        .collect()
 }
 
 impl Component for ChatView {
@@ -352,13 +457,71 @@ impl Component for ChatView {
 
     properties! {
         overscroll: aylis_core::Overscroll => "Behavior",
-        show_authors: bool => "Appearance";
+        show_authors: bool => "Appearance",
+        scroll_bar: bool => "Appearance",
+        selectable: bool => "Behavior";
         events: on_message_click: String
     }
 
     fn property_changed(&mut self, _ctx: &mut EventCtx<'_>, name: &str) {
         if name == "show_authors" {
             self.touch(0);
+        }
+        if name == "selectable" {
+            self.base.set_can_focus(self.selectable);
+            self.selection.set(None);
+        }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::KeyEvent) {
+        use aylis_core::Key;
+        let m = event.modifiers;
+        let ctrl = m.ctrl || m.meta;
+        match event.key {
+            Key::Char('c' | 'C') if ctrl => {
+                let text = self.selected_text();
+                if text.is_empty() {
+                    return;
+                }
+                aylis_core::clipboard::set_text(ctx.ui, &text);
+            }
+            // A mensagem inteira: a da seleção, que o clique põe.
+            Key::Char('a' | 'A') if ctrl => {
+                let Some((index, _, _)) = self.selection.get() else { return };
+                self.selection.set(Some((index, 0, self.messages[index].text.len())));
+                ctx.repaint();
+            }
+            Key::Escape if !self.selected_text().is_empty() => {
+                self.selection.set(None);
+                ctx.repaint();
+            }
+            _ => {
+                if m.shift || m.alt || (ctrl && !matches!(event.key, Key::Home | Key::End)) {
+                    return;
+                }
+                let (now, page) = (self.scroll.get(), self.view_height.get() * 0.9);
+                let to = match event.key {
+                    Key::Up => now - SCROLL_STEP,
+                    Key::Down => now + SCROLL_STEP,
+                    Key::PageUp => now - page,
+                    Key::PageDown => now + page,
+                    Key::Home => 0.0,
+                    Key::End => f32::MAX,
+                    _ => return,
+                };
+                if !self.scroll_to(ctx, to) {
+                    return;
+                }
+            }
+        }
+        ctx.set_handled();
+    }
+
+    /// O foco saiu: a seleção sai junto, como num campo de texto.
+    fn focus_exit(&mut self, ctx: &mut EventCtx<'_>) {
+        self.selecting = false;
+        if self.selection.take().is_some() {
+            ctx.repaint();
         }
     }
 
@@ -374,6 +537,7 @@ impl Component for ChatView {
             MethodInfo::new("scroll_to_end", &[], None),
             MethodInfo::new("messages", &[], Some(PropKind::RecordList(&CHAT_MESSAGE))),
             MethodInfo::new("count", &[], Some(PropKind::Int)),
+            MethodInfo::new("selected_text", &[], Some(PropKind::String)),
         ];
         METHODS
     }
@@ -409,6 +573,7 @@ impl Component for ChatView {
                 return Ok(PropValue::String(crate::records::to_json(&records)));
             }
             "count" => return Ok(PropValue::Int(self.messages.len() as i64)),
+            "selected_text" => return Ok(PropValue::String(self.selected_text())),
             _ => return Err(format!("ChatView não tem o método '{method}'")),
         }
         ctx.repaint();
@@ -433,10 +598,59 @@ impl Component for ChatView {
         if event.button != PointerButton::Primary {
             return;
         }
-        if let Some(i) = self.message_at(event.position) {
-            if !self.messages[i].system {
-                ctx.fire("on_message_click", EventArgs::Text(self.messages[i].id.clone()));
+        if let Some((top, h)) = self.bar().filter(|_| event.position.x >= self.base.bounds().width - BAR_HIT) {
+            let y = event.position.y;
+            self.bar_drag = Some(if y >= top && y <= top + h { y - top } else { h / 2.0 });
+            self.drag_bar(ctx, y);
+            ctx.repaint();
+            ctx.set_handled();
+            return;
+        }
+        let hit = self.message_at(event.position).filter(|&i| !self.messages[i].system);
+        // No toque, arrastar rola; a seleção é do mouse.
+        if self.selectable && event.kind != aylis_core::PointerKind::Touch {
+            let selection = hit.map(|i| {
+                let at = self.text_index(ctx, i, event.position);
+                let text = &self.messages[i].text;
+                match event.click_count {
+                    0 | 1 => (i, at, at),
+                    2 => word_around(text, at, i),
+                    _ => (i, 0, text.len()),
+                }
+            });
+            self.selecting = event.click_count < 2 && hit.is_some();
+            if self.selection.replace(selection) != selection {
+                ctx.repaint();
             }
+        }
+        if let Some(i) = hit {
+            ctx.fire("on_message_click", EventArgs::Text(self.messages[i].id.clone()));
+        }
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if self.bar_drag.is_some() {
+            self.drag_bar(ctx, event.position.y);
+        } else if let (true, Some((m, anchor, caret))) = (self.selecting, self.selection.get()) {
+            let at = self.text_index(ctx, m, event.position);
+            if at != caret {
+                self.selection.set(Some((m, anchor, at)));
+                ctx.repaint();
+            }
+        }
+    }
+
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+        self.selecting = false;
+        if self.bar_drag.take().is_some() {
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        self.selecting = false;
+        if self.bar_drag.take().is_some() {
+            ctx.repaint();
         }
     }
 
@@ -460,7 +674,7 @@ impl Component for ChatView {
         canvas.save();
         canvas.clip_rect(r);
         canvas.translate(0.0, -scroll);
-        for (m, pl) in self.messages.iter().zip(&layout.1) {
+        for (index, (m, pl)) in self.messages.iter().zip(&layout.1).enumerate() {
             if pl.top + pl.height < scroll - 40.0 || pl.top > scroll + r.height + 40.0 {
                 continue;
             }
@@ -525,6 +739,18 @@ impl Component for ChatView {
             }
             let mut t = style.clone();
             t.color = fg;
+            if let Some((_, a, c)) = self.selection.get().filter(|(s, a, c)| *s == index && a != c) {
+                // Na bolha minha, já na cor de destaque, o realce sai da cor do texto dela.
+                let mark = Brush::Solid(if m.mine { fg.with_opacity(0.3) } else { theme.color("primary").with_opacity(0.28) });
+                for (n, (line, start)) in pl.lines.iter().zip(line_starts(&m.text, &pl.lines)).enumerate() {
+                    let (from, to) = (a.min(c).max(start), a.max(c).min(start + line.len()));
+                    if from < to {
+                        let x = canvas.measure_text(&line[..from - start], &t).width;
+                        let w = canvas.measure_text(&line[..to - start], &t).width - x;
+                        canvas.fill_rect(RectF::new(b.x + PAD_X + x, y + n as f32 * lh, w, lh), 2.0, &mark);
+                    }
+                }
+            }
             for line in &pl.lines {
                 canvas.draw_text(line, RectF::new(b.x + PAD_X, y, inner_w + 1.0, lh), &t);
                 y += lh;
@@ -559,7 +785,27 @@ impl Component for ChatView {
             }
         }
         canvas.restore();
+        drop(layout);
+        if let Some((y, h)) = self.bar() {
+            let dragging = self.bar_drag.is_some();
+            let look = crate::scroll_bar::resolve(ctx, dragging, crate::scroll_bar::Defaults {
+                width: 4.0,
+                track: None,
+                thumb: theme.color("text_muted").with_opacity(if dragging { 0.7 } else { 0.45 }),
+            });
+            let w = look.width.clamp(0.0, BAR_HIT);
+            let x = r.right() - 2.0 - w;
+            look.paint(canvas, Some(RectF::new(x, r.y, w, r.height)), RectF::new(x, r.y + y + 2.0, w, h - 4.0), w / 2.0);
+        }
     }
+}
+
+/// A palavra em volta do byte `at` do texto da mensagem `index` (o duplo clique).
+fn word_around(text: &str, at: usize, index: usize) -> (usize, usize, usize) {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let start = text[..at].char_indices().rev().take_while(|(_, c)| word(*c)).last().map_or(at, |(i, _)| i);
+    let end = text[at..].char_indices().find(|(_, c)| !word(*c)).map_or(text.len(), |(i, _)| at + i);
+    (index, start, end)
 }
 
 // ===========================================================================

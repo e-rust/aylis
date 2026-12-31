@@ -24,9 +24,8 @@ E o handler, um método do form (`self.AylisHttpProvider1` já é um `AylisHttpP
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.AylisHttpProvider1.user_agent(ui);
-        self.AylisHttpProvider1.set_user_agent(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("AylisHttpProvider1: on_show");
     }
 }
 ```

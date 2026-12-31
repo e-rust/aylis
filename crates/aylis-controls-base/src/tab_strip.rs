@@ -71,6 +71,15 @@ const TAB_DRAG: &str = "aylis-tab:";
 /// A largura da prévia que acompanha o mouse e a altura do título nela.
 const PREVIEW_WIDTH: f32 = 300.0;
 const PREVIEW_HEAD: f32 = 34.0;
+/// O espaço entre o título e o `detail` da aba.
+const DETAIL_GAP: f32 = 7.0;
+
+/// A letra do `detail`: a do título, menor.
+fn detail_style(title: &TextStyle) -> TextStyle {
+    let mut style = title.clone();
+    style.font.size *= 0.85;
+    style
+}
 
 /// Uma aba da propriedade `tabs` (no JSON).
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -85,6 +94,8 @@ struct TabStripItem {
     modified: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pinned: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    detail: String,
 }
 
 /// O registro das abas do `TabStrip.tabs`.
@@ -92,7 +103,7 @@ struct TabStripItem {
 /// no mesmo acesso tipado não compilavam (decidido pelo autor em 23/11).
 pub const TAB_STRIP_ITEM: aylis_core::RecordInfo = aylis_core::RecordInfo {
     name: "TabStripItem",
-    fields: &[("title", aylis_core::PropKind::String), ("icon", aylis_core::PropKind::String), ("hint", aylis_core::PropKind::String), ("modified", aylis_core::PropKind::Bool), ("pinned", aylis_core::PropKind::Bool)],
+    fields: &[("title", aylis_core::PropKind::String), ("icon", aylis_core::PropKind::String), ("hint", aylis_core::PropKind::String), ("modified", aylis_core::PropKind::Bool), ("pinned", aylis_core::PropKind::Bool), ("detail", aylis_core::PropKind::String)],
 };
 
 /// Uma aba.
@@ -108,6 +119,9 @@ pub struct Tab {
     /// Fixa: sem o × e fora de todo fechar (o ×, o botão do meio, o Ctrl+W e o menu da aba), como
     /// a tela principal de um assunto que fica sempre à mão.
     pub pinned: bool,
+    /// De onde a aba é (o projeto, a pasta), menor e mais claro depois do título. Com pouco espaço, é
+    /// ele que some primeiro.
+    pub detail: String,
     /// O conteúdo da aba ([`TabStrip::add_page`]): só o da escolhida aparece, e ele vai
     /// junto quando a aba muda de faixa ou de janela.
     pub page: Option<ComponentId>,
@@ -138,7 +152,7 @@ impl aylis_core::EventValue for TabMove {
 }
 
 /// O JSON do evento de uma aba que mudou de lugar.
-fn tab_move(from: usize, to: usize) -> EventArgs {
+pub(crate) fn tab_move(from: usize, to: usize) -> EventArgs {
     EventArgs::Text(crate::records::to_json(&TabMove { from: from as i64, to: to as i64 }))
 }
 
@@ -457,14 +471,14 @@ impl TabStrip {
     /// As abas em JSON (`[{"title": "Início", "icon": "home"}]`): o título, o ícone, a dica e
     /// se tem alteração não salva.
     pub fn tabs_text(&self) -> String {
-        let items: Vec<TabStripItem> = self.tabs.iter().map(|t| TabStripItem { title: t.title.clone(), icon: t.icon.clone(), hint: t.hint.clone(), modified: t.modified, pinned: t.pinned }).collect();
+        let items: Vec<TabStripItem> = self.tabs.iter().map(|t| TabStripItem { title: t.title.clone(), icon: t.icon.clone(), hint: t.hint.clone(), modified: t.modified, pinned: t.pinned, detail: t.detail.clone() }).collect();
         crate::records::to_json(&items)
     }
 
     pub fn set_tabs_text(&mut self, text: String) {
         self.offsets.clear();
         let items: Vec<TabStripItem> = crate::records::parse_list(&text);
-        self.tabs = items.into_iter().map(|i| Tab { title: i.title, icon: i.icon, hint: i.hint, modified: i.modified, pinned: i.pinned, ..Default::default() }).collect();
+        self.tabs = items.into_iter().map(|i| Tab { title: i.title, icon: i.icon, hint: i.hint, modified: i.modified, pinned: i.pinned, detail: i.detail, ..Default::default() }).collect();
         self.tab_index = self.tab_index.clamp(0, self.tabs.len().saturating_sub(1) as i64);
     }
 
@@ -812,14 +826,22 @@ impl TabStrip {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
         for t in &self.tabs {
-            (&t.title, t.icon.is_empty()).hash(&mut h);
+            (&t.title, &t.detail, t.icon.is_empty()).hash(&mut h);
         }
         let key = h.finish();
         let (cached, width) = self.fit_w.get();
         if cached == key && width > 0.0 {
             return width;
         }
-        let widest = self.tabs.iter().map(|t| canvas.measure_text(&t.title, style).width + if t.icon.is_empty() { 0.0 } else { 22.0 }).fold(0.0, f32::max);
+        let small = detail_style(style);
+        let widest = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let detail = if t.detail.is_empty() { 0.0 } else { DETAIL_GAP + canvas.measure_text(&t.detail, &small).width };
+                canvas.measure_text(&t.title, style).width + detail + if t.icon.is_empty() { 0.0 } else { 22.0 }
+            })
+            .fold(0.0, f32::max);
         // 12 de margem à esquerda, o × (30) e uma folga à direita.
         let width = (widest + 12.0 + 34.0).max(MIN_TAB);
         self.fit_w.set((key, width));
@@ -1578,6 +1600,15 @@ impl Component for TabStrip {
                 ts.font = l.font.clone();
             }
             canvas.draw_text(&tab.title, RectF::new(cx, top, (text_right - cx).max(0.0), bottom - top), &ts);
+            if !tab.detail.is_empty() {
+                let x = cx + canvas.measure_text(&tab.title, &ts).width + DETAIL_GAP;
+                // Menos que isto só caberiam as reticências.
+                if text_right - x > 16.0 {
+                    let mut small = detail_style(&ts);
+                    small.color = tab_text.with_opacity(0.65);
+                    canvas.draw_text(&tab.detail, RectF::new(x, top + 0.5, text_right - x, bottom - top), &small);
+                }
+            }
             if show_close {
                 let over_close = hover == Some(i) && self.hover_close.get();
                 if tab.modified && !over_close {
@@ -1685,7 +1716,7 @@ impl aylis_core::AccessibleItems for TabStrip {
             .iter()
             .enumerate()
             .map(|(i, tab)| {
-                let item = AccessItem::new(ItemRole::Tab, tab.title.clone()).selected(i as i64 == self.tab_index);
+                let item = AccessItem::new(ItemRole::Tab, if tab.detail.is_empty() { tab.title.clone() } else { format!("{}, {}", tab.title, tab.detail) }).selected(i as i64 == self.tab_index);
                 match hits.tabs.get(i) {
                     Some(r) => item.rect(*r),
                     None => item,

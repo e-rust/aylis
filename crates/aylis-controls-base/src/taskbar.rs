@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 use aylis_core::{Color, Component, EventArgs, EventCtx, JumpTask, TaskbarEvent, TaskbarProgress, TaskbarSpec, ThumbButton, properties};
 
+/// Quantos botões o Windows põe na miniatura.
+const MAX_BUTTONS: usize = 7;
+
 /// O botão do form na barra de tarefas. Não visual: fica no form, e vale para a janela dele.
 pub struct Taskbar {
     /// A barra de progresso no botão: `none` (sem barra), `normal` (verde), `paused`
@@ -121,6 +124,10 @@ impl Component for Taskbar {
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if name == "buttons" {
             self.load(Some(ctx.ui));
+            let count = crate::records::parse_list::<ThumbButtonRecord>(&self.buttons).len();
+            if count > MAX_BUTTONS && cfg!(debug_assertions) {
+                eprintln!("aylis: o Taskbar tem {count} botões, e o Windows mostra até {MAX_BUTTONS}: os últimos ficam de fora");
+            }
         }
     }
 
@@ -153,7 +160,7 @@ impl aylis_core::PlatformHooks for Taskbar {
             badge_color: self.badge_color.unwrap_or(Color::TRANSPARENT),
             buttons: buttons
                 .into_iter()
-                .take(7)
+                .take(MAX_BUTTONS)
                 .enumerate()
                 .map(|(i, b)| {
                     let icon = icons.1.get(i).cloned().flatten();

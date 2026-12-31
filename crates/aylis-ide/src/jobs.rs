@@ -117,6 +117,8 @@ pub enum Msg {
     Sources(Vec<aylis_tools::toolpacks::Probe>),
     /// A cobertura por linha do "Executar com cobertura": vai para a calha do editor.
     LineCoverage(aylis_tools::line_coverage::Report),
+    /// As mensagens seguintes são deste projeto (o "Compilar todos" do grupo).
+    Project(Box<Project>),
     /// Terminou: a mensagem final ou o erro.
     Done(Result<String, String>),
 }
@@ -136,6 +138,9 @@ pub struct Job {
     expected: Option<std::time::Duration>,
     /// O cargo compilou algo (sem isso foi só conferir; o tempo não serve de estimativa).
     compiled: bool,
+    /// O projeto do trabalho: os caminhos das mensagens são dele, mesmo que outro do grupo fique
+    /// ativo no meio.
+    project: Option<Project>,
     /// O contador do cargo: as unidades prontas no primeiro aviso (as que não precisavam
     /// compilar), as prontas agora e o total.
     units: Option<Units>,
@@ -268,7 +273,7 @@ pub fn start(
             sender.send(Msg::Done(result));
         })
         .expect("thread de trabalho");
-    let job = Job { title: title.clone(), control, rx, started: std::time::Instant::now(), built: None, build_key: None, expected: None, compiled: false, units: None };
+    let job = Job { title: title.clone(), control, rx, started: std::time::Instant::now(), built: None, build_key: None, expected: None, compiled: false, project: st.project.clone(), units: None };
     match slot {
         Slot::Main => {
             st.job = Some(job);
@@ -364,7 +369,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                         record_build(&job, took);
                         st.push(OutputLine::new(format!("✔ Compilado em {}", elapsed_text(took)), OutKind::Success));
                     }
-                    let base = st.project.as_ref().map(Project::dir).unwrap_or_default();
+                    let base = job.project.as_ref().map(Project::dir).unwrap_or_default();
                     let mut line = output_line(event, &base, st.output.last());
                     // Depois de compilar, o que chega é do programa.
                     line.program = slot == Slot::Main && job.built.is_some();
@@ -381,6 +386,7 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                         st.push(line);
                     }
                 }
+                Msg::Project(project) => job.project = Some(*project),
                 Msg::Generated(before) => {
                     drop(st);
                     let failed = crate::codewindow::follow_generation(ui, before);
@@ -395,9 +401,9 @@ pub fn drain(ui: &mut Ui, state: &Shared, ids: &Ids) -> bool {
                     st = state.borrow_mut();
                 }
                 Msg::Issues(issues) => {
-                    if let Some(project) = st.project.clone() {
+                    if let Some(project) = &job.project {
                         for issue in &issues {
-                            st.push(issue_line(&project, issue));
+                            st.push(issue_line(project, issue));
                         }
                     }
                 }
@@ -721,6 +727,36 @@ pub fn build(state: &Shared, release: bool) {
     }
 }
 
+/// Compila (ou só verifica) os projetos de um grupo, um depois do outro. O que falha não para os
+/// seguintes, e a mensagem final diz quais foram.
+pub fn build_projects(state: &Shared, group: &str, projects: Vec<Project>, check: bool) -> bool {
+    let title = if check { format!("Verificando o grupo {group}") } else { format!("Compilando o grupo {group}") };
+    let open_files = crate::codewindow::open_paths();
+    start(state, Slot::Main, title, move |control, sender| {
+        let total = projects.len();
+        let mut failed = Vec::new();
+        for (i, project) in projects.iter().enumerate() {
+            sender.send(Msg::Project(Box::new(project.clone())));
+            sender.send(Msg::Event(Event::Step(format!("{} ({}/{total})", project.name, i + 1))));
+            let mut options = aylis_tools::build::Options::new(Target::Desktop);
+            (options.generate, options.compile) = (!check, !check);
+            match compile(project, &options, Some(&open_files), control, sender) {
+                Ok((message, _)) => sender.send(Msg::Event(Event::Line(format!("✔ {}: {message}", project.name), LineKind::Tool))),
+                Err(e) if e == CANCELLED => return Err(e),
+                Err(e) => {
+                    sender.send(Msg::Event(Event::Line(format!("✖ {}: {e}", project.name), LineKind::Tool)));
+                    failed.push(project.name.clone());
+                }
+            }
+        }
+        match (failed.is_empty(), check) {
+            (false, _) => Err(format!("{} de {total} projeto(s) com erro: {}", failed.len(), failed.join(", "))),
+            (true, true) => Ok(format!("{total} projeto(s) sem erros")),
+            (true, false) => Ok(format!("{total} projeto(s) compilados")),
+        }
+    })
+}
+
 /// Depurar na IDE no Windows: executa sem esperar, e o CodeLLDB se anexa ao processo do app
 /// (o `aylis_tools::run` informa o número dele).
 pub fn run_debug_attach(state: &Shared) {
@@ -741,8 +777,9 @@ fn run_with(state: &Shared, ide_debug: bool, release: bool, coverage: bool) {
     }
     let title = format!("{} {}{} — {}", if ide_debug { "Depurando" } else { "Executando" }, project.name, if release { " (release)" } else { "" }, target.name());
     let key = build_key(&project, target, if release { "release" } else { "dev" });
-    // O aparelho escolhido na lista ao lado da saída (sem escolha: o primeiro do adb).
-    let device = (target == aylis_tools::Target::Android).then(|| state.borrow().run_device.clone()).flatten();
+    // O aparelho escolhido na lista ao lado da saída (sem escolha: o primeiro do adb; no iOS, o
+    // simulador).
+    let device = crate::devices::for_run(state);
     // No desktop, o aparelho do designer: a janela abre do tamanho dele, com a moldura.
     let frame = state.borrow().doc.device.map(|(d, landscape)| if landscape { format!("{};deitado", d.name) } else { d.name.to_string() });
     // Os arquivos abertos no editor: a geração pode acrescentar handlers neles.

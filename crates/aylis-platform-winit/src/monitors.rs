@@ -2,7 +2,9 @@
 //! de vídeo do sistema) e a área útil (sem a barra de tarefas; no X11, pelo `_NET_WORKAREA`). Nas
 //! outras plataformas o nome é o do sistema e a área útil é o monitor inteiro.
 
-use aylis_core::monitors::{Monitor, VideoMode};
+#[cfg(not(windows))]
+use aylis_core::monitors::VideoMode;
+use aylis_core::monitors::{Monitor, VideoModes};
 use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 
@@ -34,14 +36,21 @@ pub(crate) fn size(handle: &MonitorHandle) -> winit::dpi::PhysicalSize<u32> {
     if valid(handle) { handle.size() } else { winit::dpi::PhysicalSize::new(0, 0) }
 }
 
-/// Os monitores agora. Com `modes`, também os modos de vídeo (centenas de perguntas ao
-/// sistema: só quando a lista muda).
-pub(crate) fn list(event_loop: &ActiveEventLoop, modes: bool) -> Vec<Monitor> {
-    let primary = event_loop.primary_monitor();
+/// Os monitores que o winit dá agora, e o principal: barato, e só na thread da tela.
+pub(crate) type Handles = (Vec<MonitorHandle>, Option<MonitorHandle>);
+
+pub(crate) fn handles(event_loop: &ActiveEventLoop) -> Handles {
+    (event_loop.available_monitors().collect(), event_loop.primary_monitor())
+}
+
+/// A lista completa. Pergunta ao driver (os nomes, a taxa) e pode demorar: no Windows, depois da
+/// primeira, vai numa thread própria ([`MonitorReader`]).
+pub(crate) fn list((available, primary): Handles) -> Vec<Monitor> {
+    slow_for_test();
     #[cfg(windows)]
     let names = windows::friendly_names();
-    event_loop
-        .available_monitors()
+    available
+        .into_iter()
         .filter(valid)
         .map(|m| {
             let (p, s) = (m.position(), m.size());
@@ -60,14 +69,20 @@ pub(crate) fn list(event_loop: &ActiveEventLoop, modes: bool) -> Vec<Monitor> {
             #[cfg(not(any(windows, all(target_os = "linux", not(target_os = "android")))))]
             let work = None;
             let (work_x, work_y, work_width, work_height) = work.unwrap_or((p.x, p.y, s.width, s.height));
-            let mut video: Vec<VideoMode> = if modes {
-                m.video_modes()
-                    .map(|v| VideoMode { width: v.size().width, height: v.size().height, bit_depth: v.bit_depth(), refresh_hz: v.refresh_rate_millihertz() as f64 / 1000.0 })
-                    .collect()
-            } else {
-                Vec::new()
+            #[cfg(windows)]
+            let modes = {
+                let device = device.clone();
+                VideoModes::lazy(move || windows::video_modes(&device))
             };
-            video.dedup();
+            #[cfg(not(windows))]
+            let modes = {
+                let mut video: Vec<VideoMode> = m
+                    .video_modes()
+                    .map(|v| VideoMode { width: v.size().width, height: v.size().height, bit_depth: v.bit_depth(), refresh_hz: v.refresh_rate_millihertz() as f64 / 1000.0 })
+                    .collect();
+                video.dedup();
+                VideoModes::from(video)
+            };
             Monitor {
                 name,
                 primary: primary.as_ref() == Some(&m),
@@ -83,7 +98,7 @@ pub(crate) fn list(event_loop: &ActiveEventLoop, modes: bool) -> Vec<Monitor> {
                 work_height,
                 scale: m.scale_factor(),
                 refresh_hz: m.refresh_rate_millihertz().map_or(0.0, |mhz| mhz as f64 / 1000.0),
-                modes: video,
+                modes,
             }
         })
         .collect()
@@ -114,6 +129,84 @@ pub(crate) fn index_of(monitors: &[Monitor], handle: &MonitorHandle) -> Option<u
     monitors.iter().position(|m| m.device == device)
 }
 
+/// O que o Windows diz dos monitores sem perguntar ao driver (o retângulo, a área útil, o principal,
+/// o nome da saída e a escala): igual ao de antes e sem o aviso do sistema, não há o que reler.
+#[cfg(windows)]
+pub(crate) type Glance = Vec<(isize, [i32; 8], u32, [u16; 32], u64)>;
+
+#[cfg(windows)]
+pub(crate) fn glance(handles: &Handles) -> Glance {
+    use winit::platform::windows::MonitorHandleExtWindows;
+    handles.0.iter().filter_map(|m| windows::info(m).map(|(rects, flags, device)| (m.hmonitor(), rects, flags, device, m.scale_factor().to_bits()))).collect()
+}
+
+/// A leitura dos monitores numa thread própria, uma por vez: com o driver ocupado, cada pergunta
+/// pode levar segundos (vistos 6 s, com seis monitores em duas placas), e a tela não espera.
+#[cfg(windows)]
+#[derive(Default)]
+pub(crate) struct MonitorReader {
+    running: Option<std::sync::mpsc::Receiver<Vec<Monitor>>>,
+    since: Option<std::time::Instant>,
+    /// O sistema avisou de outra mudança com a leitura em curso: lê de novo ao terminar.
+    again: bool,
+    seen: Glance,
+}
+
+#[cfg(windows)]
+impl MonitorReader {
+    /// O que foi visto na leitura feita na hora (a primeira).
+    pub(crate) fn note(&mut self, seen: Glance) {
+        self.seen = seen;
+    }
+
+    /// Precisa reler: o sistema avisou ou o que dá para ver barato mudou.
+    pub(crate) fn changed(&self, now: &Glance, notice: bool) -> bool {
+        notice || *now != self.seen
+    }
+
+    /// Começa a leitura; `wake` acorda o laço quando ela termina.
+    pub(crate) fn start(&mut self, seen: Glance, read: impl FnOnce() -> Vec<Monitor> + Send + 'static, wake: impl FnOnce() + Send + 'static) {
+        self.seen = seen;
+        if self.running.is_some() {
+            self.again = true;
+            return;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("aylis-monitors".into()).spawn(move || {
+            // O monitor desligado no meio da leitura derruba o winit (`unwrap`): sem resposta, a
+            // lista de antes fica, e o aviso do sistema pede outra.
+            if let Ok(list) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(read)) {
+                let _ = send.send(list);
+            }
+            wake();
+        });
+        if spawned.is_ok() {
+            (self.running, self.since) = (Some(receive), Some(std::time::Instant::now()));
+        }
+    }
+
+    /// A lista lida, com o tempo que levou, e se é para ler de novo.
+    pub(crate) fn finished(&mut self) -> Option<(Vec<Monitor>, std::time::Duration, bool)> {
+        use std::sync::mpsc::TryRecvError;
+        let list = match self.running.as_ref()?.try_recv() {
+            Ok(list) => list,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Vec::new(),
+        };
+        self.running = None;
+        let took = self.since.take().map(|t| t.elapsed()).unwrap_or_default();
+        Some((list, took, std::mem::take(&mut self.again)))
+    }
+}
+
+/// O sistema lento, para o teste `slow_monitor_read` (só nas compilações de depuração).
+fn slow_for_test() {
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(ms) = std::env::var("AYLIS_TEST_MONITOR_DELAY_MS").ok().and_then(|t| t.parse().ok()) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use std::collections::HashMap;
@@ -124,7 +217,11 @@ mod windows {
         QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
     };
     use ::windows::Win32::Foundation::ERROR_SUCCESS;
-    use ::windows::Win32::Graphics::Gdi::{GetMonitorInfoW, HMONITOR, MONITORINFO};
+    use ::windows::Win32::Graphics::Gdi::{
+        DEVMODEW, ENUM_DISPLAY_SETTINGS_FLAGS, ENUM_DISPLAY_SETTINGS_MODE, EnumDisplaySettingsExW, GetMonitorInfoW, HMONITOR, MONITORINFO, MONITORINFOEXW,
+    };
+    use ::windows::core::PCWSTR;
+    use aylis_core::monitors::VideoMode;
     use winit::monitor::MonitorHandle;
     use winit::platform::windows::MonitorHandleExtWindows;
 
@@ -170,6 +267,31 @@ mod windows {
             }
         }
         names
+    }
+
+    /// Os retângulos (o inteiro e a área útil), as marcas e o nome da saída.
+    pub(super) fn info(handle: &MonitorHandle) -> Option<([i32; 8], u32, [u16; 32])> {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        // SAFETY: o `cbSize` diz ao sistema que a estrutura é a estendida, que começa pela comum.
+        let ok = unsafe { GetMonitorInfoW(HMONITOR(handle.hmonitor() as *mut _), (&raw mut info).cast()) }.as_bool();
+        let (r, w) = (info.monitorInfo.rcMonitor, info.monitorInfo.rcWork);
+        ok.then_some(([r.left, r.top, r.right, r.bottom, w.left, w.top, w.right, w.bottom], info.monitorInfo.dwFlags, info.szDevice))
+    }
+
+    /// Os modos de vídeo da saída `device`, do menor para o maior, sem repetidos.
+    pub(super) fn video_modes(device: &str) -> Vec<VideoMode> {
+        let name: Vec<u16> = device.encode_utf16().chain([0]).collect();
+        let mut found = std::collections::BTreeSet::new();
+        for index in 0.. {
+            let mut mode = DEVMODEW { dmSize: std::mem::size_of::<DEVMODEW>() as u16, ..Default::default() };
+            // SAFETY: o nome termina em zero, e o `dmSize` diz o tamanho da estrutura.
+            if !unsafe { EnumDisplaySettingsExW(PCWSTR(name.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(index), &mut mode, ENUM_DISPLAY_SETTINGS_FLAGS(0)) }.as_bool() {
+                break;
+            }
+            found.insert((mode.dmPelsWidth, mode.dmPelsHeight, mode.dmBitsPerPel, mode.dmDisplayFrequency));
+        }
+        found.into_iter().map(|(width, height, bits, hz)| VideoMode { width, height, bit_depth: bits as u16, refresh_hz: hz as f64 }).collect()
     }
 
     /// A área útil do monitor (sem a barra de tarefas), em pixels físicos.

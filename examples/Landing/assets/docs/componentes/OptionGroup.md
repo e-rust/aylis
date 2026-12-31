@@ -48,7 +48,7 @@ E o handler, um método do form (`self.OptionGroup1` já é um `OptionGroup`):
 impl FrmPrincipal {
     pub fn option_group1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.OptionGroup1.item_index(ui);
-        self.OptionGroup1.set_item_index(ui, atual + 1);
+        println!("{atual}");
     }
 }
 ```

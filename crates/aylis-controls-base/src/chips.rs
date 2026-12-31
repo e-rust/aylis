@@ -504,7 +504,8 @@ const ARROW_ZONE: f32 = 28.0;
 // ===========================================================================
 
 /// Avaliação em estrelas (o `v-rating`): `value` de 0 a `max`, com meia estrela
-/// (`half`). Mostra a prévia ao passar o mouse; `read_only` só mostra.
+/// (`half`). Mostra a prévia ao passar o mouse, com o `on_hover` trazendo a nota dela (0 quando
+/// o mouse sai: o rótulo "Ótimo" ao lado das estrelas); `read_only` só mostra.
 pub struct Rating {
     pub base: ControlBase,
     /// A nota, de 0 (nenhuma estrela) a `max`.
@@ -516,13 +517,15 @@ pub struct Rating {
     /// Só mostra a nota: o clique e o teclado não mudam.
     pub read_only: bool,
     hover: Cell<Option<f32>>,
+    /// Última nota avisada no `on_hover`.
+    hinted: f32,
 }
 
 impl Default for Rating {
     fn default() -> Self {
         let mut base = ControlBase::new(150.0, 30.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, value: 3.0, max: 5, half: false, read_only: false, hover: Cell::new(None) }
+        Self { base, value: 3.0, max: 5, half: false, read_only: false, hover: Cell::new(None), hinted: 0.0 }
     }
 }
 
@@ -555,6 +558,14 @@ impl Rating {
         ctx.repaint();
     }
 
+    /// O `on_hover`: a nota da prévia, só quando muda (0: o mouse saiu).
+    fn hint(&mut self, ctx: &mut EventCtx<'_>, v: f32) {
+        if (v - self.hinted).abs() >= f32::EPSILON {
+            self.hinted = v;
+            ctx.fire("on_hover", EventArgs::Value((v as f64).into()));
+        }
+    }
+
     fn value_at(&self, x: f32) -> f32 {
         let w = self.base.bounds().width / self.max.max(1) as f32;
         let raw = x / w;
@@ -581,19 +592,22 @@ impl Component for Rating {
         max: u32 [min(1.0), max(100.0)] => "Data",
         half: bool => "Behavior",
         read_only: bool => "Behavior";
-        events: on_change: f64
+        events: on_change: f64, on_hover: f64
     }
 
     fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         if !self.read_only {
-            self.hover.set(Some(self.value_at(event.position.x)));
+            let v = self.value_at(event.position.x);
+            self.hover.set(Some(v));
             ctx.repaint();
+            self.hint(ctx, v);
         }
     }
 
     fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
         self.hover.set(None);
         ctx.repaint();
+        self.hint(ctx, 0.0);
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -720,6 +734,22 @@ impl RangeSlider {
         aylis_core::clamp_f64(v, lo, hi)
     }
 
+    /// Anda `steps` passos na ponta (infinito: até o fim do trilho).
+    fn move_active(&mut self, ctx: &mut EventCtx<'_>, high: bool, steps: f64) {
+        let (lo, hi) = self.track();
+        let step = if self.step > 0.0 { self.step } else { (hi - lo) / 100.0 };
+        let base = if high { self.high_value() } else { self.low_value() };
+        let v = if steps == f64::NEG_INFINITY {
+            lo
+        } else if steps == f64::INFINITY {
+            hi
+        } else {
+            base + step * steps
+        };
+        let v = if self.step > 0.0 { crate::number::snap_to_step(v, lo, self.step) } else { v };
+        self.set(ctx, high, aylis_core::clamp_f64(v, lo, hi));
+    }
+
     fn set(&mut self, ctx: &mut EventCtx<'_>, high: bool, v: f64) {
         let (low, high_now) = (self.low_value(), self.high_value());
         (self.low, self.high) = (low, high_now);
@@ -770,6 +800,16 @@ impl Component for RangeSlider {
         self.dragging.set(None);
     }
 
+    /// Com o foco, a roda anda um passo na ponta ativa, como no `TrackBar`.
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::WheelEvent) {
+        // Sem o foco a roda rola a tela; a roda de lado não mexe no valor.
+        if event.touch || !self.base.state().focused || event.delta.y == 0.0 || event.delta.x.abs() > event.delta.y.abs() {
+            return;
+        }
+        self.move_active(ctx, self.active_high, if event.delta.y > 0.0 { 1.0 } else { -1.0 });
+        ctx.set_handled();
+    }
+
     // O Tab passa da ponta de baixo à de cima (Shift+Tab volta) antes de sair do controle; as
     // setas mexem na ponta ativa (Shift+setas, na de cima), PgUp/PgDn de 10 em 10 passos e
     // Home/End levam às pontas do trilho.
@@ -782,27 +822,23 @@ impl Component for RangeSlider {
             }
             return;
         }
-        let (lo, hi) = self.track();
-        let step = if self.step > 0.0 { self.step } else { (hi - lo) / 100.0 };
         let high = self.active_high || event.modifiers.shift;
-        let base = if high { self.high_value() } else { self.low_value() };
-        let v = match event.key {
-            Key::Left | Key::Down => base - step,
-            Key::Right | Key::Up => base + step,
-            Key::PageDown => base - step * 10.0,
-            Key::PageUp => base + step * 10.0,
-            Key::Home => lo,
-            Key::End => hi,
+        let steps = match event.key {
+            Key::Left | Key::Down => -1.0,
+            Key::Right | Key::Up => 1.0,
+            Key::PageDown => -10.0,
+            Key::PageUp => 10.0,
+            Key::Home => f64::NEG_INFINITY,
+            Key::End => f64::INFINITY,
             _ => return,
         };
-        let v = if self.step > 0.0 { crate::number::snap_to_step(v, lo, self.step) } else { v };
-        self.set(ctx, high, aylis_core::clamp_f64(v, lo, hi));
+        self.move_active(ctx, high, steps);
         ctx.set_handled();
     }
 
     fn focus_enter(&mut self, ctx: &mut EventCtx<'_>) {
-        // Entra sempre pela ponta de baixo.
-        self.active_high = false;
+        // Pela ponta de baixo; voltando com o Shift+Tab, pela de cima, a última do controle.
+        self.active_high = ctx.ui.focus_reason() == aylis_core::FocusReason::Backward;
         ctx.repaint();
     }
 
@@ -826,7 +862,8 @@ impl Component for RangeSlider {
 // ===========================================================================
 
 /// Código de verificação (o `v-otp-input`): `length` caixas de um caractere. `text` é o
-/// código; `on_complete` quando todas as caixas estão cheias. `digits` aceita só números.
+/// código; `on_complete` quando todas as caixas estão cheias. `digits` aceita só números. As
+/// setas, Home/End e o clique escolhem a caixa: digitar numa já cheia troca só o caractere dela.
 pub struct OtpInput {
     pub base: ControlBase,
     /// O código digitado até agora.
@@ -837,13 +874,21 @@ pub struct OtpInput {
     pub digits: bool,
     /// Mostra `•` no lugar dos caracteres.
     pub password: bool,
+    /// A caixa já cheia onde o usuário pôs o cursor (`None`: depois do último caractere).
+    caret: Option<usize>,
+    /// O caractere da caixa do cursor acabou de sair: o próximo entra no lugar dele, sem
+    /// apagar os de depois.
+    inserting: bool,
 }
+
+/// O vão entre as caixas do `OtpInput`.
+const OTP_GAP: f32 = 8.0;
 
 impl Default for OtpInput {
     fn default() -> Self {
         let mut base = ControlBase::new(280.0, 48.0);
         base.set_can_focus(true).set_cursor(CursorShape::Text);
-        Self { base, text: String::new(), length: 6, digits: true, password: false }
+        Self { base, text: String::new(), length: 6, digits: true, password: false, caret: None, inserting: false }
     }
 }
 
@@ -856,6 +901,25 @@ impl OtpInput {
     /// O `text`, o `length` e o `digits` gravados pelo código também passam pela regra.
     fn after_set(&mut self, _name: &str) {
         self.text = self.accept(&self.text);
+        self.move_caret(usize::MAX);
+    }
+
+    /// A caixa do cursor: de 0 ao número de caracteres digitados.
+    fn caret(&self) -> usize {
+        let len = self.text.chars().count();
+        self.caret.map_or(len, |c| c.min(len))
+    }
+
+    /// Põe o cursor na caixa `to` (depois do último caractere, no fim).
+    fn move_caret(&mut self, to: usize) {
+        self.caret = (to < self.text.chars().count()).then_some(to);
+        self.inserting = false;
+    }
+
+    /// A largura de uma caixa num controle de `width`.
+    fn box_width(&self, width: f32) -> f32 {
+        let n = self.length.max(1) as f32;
+        ((width - OTP_GAP * (n - 1.0)) / n).max(8.0)
     }
 
     fn changed(&mut self, ctx: &mut EventCtx<'_>) {
@@ -889,20 +953,61 @@ impl Component for OtpInput {
     }
 
     fn text_input(&mut self, ctx: &mut EventCtx<'_>, text: &str) {
-        let joined = self.accept(&format!("{}{}", self.text, text));
-        if joined != self.text {
-            self.text = joined;
+        let new = self.accept(text);
+        if new.is_empty() {
+            return;
+        }
+        let mut chars: Vec<char> = self.text.chars().collect();
+        let mut at = self.caret();
+        for c in new.chars() {
+            if at < chars.len() && !(self.inserting && chars.len() < self.length as usize) {
+                chars[at] = c;
+            } else {
+                chars.insert(at, c);
+            }
+            at += 1;
+        }
+        let joined = self.accept(&chars.into_iter().collect::<String>());
+        let changed = joined != self.text;
+        self.text = joined;
+        let inserting = self.inserting;
+        self.move_caret(at);
+        self.inserting = inserting && self.caret.is_some();
+        if changed {
             self.changed(ctx);
         }
+        ctx.repaint();
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
         let ctrl = event.modifiers.ctrl || event.modifiers.meta;
         match event.key {
-            Key::Backspace => {
-                if self.text.pop().is_some() {
-                    self.changed(ctx);
-                }
+            // Tira o caractere da caixa do cursor; numa vazia (ou depois de já ter tirado o
+            // dela), o anterior.
+            Key::Backspace | Key::Delete => {
+                let caret = self.caret();
+                let mut chars: Vec<char> = self.text.chars().collect();
+                let own = caret < chars.len() && (event.key == Key::Delete || !self.inserting);
+                let Some(at) = (if own { Some(caret) } else if event.key == Key::Backspace { caret.checked_sub(1) } else { None }) else {
+                    ctx.set_handled();
+                    return;
+                };
+                chars.remove(at);
+                self.text = chars.into_iter().collect();
+                self.move_caret(at);
+                self.inserting = self.caret.is_some();
+                self.changed(ctx);
+            }
+            Key::Left | Key::Right | Key::Home | Key::End if !ctrl => {
+                let last = self.text.chars().count().min(self.length.max(1) as usize - 1);
+                let caret = self.caret().min(last);
+                self.move_caret(match event.key {
+                    Key::Left => caret.saturating_sub(1),
+                    Key::Right => (caret + 1).min(last),
+                    Key::Home => 0,
+                    _ => last,
+                });
+                ctx.repaint();
             }
             // Colar o código do SMS ou do e-mail ("123 456"): fica só o que cabe, no lugar do
             // que havia.
@@ -911,6 +1016,7 @@ impl Component for OtpInput {
                 let code = self.accept(&pasted);
                 if !code.is_empty() && code != self.text {
                     self.text = code;
+                    self.move_caret(usize::MAX);
                     self.changed(ctx);
                 }
             }
@@ -919,22 +1025,26 @@ impl Component for OtpInput {
         ctx.set_handled();
     }
 
-    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, _event: &PointerEvent) {
+    fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         ctx.request_focus(ctx.id);
+        let pitch = self.box_width(self.base.bounds().width) + OTP_GAP;
+        self.move_caret((event.position.x / pitch).max(0.0) as usize);
+        ctx.repaint();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let n = self.length.max(1) as usize;
-        let gap = 8.0;
-        let w = ((ctx.rect.width - gap * (n as f32 - 1.0)) / n as f32).max(8.0);
+        let gap = OTP_GAP;
+        let w = self.box_width(ctx.rect.width);
         let chars: Vec<char> = self.text.chars().collect();
+        let caret = self.caret().min(n - 1);
         let theme = ctx.theme;
         let mut t = ctx.text_style();
         t.h_align = TextAlign::Center;
         t.font.size = (ctx.rect.height * 0.45).max(12.0);
         for i in 0..n {
             let r = RectF::new(i as f32 * (w + gap), 0.0, w, ctx.rect.height);
-            let current = ctx.state.focused && i == chars.len().min(n - 1);
+            let current = ctx.state.focused && i == caret;
             canvas.fill_rect(r, 8.0, &Brush::Solid(theme.color("surface")));
             let (color, width) = if current { (theme.color("primary"), 2.0) } else { (theme.color("border"), 1.0) };
             canvas.stroke_rect(r.inflate(-width / 2.0), 8.0, &Stroke::new(color, width));

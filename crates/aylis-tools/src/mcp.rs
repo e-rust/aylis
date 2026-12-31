@@ -61,7 +61,7 @@ coverage;
 - depurar: debug, breakpoint, breakpoint_condition, debug_command, debug_state, debug_variables, \
 debug_frame;
 - projeto: project_settings, set_project_setting, get_theme, set_theme, translations, \
-set_translations, set_app_icon, resolve_conflict, rename_project, close_project;
+set_translations, set_app_icon, resolve_conflict, rename_project, close_project, group;
 - o resto da IDE: ide_menus e menu, com os dialog_* para o diálogo que abrir; status.
 
 Código do Aylis: componentes pelo acesso tipado (self.btnSalvar, frmCliente.edtNome), nunca \
@@ -752,17 +752,40 @@ fn ide_candidates(beside: Option<&Path>, project: Option<&Path>, local_app_data:
     out
 }
 
+/// A IDE que abriria para o projeto (a primeira que existe).
+fn find_ide(project: Option<&Path>) -> Result<PathBuf, String> {
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let candidates = ide_candidates(beside.as_deref(), project, local.as_deref());
+    candidates.iter().find(|p| p.is_file()).cloned().ok_or_else(|| {
+        let places: Vec<String> = candidates.iter().map(|p| p.display().to_string()).collect();
+        format!("não achei a IDE do Aylis para abrir; procurei em: {}. Abra a IDE à mão ou instale o Aylis", places.join("; "))
+    })
+}
+
+/// Só a pergunta "Confiar neste projeto?", numa janela própria (`aylis-ide --trust`), para o projeto
+/// aberto sem a IDE: a sessão pedia ao usuário uma confirmação que não tinha onde ser dada.
+/// `AYLIS_TRUST_WINDOW=0` não abre (os testes, a CI).
+pub(crate) fn open_trust_window(project: &Path) -> Result<std::process::Child, String> {
+    if std::env::var("AYLIS_TRUST_WINDOW").is_ok_and(|v| v == "0") {
+        return Err("a janela da pergunta está desligada (AYLIS_TRUST_WINDOW=0)".into());
+    }
+    let exe = find_ide(Some(project))?;
+    std::process::Command::new(&exe)
+        .arg("--trust")
+        .arg(project)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("não consegui abrir a IDE ({}): {e}", exe.display()))
+}
+
 /// Abre a IDE (a primeira de [`ide_candidates`] que existe) com o MCP ligado e a marca da sessão,
 /// e espera ela aparecer no registro das IDEs com o servidor pronto. `project`: o da chamada, para
 /// achar a instalação que ele usa; `headless`: sem janela ([`ide_args`]).
 fn open_ide(session: &str, project: Option<&Path>, headless: bool) -> Result<crate::instances::Instance, String> {
-    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let candidates = ide_candidates(beside.as_deref(), project, local.as_deref());
-    let Some(exe) = candidates.iter().find(|p| p.is_file()).cloned() else {
-        let places: Vec<String> = candidates.iter().map(|p| p.display().to_string()).collect();
-        return Err(format!("não achei a IDE do Aylis para abrir; procurei em: {}. Abra a IDE à mão ou instale o Aylis", places.join("; ")));
-    };
+    let exe = find_ide(project)?;
     // A sessão pode já estar numa IDE (dividida com outra sessão): espera a nova, não aquela.
     let before: Vec<u32> = crate::instances::list().iter().map(|i| i.pid).collect();
     let mut command = std::process::Command::new(&exe);
@@ -851,8 +874,12 @@ fn unknown_arguments(name: &str, arguments: &Value) -> Option<String> {
 fn own_tools() -> Value {
     json!([
         { "name": "session_title", "description": "Dá um título curto a esta conversa, mostrado na janela da IDE do Aylis ligada a ela.", "inputSchema": { "type": "object", "properties": { "title": { "type": "string", "description": "o título, curto (ex.: Tela de cadastro de clientes)" }, "project": project_property() }, "required": ["title"] } },
+        { "name": "group", "description": "A lista de um grupo de projetos (.aylisgroup). Tirar um projeto não apaga nada; `build` com o `project` compila um.", "inputSchema": { "type": "object", "properties": {
+            "path": { "type": "string", "description": "o .aylisgroup" },
+            "action": { "type": "string", "enum": ["list", "new", "add", "remove", "up", "down", "rename"], "description": "padrão list" },
+            "value": { "type": "string", "description": "o .aylisproj ou, no rename, o nome novo" } }, "required": ["path"] } },
         { "name": "ide_list", "description": "Lista as IDEs do Aylis abertas (cada uma com o projeto dela) e qual está fixada nesta conversa.", "inputSchema": { "type": "object", "properties": {} } },
-        { "name": "ide_select", "description": "Fixa nesta conversa a IDE do projeto informado (o caminho do .aylisproj ou parte do nome, como ide_list mostra), ou a do processo `pid` (duas IDEs com o mesmo projeto). As chamadas seguintes vão para ela.", "inputSchema": { "type": "object", "properties": { "project": { "type": "string", "description": "caminho ou parte do nome do projeto; vazio: a IDE sem projeto" }, "pid": { "type": "integer", "description": "o processo da IDE, como ide_list mostra (opcional)" } } } }
+        { "name": "ide_select", "description": "Fixa nesta conversa a IDE do projeto informado, ou a do processo `pid` (duas IDEs com o mesmo projeto).", "inputSchema": { "type": "object", "properties": { "project": { "type": "string", "description": "caminho ou parte do nome do projeto; vazio: a IDE sem projeto" }, "pid": { "type": "integer", "description": "o processo da IDE, como ide_list mostra (opcional)" } } } }
     ])
 }
 
@@ -871,6 +898,15 @@ fn own_tool(request: &Value, pinned: &mut Option<u32>, direct: &[PathBuf]) -> Op
         return None;
     }
     let name = request["params"]["name"].as_str()?;
+    if name == "group" {
+        // Só o arquivo: a IDE com o grupo aberto o relê ao ganhar o foco.
+        let text = |key: &str| request["params"]["arguments"][key].as_str().unwrap_or_default();
+        let action = if text("action").is_empty() { "list" } else { text("action") };
+        let result = crate::group::command(Path::new(text("path")), action, text("value"));
+        let failed = result.is_err();
+        let text = result.unwrap_or_else(|e| e);
+        return Some(json!({ "jsonrpc": "2.0", "id": request["id"].clone(), "result": { "content": [{ "type": "text", "text": text }], "isError": failed } }).to_string());
+    }
     if name != "ide_list" && name != "ide_select" {
         return None;
     }
@@ -1143,7 +1179,7 @@ pub fn ide_tools() -> Vec<Value> {
         tool("open_project", "Abre um projeto (.aylisproj), como Arquivo → Abrir projeto.", json!({ "path": s("caminho do .aylisproj"), "ide": { "type": "boolean", "description": "abrir na janela da IDE" } }), &["path"]),
         tool("open_code", "Abre na janela de código (uma aba por arquivo) o código de um form (F12) ou um fonte qualquer (`file`), na linha dada.", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "line": { "type": "integer" } }), &[]),
         tool("read_code", "O texto de um fonte como está no editor da IDE (com o que não foi salvo), ou do disco se não estiver aberto: o código de um form (`form`) ou um fonte (`file`, caminho ou relativo à pasta do código); `start_line`/`end_line` (a partir de 1) leem só um trecho. O texto vem sempre com `\n`, e o `eol` diz a quebra do arquivo (`crlf`, `lf` ou `mixed`).", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "start_line": { "type": "integer" }, "end_line": { "type": "integer" } }), &[]),
-        tool("edit_code", "Edita um fonte pelo editor da IDE (abre se preciso), como o usuário (o Ctrl+Z desfaz, o servidor de linguagem fica sabendo): troca `old` (o texto exato, com linhas em volta para ser único) por `new` (`\n` e `\r\n` valem o mesmo no `old`, e o `new` entra com a quebra do arquivo); `all` troca todas as vezes, `save` salva. Com `old` vazio e um `file` que ainda não existe (relativo à pasta do código, como `src/nucleo.rs`), cria o fonte (em Rust, declare depois o `mod`).", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "old": s("o trecho exato a trocar"), "new": s("o texto novo"), "all": { "type": "boolean" }, "save": { "type": "boolean" } }), &["old", "new"]),
+        tool("edit_code", "Edita um fonte pelo editor da IDE, como o usuário (o Ctrl+Z desfaz): troca `old` (o texto exato, com linhas em volta para ser único) por `new` (`\n` e `\r\n` valem o mesmo no `old`, e o `new` entra com a quebra do arquivo); `all` troca todas as vezes, `save` salva. Com `old` vazio e um `file` que ainda não existe (relativo à pasta do código, como `src/nucleo.rs`), cria o fonte (em Rust, declare depois o `mod`).", json!({ "form": s("nome do form (vazio: o aberto)"), "file": s("caminho de um fonte, opcional"), "old": s("o trecho exato a trocar"), "new": s("o texto novo"), "all": { "type": "boolean" }, "save": { "type": "boolean" } }), &["old", "new"]),
         tool("editor_type","Digita no editor de código ativo (como o teclado: pares que fecham, sugestões do servidor...).", json!({ "text": s("o texto") }), &["text"]),
         tool("editor_key", "Aperta uma tecla no editor de código (\"Ctrl+Space\", \"F12\", \"Alt+Down\", \"Ctrl+/\", \"Enter\", \"Escape\"...); os atalhos dos menus da janela também valem.", json!({ "key": s("a tecla") }), &["key"]),
         tool("editor_hover", "O mouse parado numa linha e coluna (a partir de 1) do editor ativo: pede a dica (o tipo, a documentação, o erro).", json!({ "line": { "type": "integer" }, "column": { "type": "integer" } }), &["line", "column"]),
@@ -1200,7 +1236,7 @@ pub fn ide_tools() -> Vec<Value> {
         tool("ide_menus", "Todos os itens dos menus da IDE (e da janela de código): o caminho e o `id` para `menu`, o atalho, se está habilitado e marcado. Os menus de contexto (clique direito) vêm uma vez só, com o lugar na frente (\"Object Inspector › (propriedade) › Ligar a campo…\") e `context` true. O que o usuário faz pelos menus, o agente faz com `menu` e os `dialog_*`.", json!({}), &[]),
         tool("new_project", "Cria um projeto e abre: `dir` é onde criar (a pasta do projeto nasce dentro; `here`: direto em `dir`), `kind` o tipo (padrão app), `template` api: o console ou serviço nasce com uma API HTTP. Crie onde ele vai ficar: a confiança é pela pasta. Grava o guia para agentes de IA (AGENTS.md, CLAUDE.md e .mcp.json; os que existem ficam), salvo com `agent_guide` false.", json!({ "dir": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": ["app", "console", "service", "library"] }, "template": { "type": "string", "enum": ["api"] }, "here": { "type": "boolean" }, "agent_guide": { "type": "boolean" } , "ide": { "type": "boolean", "description": "como no open_project" } }), &["dir", "name"]),
         tool("close_project", "Fecha o projeto (volta à tela inicial).", json!({}), &[]),
-        tool("rename_project", "Renomeia o projeto aberto: o nome, o arquivo .aylisproj (a pasta fica) e, no Rust, o pacote, o executável e o `main.rs` que saíram do nome. Salva, fecha e abre de novo: nas chamadas seguintes, `project` é o `path` devolvido. O identificador do app (`com.empresa.app`) fica o de antes, para o app no celular continuar o mesmo; `new_identifier` true deixa ele seguir o nome (vira outro app). Devolve o que mudou e o que ficou.", json!({ "name": s("nome novo do projeto"), "new_identifier": { "type": "boolean", "description": "o identificador do app segue o nome novo (padrão false)" } }), &["name"]),
+        tool("rename_project", "Renomeia o projeto aberto: o nome, o arquivo .aylisproj (a pasta fica) e, no Rust, o pacote, o executável e o `main.rs` que saíram do nome. Salva, fecha e abre de novo: nas chamadas seguintes, `project` é o `path` devolvido. O identificador do app (`com.empresa.app`) fica o de antes; com `new_identifier`, segue o nome (no celular, vira outro app).", json!({ "name": s("nome novo do projeto"), "new_identifier": { "type": "boolean", "description": "padrão false" } }), &["name"]),
         tool("resolve_conflict", "Resolve um arquivo aberto na IDE que mudou no disco e também tem alterações não salvas (as outras ferramentas recusam com o diff até lá): `keep` \"disk\" recarrega do disco, \"ide\" fica com a da IDE.", json!({ "file": s("o arquivo (como veio no aviso, ou relativo ao projeto)"), "keep": { "type": "string", "enum": ["disk", "ide"] } }), &["file", "keep"]),
         tool("new_form", "Cria um form (com `data_module`, um DataModule) e abre no designer. `folder`: subpasta de forms/ (cadastros); `file`: o arquivo inteiro (forms/painel/inicio.json); sem eles, forms/ com o nome do form.", json!({ "name": s("nome do form (frmClientes)"), "data_module": { "type": "boolean" }, "folder": s("subpasta de forms/, opcional (cadastros)"), "file": s("arquivo do form, opcional (forms/painel/inicio.json)") }), &["name"]),
         tool(
@@ -1249,7 +1285,7 @@ pub fn ide_tools() -> Vec<Value> {
         ),
         tool(
             "set_translations",
-            "Grava traduções de um idioma do projeto: `texts` é {\"texto original\": \"tradução\"} (tradução vazia: mostra o original). Plural e `note`: objeto ({\"one\": ..., \"other\": ...}); `@frmX.comp.prop`: só aquele componente. Gravar tira o `review`. Um idioma novo nasce assim; os textos novos dos forms entram juntos, vazios.",
+            "Grava traduções de um idioma do projeto: `texts` é {\"texto original\": \"tradução\"} (tradução vazia: mostra o original). Plural e `note`: objeto ({\"one\": ..., \"other\": ...}); `@frmX.comp.prop`: só aquele componente. Gravar tira o `review`.",
             json!({ "language": s("código do idioma (en-US, es...)"), "texts": { "type": "object", "description": "original → tradução" } }),
             &["language", "texts"],
         ),
@@ -1280,13 +1316,13 @@ pub fn ide_tools() -> Vec<Value> {
         tool(
             "profile",
             "Mede o app em execução: `action` start começa do zero, take devolve o resumo desde o start, stop para e devolve. O resumo: os handlers e os quadros mais lentos (`top` de cada, padrão 10), o que mais tomou tempo e a memória. `trace_file` grava o rastro inteiro (.json do Chrome/Perfetto ou .aylisprof).",
-            json!({ "action": { "type": "string", "enum": ["start", "take", "stop"], "description": "start, take (padrão) ou stop" }, "top": { "type": "integer" }, "trace_file": s("caminho .json ou .aylisprof, opcional"), "app": { "description": "pid ou projeto; padrão: o último que conectou" } }),
+            json!({ "action": { "type": "string", "enum": ["start", "take", "stop"], "description": "padrão take" }, "top": { "type": "integer" }, "trace_file": s("caminho .json ou .aylisprof, opcional"), "app": { "description": "pid ou projeto; padrão: o último que conectou" } }),
             &[],
         ),
         tool(
             "recording",
-            "Resume a última gravação de uso (.aylisrec): quando, a duração, os acontecimentos por tipo, os erros, os componentes mais clicados, os handlers e os últimos acontecimentos (`last`, padrão 20). `source` app (padrão) ou ide; `file` lê uma gravação dada.",
-            json!({ "source": { "type": "string", "enum": ["app", "ide"], "description": "de quem (padrão app)" }, "file": s("uma gravação .aylisrec, opcional"), "last": { "type": "integer", "description": "quantos dos últimos acontecimentos (padrão 20)" } }),
+            "Resume a última gravação de uso (.aylisrec): a duração, os acontecimentos por tipo, os erros, os componentes mais clicados, os handlers e os últimos `last`. `source` app (padrão) ou ide; `file` lê uma gravação dada.",
+            json!({ "source": { "type": "string", "enum": ["app", "ide"], "description": "de quem (padrão app)" }, "file": s("uma gravação .aylisrec, opcional"), "last": { "type": "integer", "description": "padrão 20" } }),
             &[],
         ),
         tool(
@@ -1494,7 +1530,7 @@ mod bridge_tests {
         let body = json!({ "jsonrpc": "2.0", "id": 1, "result": { "tools": [{ "name": "get_layout" }] } }).to_string();
         let v: Value = serde_json::from_str(&add_own_tools(&body)).unwrap();
         let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
-        assert_eq!(names, vec!["get_layout", "session_title", "ide_list", "ide_select"]);
+        assert_eq!(names, vec!["get_layout", "session_title", "group", "ide_list", "ide_select"]);
         let mut pinned = None;
         let call = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "ide_select", "arguments": { "project": "nenhum-projeto-com-este-nome" } } });
         let reply: Value = serde_json::from_str(&own_tool(&call, &mut pinned, &[]).unwrap()).unwrap();

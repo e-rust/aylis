@@ -28,13 +28,24 @@ Liga o app a agentes de IA pelo MCP. `active` liga (fora do designer); `port` 0 
 | `allow_network` | Atender a rede | lógico | Atende também os outros aparelhos da rede. Desligado (o padrão), só este computador. |
 | `require_token` | Exigir token | lógico | Só atende quem manda o token (o padrão). Desligado, qualquer programa que alcance a porta comanda o app; com `allow_network`, qualquer aparelho da rede. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `url` | texto | O endereço dos clientes (vazio: parado). |
+| `running` | lógico | O servidor está no ar. |
+| `last_error` | texto | A falha da última tentativa de ligar (vazia: nenhuma). |
+| `token` | texto | O segredo que o agente precisa mandar (só em execução, nunca no form gravado); vazio: o da variável `token_env` ou, sem ela, um aleatório gerado ao ligar. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_call` | — | — | sim (recusar com a exceção) |
 | `on_result` | — | — |  |
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -49,8 +60,10 @@ E o handler, um método do form (`self.McpServer1` já é um `McpServer`):
 ```rust
 impl FrmPrincipal {
     pub fn mcp_server1_call(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.McpServer1.active(ui);
-        self.McpServer1.set_active(ui, !atual);
+        let url = self.McpServer1.url(ui);
+        let running = self.McpServer1.running(ui);
+        let last_error = self.McpServer1.last_error(ui);
+        println!("url: {url}, running: {running}, last_error: {last_error}");
     }
 }
 ```

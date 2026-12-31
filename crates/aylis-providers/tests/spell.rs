@@ -130,11 +130,11 @@ fn a_chain_that_loops_or_ends_without_a_checker_marks_nothing() {
     // Uma lista que passa o resto ao sistema, num app sem corretor do sistema: nada é marcado
     // (a lista de termos sozinha marcaria o idioma inteiro).
     ui.services_mut().text_assist = None;
-    let list = provider(&mut ui, form, "WordListSpellChecker", &[("words", "alfa".into())]);
+    let list = provider(&mut ui, form, "WordListSpellChecker", &[("words", vec!["alfa".to_string()].into())]);
     link(&mut ui, [edit, memo], Some(list));
     assert_eq!(marked(&mut ui, edit, memo, "alfa beta"), (Vec::new(), Vec::new()));
     // Duas listas fechadas apontando uma para a outra: a cadeia para na volta.
-    let other = provider(&mut ui, form, "WordListSpellChecker", &[("words", "beta".into()), ("use_system", false.into()), ("fallback", PropValue::Component(Some(list)))]);
+    let other = provider(&mut ui, form, "WordListSpellChecker", &[("words", vec!["beta".to_string()].into()), ("use_system", false.into()), ("fallback", PropValue::Component(Some(list)))]);
     ui.set_prop(list, "fallback", PropValue::Component(Some(other))).unwrap();
     let both = |w: &[&str]| (strings(w), strings(w));
     assert_eq!(marked(&mut ui, edit, memo, "alfa beta gama"), both(&["gama"]));

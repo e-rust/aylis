@@ -307,6 +307,8 @@ pub struct Ui {
     pub(crate) questions: crate::question::Questions,
     /// Quem mede e desenha o texto (`textcore.rs`).
     pub(crate) text_mode: crate::textcore::TextMode,
+    /// As linhas com hebraico ou árabe já perguntadas ao serviço de texto ([`Ui::bidi_line`]).
+    pub(crate) bidi_lines: RefCell<crate::bidi::BidiCache>,
     /// O estado que os outros crates guardam neste `Ui` (um por tipo: veja [`Ui::extension`]).
     extensions: std::collections::HashMap<std::any::TypeId, Box<dyn std::any::Any>>,
     /// Pedidos às janelas (barra de título própria), para a plataforma.
@@ -354,6 +356,10 @@ pub struct Ui {
     pub(crate) start_hidden: std::collections::HashSet<ComponentId>,
     /// Interface espelhada (da direita para a esquerda: árabe, hebraico).
     pub(crate) rtl: bool,
+    /// Algum controle escolheu o sentido dele (`bidi_mode`): sem nenhum, ninguém procura nos pais.
+    pub(crate) bidi_used: bool,
+    /// O atalho sendo entregue é o Alt apertado e solto sozinho ([`Ui::is_alt_tap`]).
+    pub(crate) alt_tap: bool,
     /// Funções agendadas por outras threads (ver `post.rs`).
     pub(crate) posted: std::sync::Arc<crate::post::PostQueue>,
     /// Timers agendados (ver `timers.rs`).
@@ -533,6 +539,7 @@ impl Ui {
             main_form: None,
             questions: Default::default(),
             text_mode: Default::default(),
+            bidi_lines: Default::default(),
             extensions: Default::default(),
             frames: Default::default(),
             window_commands: Vec::new(),
@@ -555,6 +562,8 @@ impl Ui {
             next_timeout: 0,
             start_hidden: Default::default(),
             rtl: false,
+            bidi_used: false,
+            alt_tap: false,
             posted: Default::default(),
             timers: Vec::new(),
             translations: Default::default(),
@@ -678,7 +687,10 @@ impl Ui {
     fn layout_part(&self, id: ComponentId) -> ComponentId {
         let Some(mut part) = self.parent(id) else { return id };
         while let Some(up) = self.parent(part) {
-            if self.cb(part).is_some_and(|cb| !cb.auto_size()) {
+            let measured = || {
+                self.cb(up).is_some_and(|cb| cb.auto_size()) && self.component(up).and_then(|c| c.layout_hooks()).is_some_and(|l| l.measures_client())
+            };
+            if self.cb(part).is_some_and(|cb| !cb.auto_size()) && !measured() {
                 break;
             }
             part = up;
@@ -1908,10 +1920,13 @@ impl Ui {
     }
 
     pub fn services_mut(&mut self) -> &mut Services {
+        // O serviço de texto pode ser trocado: o que o outro respondeu não vale mais.
+        *self.bidi_lines.get_mut() = Default::default();
         &mut self.services
     }
 
     pub fn set_services(&mut self, services: Services) {
+        *self.bidi_lines.get_mut() = Default::default();
         self.services = services;
     }
 
@@ -1940,9 +1955,11 @@ impl Ui {
         match &self.services.text {
             Some(service) => service.measure(text, style, Some(max_width)),
             None => {
-                let one = self.measure_text(text, style);
-                let lines = (one.width / max_width.max(1.0)).ceil().max(1.0);
-                SizeF::new(one.width.min(max_width), one.height * lines)
+                // Cada parágrafo quebra por conta própria: somados, o texto com quebras saía baixo.
+                text.split('\n').map(|p| self.measure_text(p, style)).fold(SizeF::default(), |all, one| {
+                    let lines = (one.width / max_width.max(1.0)).ceil().max(1.0);
+                    SizeF::new(all.width.max(one.width.min(max_width)), all.height + one.height * lines)
+                })
             }
         }
     }
@@ -2338,6 +2355,12 @@ impl Ui {
             },
             _ => value,
         };
+        // O provedor de outro assunto ficava valendo como nenhum, em silêncio.
+        if let PropValue::Component(Some(target)) = &value
+            && let Some(problem) = self.wrong_provider(id, name, *target)
+        {
+            crate::stderr_line!("aylis: {}: {problem}", self.path_of(id));
+        }
         // No designer, `visible` desligado não tira o controle da tela: ele fica translúcido e
         // clicável (a visibilidade de verdade continua com o próprio controle: as páginas de
         // um TabControl, uma gaveta fechada...).

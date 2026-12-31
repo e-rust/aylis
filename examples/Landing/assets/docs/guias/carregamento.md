@@ -256,7 +256,9 @@ AndroidX) vai em duas pastas do projeto:
 - `android/java`: os `.java` do app, nas pastas dos pacotes (`android/java/com/empresa/Ponte.java`),
   no nível do Java 8 (o `javac` compila contra o `android.jar`);
 - `android/libs`: os `.jar`; os `.aar` (entram o `classes.jar`, os `.jar` de `libs/` e as
-  bibliotecas nativas `jni/<abi>/*.so`); e `.so` soltas em `android/libs/<abi>/`.
+  bibliotecas nativas `jni/<abi>/*.so`); e `.so` soltas em `android/libs/<abi>/`;
+- `android/libs-compile`: os `.jar` que só servem para compilar, porque o aparelho já tem as classes (o SDK
+  de um coletor de dados, por exemplo). Eles não vão para o app.
 
 A publicação compila os `.java` junto com a `AylisActivity` (as bibliotecas no classpath) e o
 `d8` converte tudo (com as bibliotecas) nos `classes*.dex` do APK e do AAB; as `.so` entram
@@ -266,8 +268,12 @@ processador de anotações (`-proc:none`).
 Limitações: os recursos (`res/`) e o manifesto de um `.aar` ficam de fora (a publicação avisa
 quando a biblioteca tem recursos). Uma biblioteca que usa os próprios recursos (a classe `R`)
 não funciona; as permissões e os componentes que ela declara no manifesto dela vão no
-`android/manifest-extra.xml` do projeto. As dependências de cada biblioteca (o Kotlin, outras
+`android/manifest-extra.xml` do projeto. Os atributos do `<application>` desse arquivo
+(`android:largeHeap="true"`, por exemplo) passam para o do app. As dependências de cada biblioteca (o Kotlin, outras
 do AndroidX) vão como `.jar`/`.aar` também: não há Gradle nem Maven para buscá-las.
+
+O app abre uma vez só (`launchMode="singleTask"`): tocar no ícone, numa notificação ou num link volta para a
+tela que já estava aberta.
 
 **Instaladores (Windows e Linux).** Marque "Instalador" no Publicar (ou `--installer`). O
 tipo fica em Projeto → Opções do projeto: no Windows, `.msi` (o padrão: WiX, por máquina, em

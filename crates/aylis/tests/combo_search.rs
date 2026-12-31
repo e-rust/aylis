@@ -27,11 +27,11 @@ fn form(items: &[String]) -> String {
     let values: Vec<String> = (0..items.len()).map(|i| (10001 + i).to_string()).collect();
     format!(
         r#"{{"aylis": 1, "root": {{"class": "Form", "name": "frmPesquisa", "width": 420, "height": 480, "children": [
-            {{"class": "ComboBox", "name": "cbxPessoa", "left": 16, "top": 16, "width": 380, "height": 32, "items": "{}", "values": "{}"}},
+            {{"class": "ComboBox", "name": "cbxPessoa", "left": 16, "top": 16, "width": 380, "height": 32, "items": {}, "values": {}}},
             {{"class": "Edit", "name": "edtOutro", "left": 16, "top": 430, "width": 200, "height": 28}}
         ]}}}}"#,
-        items.join(";"),
-        values.join(";")
+        serde_json::json!(items),
+        serde_json::json!(values)
     )
 }
 

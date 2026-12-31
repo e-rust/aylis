@@ -12,10 +12,10 @@ Só as comuns.
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
-| `on_transparency_change` | — | — |  |
-| `on_capture` | — | — |  |
-| `on_session_change` | — | — |  |
+| `on_change` | um monitor entrou, saiu ou mudou de resolução | — |  |
+| `on_transparency_change` | os "Efeitos de transparência" do sistema foram ligados ou desligados | — |  |
+| `on_capture` | a resposta do `capture_monitor` ou do `capture_system_window`, em JSON | — |  |
+| `on_session_change` | a sessão do usuário foi bloqueada ou desbloqueada, conectada ou desconectada | — |  |
 
 ## Em código
 
@@ -29,8 +29,8 @@ E o handler, um método do form (`self.Screen1` já é um `Screen`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn screen1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.Screen1;
+    pub fn screen1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Screen1: on_change");
     }
 }
 ```

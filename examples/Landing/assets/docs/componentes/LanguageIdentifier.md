@@ -17,8 +17,8 @@ Diz em que língua está um texto (mais de 100).
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_identified` | — | — |  |
-| `on_error` | — | — |  |
+| `on_identified` | a língua do texto foi identificada | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -32,9 +32,8 @@ E o handler, um método do form (`self.LanguageIdentifier1` já é um `LanguageI
 
 ```rust
 impl FrmPrincipal {
-    pub fn language_identifier1_identified(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LanguageIdentifier1.min_confidence(ui);
-        self.LanguageIdentifier1.set_min_confidence(ui, atual + 10.0);
+    pub fn language_identifier1_identified(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("LanguageIdentifier1: on_identified");
     }
 }
 ```

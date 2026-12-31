@@ -235,15 +235,59 @@ impl DocViewer {
         self.selection = None;
     }
 
-    /// A seleção da planilha numa tabela HTML com a formatação das células (o estilo de cada
-    /// uma e as mescladas), para colar no Word e no e-mail; `None` fora de uma planilha.
+    /// A seleção em HTML, para colar no Word e no e-mail: a planilha numa tabela com a formatação
+    /// das células (o estilo de cada uma e as mescladas), o DOCX/ODT com os títulos, os
+    /// parágrafos, o negrito e o itálico e as tabelas, e o PDF com as linhas de cada página (ele
+    /// não diz o que é parágrafo). `None` sem seleção.
     pub fn selected_html(&self) -> Option<String> {
-        let (Some((Mark::Cell(ar, ac), Mark::Cell(br, bc))), Doc::Sheets(book)) = (self.selection, &self.doc) else { return None };
-        let (_, sheet) = self.shown_sheet(book)?;
-        Some(crate::html::sheet_html(book, sheet, CellRange::new(ar, ac, br, bc)))
+        match (&self.doc, self.selection?) {
+            (Doc::Sheets(book), (Mark::Cell(ar, ac), Mark::Cell(br, bc))) => {
+                let (_, sheet) = self.shown_sheet(book)?;
+                Some(crate::html::sheet_html(book, sheet, CellRange::new(ar, ac, br, bc)))
+            }
+            (Doc::Text(doc), (Mark::Text(..), Mark::Text(..))) => self.text_html(doc),
+            (Doc::Pdf { .. }, (Mark::Pdf(p0, i0), Mark::Pdf(p1, i1))) => {
+                let (start, end) = if (p0, i0) <= (p1, i1) { ((p0, i0), (p1, i1)) } else { ((p1, i1), (p0, i0)) };
+                let pages: Vec<String> = (start.0..=end.0)
+                    .filter_map(|page| {
+                        let chars = self.pdf_chars(page);
+                        let from = if page == start.0 { start.1.min(chars.len()) } else { 0 };
+                        let to = if page == end.0 { end.1.min(chars.len()) } else { chars.len() };
+                        (from < to).then(|| join_page_text(&chars[from..to]))
+                    })
+                    .collect();
+                (!pages.is_empty()).then(|| crate::html::pages_html(&pages))
+            }
+            _ => None,
+        }
     }
 
-    /// O que a cópia grava: o texto e, na planilha, também a tabela em HTML.
+    /// A seleção do texto em HTML: as linhas quebradas da tela voltam aos blocos do documento.
+    fn text_html(&self, doc: &TextDocument) -> Option<String> {
+        let (Mark::Text(l0, b0), Mark::Text(l1, b1)) = self.ordered()? else { return None };
+        let layout = self.text_layout.borrow();
+        let mut parts: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
+        for (i, line) in layout.1.iter().enumerate().take(l1 + 1).skip(l0) {
+            let (block, range) = match line {
+                Line::Text { text, from: (block, start), .. } => {
+                    let a = if i == l0 { b0.min(text.len()) } else { 0 };
+                    let b = if i == l1 { b1.min(text.len()) } else { text.len() };
+                    (*block, start + a..start + b.max(a))
+                }
+                // A linha da tabela vai inteira, como aparece selecionada.
+                Line::Row { from: (block, row), .. } if self.row_selected(i) => (*block, *row..row + 1),
+                Line::Row { .. } => continue,
+            };
+            match parts.last_mut().filter(|p| p.0 == block) {
+                Some(part) => part.1.end = range.end,
+                None => parts.push((block, range)),
+            }
+        }
+        let html = crate::html::blocks_html(&doc.blocks, &parts);
+        (!html.is_empty()).then_some(html)
+    }
+
+    /// O que a cópia grava: o texto e o HTML dele.
     fn clipboard_content(&self) -> Option<ClipboardContent> {
         let text = self.selected_text();
         if text.is_empty() {
@@ -445,9 +489,21 @@ impl DocViewer {
     /// Rola até a ponta `mark` ficar à vista (a célula ou a linha).
     fn reveal(&mut self, mark: Mark) {
         let b = self.base.bounds();
+        // As abas cobrem o fim da planilha.
+        let tabs = if matches!(&self.doc, Doc::Sheets(book) if book.sheets.len() > 1) { TABS } else { 0.0 };
         let (top, bottom) = match mark {
-            Mark::Cell(r, _) => match self.sheet_geometry() {
+            Mark::Cell(r, c) => match self.sheet_geometry() {
                 Some(g) => {
+                    // A coluna também: à direita dos números das linhas. A mais larga que a tela
+                    // mostra o começo.
+                    let left: f32 = g.widths.iter().take(c).sum();
+                    let room = (b.width - g.nums_w).max(0.0);
+                    let right = left + g.widths.get(c).map_or(0.0, |w| w.min(room));
+                    if left < self.scroll.x {
+                        self.scroll.x = left;
+                    } else if right > self.scroll.x + room {
+                        self.scroll.x = right - room;
+                    }
                     let layout = self.layout.borrow();
                     let top = layout.top(r) * self.zoom;
                     (top, top + layout.height(r) * self.zoom + g.header_h)
@@ -471,8 +527,8 @@ impl DocViewer {
         };
         if top < self.scroll.y {
             self.scroll.y = top;
-        } else if bottom > self.scroll.y + b.height {
-            self.scroll.y = bottom - b.height;
+        } else if bottom > self.scroll.y + b.height - tabs {
+            self.scroll.y = bottom - b.height + tabs;
         }
         self.clamp_scroll();
     }

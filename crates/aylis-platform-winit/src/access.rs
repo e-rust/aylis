@@ -265,8 +265,12 @@ fn role(ui: &Ui, id: ComponentId) -> Role {
             "SegmentedControl" => Role::RadioGroup,
             "ButtonGroup" | "ChipGroup" => Role::Group,
             "Icon" => Role::Image,
-            // O grupo de opções (no modo rádio, uma escolha; nos outros, as caixas).
+            // O grupo de opções: no modo rádio, uma escolha; nos outros, as caixas.
+            "OptionGroup" if matches!(ui.get_prop(id, "kind"), Ok(PropValue::Enum(k)) if k != "radio") => Role::Group,
             "OptionGroup" => Role::RadioGroup,
+            // A linha que desliza: as ações escondidas são os botões dela.
+            "SlideItem" => Role::ListItem,
+            "SevenSegment" => Role::Label,
             // Os industriais: os mostradores dizem o valor; os comandos são botões.
             "Manometer" | "Thermometer" | "TankLevel" | "FlowMeter" | "Silo" => Role::Meter,
             "EmergencyStop" | "Valve" | "Motor" | "Pump" | "Fan" | "PushButtons" | "SelectorSwitch" | "Uploader" => Role::Button,
@@ -376,8 +380,15 @@ fn build(ui: &Ui, id: ComponentId, scale: f64, out: &mut Vec<(NodeId, Node)>) {
             };
             // As barras de tempo (SeekBar, Waveform): a posição no lugar do valor, e a escala vai
             // até a duração.
-            if let Some(v) = number("value").or_else(|| number("position")) {
+            // A barra que anda sem fim (`indeterminate`) não tem valor a dizer.
+            let endless = matches!(ui.get_prop(id, "indeterminate"), Ok(PropValue::Bool(true)));
+            if let Some(v) = number("value").or_else(|| number("position")).filter(|_| !endless) {
                 node.set_numeric_value(v);
+                // O instrumento diz a unidade junto ("36.5 °C"); o ajuste de `f32` não passa da
+                // quarta casa.
+                if let Some(unit) = text_prop(ui, id, "unit").or_else(|| text_prop(ui, id, "suffix")).filter(|_| v.is_finite()) {
+                    node.set_value(format!("{} {}", (v * 1e4).round() / 1e4, unit.trim()));
+                }
             }
             if let (None, Some(duration)) = (number("max"), number("duration")) {
                 node.set_min_numeric_value(0.0);
@@ -427,10 +438,12 @@ fn build(ui: &Ui, id: ComponentId, scale: f64, out: &mut Vec<(NodeId, Node)>) {
         node.set_toggled(if checked { Toggled::True } else { Toggled::False });
     } else if let Ok(PropValue::Bool(checked)) = ui.get_prop(id, "checked") {
         if role != Role::Button || checked {
-            node.set_toggled(if checked { Toggled::True } else { Toggled::False });
+            // O terceiro estado do CheckBox: nem marcado, nem desmarcado.
+            let mixed = !checked && matches!(ui.get_prop(id, "grayed"), Ok(PropValue::Bool(true)));
+            node.set_toggled(if mixed { Toggled::Mixed } else if checked { Toggled::True } else { Toggled::False });
         }
     }
-    if matches!(role, Role::Button | Role::CheckBox | Role::Switch | Role::RadioButton | Role::ComboBox) {
+    if matches!(role, Role::Button | Role::CheckBox | Role::Switch | Role::RadioButton | Role::ComboBox | Role::ListItem) {
         node.add_action(Action::Click);
     }
     let control = ui.control(id);
@@ -492,6 +505,7 @@ fn item_node(it: &aylis_core::automation::AccessItem, origin: (f64, f64), scale:
         ItemRole::ColumnHeader => Role::ColumnHeader,
         ItemRole::TreeItem => Role::TreeItem,
         ItemRole::Radio => Role::RadioButton,
+        ItemRole::CheckBox => Role::CheckBox,
         ItemRole::Button => Role::Button,
     };
     let mut node = Node::new(role);
@@ -520,6 +534,9 @@ fn item_node(it: &aylis_core::automation::AccessItem, origin: (f64, f64), scale:
     if let (Some(row), Some(col)) = (it.row, it.column) {
         node.set_row_index(row);
         node.set_column_index(col);
+    } else if let (Some(row), ItemRole::ListItem) = (it.row, it.role) {
+        // A linha de uma lista que só entrega as visíveis: a posição na lista inteira.
+        node.set_position_in_set(row);
     }
     if it.disabled {
         node.set_disabled();
@@ -534,6 +551,37 @@ fn item_node(it: &aylis_core::automation::AccessItem, origin: (f64, f64), scale:
 mod tests {
     use super::*;
     use aylis_controls::{Button, Form, TabControl};
+
+    /// O instrumento diz o valor com a unidade, as caixas do grupo saem uma a uma, o terceiro
+    /// estado não é marcado nem desmarcado e a barra sem fim não diz valor.
+    #[test]
+    fn gauges_and_choices_reach_the_tree() {
+        let mut ui = Ui::new();
+        aylis_controls::register(&mut ui);
+        let form = ui.add_root(Form::new("Painel", 600.0, 400.0));
+        let add = |ui: &mut Ui, class: &str, props: &[(&str, PropValue)]| {
+            let id = ui.create(class, Some(form)).unwrap();
+            for (name, value) in props {
+                ui.set_prop(id, name, value.clone()).unwrap_or_else(|e| panic!("{class}.{name}: {e:?}"));
+            }
+            id
+        };
+        let level = add(&mut ui, "TankLevel", &[("value", 36.6.into())]);
+        let check = add(&mut ui, "CheckBox", &[("grayed", true.into())]);
+        let bar = add(&mut ui, "ProgressBar", &[("value", 40.0.into()), ("indeterminate", true.into())]);
+        let group = add(&mut ui, "OptionGroup", &[("kind", "checkbox".into())]);
+        let slide = add(&mut ui, "SlideItem", &[("left_text", "Arquivar".into())]);
+        ui.layout();
+        let update = tree(&ui, form, 1.0);
+        let node = |id: NodeId| update.nodes.iter().find(|(n, _)| *n == id).map(|(_, node)| node).unwrap();
+        assert_eq!((node(node_id(level)).role(), node(node_id(level)).value()), (Role::Meter, Some("36.6 %")));
+        assert_eq!(node(node_id(check)).toggled(), Some(Toggled::Mixed));
+        assert_eq!(node(node_id(bar)).numeric_value(), None);
+        assert_eq!((node(node_id(group)).role(), node(node_id(slide)).role()), (Role::Group, Role::ListItem));
+        let options = node(node_id(group)).children().iter().copied().filter(|c| c.0 & ITEM_BIT != 0).collect::<Vec<_>>();
+        assert_eq!(options.len(), 3);
+        assert!(options.iter().all(|&o| node(o).role() == Role::CheckBox));
+    }
 
     /// A árvore leva o nome do componente como AutomationId e os itens desenhados como nós;
     /// um clique da automação num item chega ao controle.

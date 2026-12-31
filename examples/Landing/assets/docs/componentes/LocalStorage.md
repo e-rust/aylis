@@ -102,9 +102,8 @@ E o handler, um método do form (`self.LocalStorage1` já é um `LocalStorage`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.LocalStorage1.prefix(ui);
-        self.LocalStorage1.set_prefix(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("LocalStorage1: on_show");
     }
 }
 ```

@@ -84,6 +84,22 @@ Editor de código com realce de sintaxe, números de linha, minimapa e dobra de 
 | `highlight_words` | Palavras destacadas | lista de textos (`["a", "b"]`) | As palavras destacadas onde aparecem inteiras (sem diferença de maiúsculas), separadas por `;`, no estilo `Memo.highlight` do tema, como o `set_highlights`. |
 | `line_height` | Altura da linha | número | A altura de cada linha, em vezes o tamanho da fonte (o `line-height` do CSS); 0: a do controle (1.45). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `minimap` | lógico | O minimapa à direita (o `CodeEditor` liga) e onde ele ficou na última pintura (a faixa e os pixels por linha); arrastando nele. |
+| `folding` | lógico | Dobrar blocos (o `CodeEditor` liga): as linhas que abrem um bloco recolhido, com o texto delas (a dobra acompanha a linha quando o texto de cima muda). |
+| `color_theme` | texto | O tema de cores do código (`Dark+`, `Light+`, `Monokai`, `Dracula`, `One Dark`, `Solarized Dark`, `Solarized Light`, `GitHub Light`, `GitHub Dark`, `Nord`); vazio: segue o tema do app. |
+| `sel_start` | inteiro | Onde a seleção começa (em caracteres). |
+| `sel_length` | inteiro | Quantas letras estão selecionadas. |
+| `sel_text` | texto | O texto selecionado. |
+| `caret_line` | inteiro | A linha do cursor (a partir de 1). |
+| `caret_column` | inteiro | A coluna do cursor (a partir de 1). |
+| `suggestions_open` | lógico | A lista de sugestões está aberta. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -115,9 +131,8 @@ E o handler, um método do form (`self.CodeEditor1` já é um `CodeEditor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn code_editor1_word_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CodeEditor1.highlight_line_budget_ms(ui);
-        self.CodeEditor1.set_highlight_line_budget_ms(ui, atual + 10.0);
+    pub fn code_editor1_word_click(&mut self, _ui: &mut Ui, _sender: crate::generated::CodeEditor, valor: String) {
+        println!("{valor}");
     }
 }
 ```

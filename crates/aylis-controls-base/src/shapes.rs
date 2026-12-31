@@ -49,15 +49,38 @@ fn on_ellipse(r: RectF, deg: f32) -> PointF {
 /// As propriedades e o comportamento comuns: preenchimento, borda e o teste de clique.
 macro_rules! shape {
     ($ty:ident, $name:literal, closed: $closed:expr, { $( $field:ident : $fty:ty $( as $kind:ident )? $( [ $( $lim:tt )* ] )? => $cat:literal ),* $(,)? }) => {
+        shape!(@class $ty, $name, $closed, {
+            fill: Option<Color> => "Appearance",
+            stroke: Option<Color> => "Appearance",
+            stroke_width: f32 [min(0.0), max(1000.0)] => "Appearance",
+            $( $field: $fty $( as $kind )? $( [ $( $lim )* ] )? => $cat ),*
+        });
+    };
+    // A forma aberta (a linha, o arco) não tem o que preencher: o `fill` sai do Object Inspector e
+    // do JSON gravado, e o form ou o código que o tem continua abrindo (sem efeito, como antes).
+    ($ty:ident, $name:literal, open, { $( $field:ident : $fty:ty $( as $kind:ident )? $( [ $( $lim:tt )* ] )? => $cat:literal ),* $(,)? }) => {
+        shape!(@class $ty, $name, |_: &$ty| false, {
+            stroke: Option<Color> => "Appearance",
+            stroke_width: f32 [min(0.0), max(1000.0)] => "Appearance",
+            $( $field: $fty $( as $kind )? $( [ $( $lim )* ] )? => $cat ),*;
+            computed: fill: Option<Color> => unused_fill / set_unused_fill
+        });
+
+        impl $ty {
+            fn unused_fill(&self) -> Option<Color> {
+                self.fill
+            }
+
+            fn set_unused_fill(&mut self, fill: Option<Color>) {
+                self.fill = fill;
+            }
+        }
+    };
+    (@class $ty:ident, $name:literal, $closed:expr, { $( $props:tt )* }) => {
         impl Component for $ty {
             leaf_control!($name);
 
-            properties! {
-                fill: Option<Color> => "Appearance",
-                stroke: Option<Color> => "Appearance",
-                stroke_width: f32 [min(0.0), max(1000.0)] => "Appearance",
-                $( $field: $fty $( as $kind )? $( [ $( $lim )* ] )? => $cat ),*
-            }
+            properties! { $( $props )* }
 
             fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
                 let closed: bool = $closed(self);
@@ -159,6 +182,7 @@ impl PropEnum for LineDirection {
 /// Uma linha reta; o clique acerta perto dela (`stroke_width` mais uma folga).
 pub struct Line {
     pub base: aylis_core::ControlBase,
+    /// Sem efeito: a linha não tem o que preencher (a cor dela é o `stroke`).
     pub fill: Option<Color>,
     /// A cor da linha; vazio: a cor do texto do tema.
     pub stroke: Option<Color>,
@@ -189,7 +213,7 @@ impl Line {
     }
 }
 
-shape!(Line, "Line", closed: |_: &Line| false, { direction: LineDirection => "Appearance" });
+shape!(Line, "Line", open, { direction: LineDirection => "Appearance" });
 
 // ---------------------------------------------------------------------------
 // Polygon / Star
@@ -334,6 +358,7 @@ shape!(Pie, "Pie", closed: |_: &Pie| true, { start_angle: f32 as Angle [min(-360
 /// Arco (só o traço) da elipse do controle, de `start_angle` a `end_angle`.
 pub struct Arc {
     pub base: aylis_core::ControlBase,
+    /// Sem efeito: o arco é só o traço (a cor dele é o `stroke`; a fatia cheia é o `Pie`).
     pub fill: Option<Color>,
     /// A cor do arco; vazio: a cor do texto do tema.
     pub stroke: Option<Color>,
@@ -361,7 +386,7 @@ impl Arc {
     }
 }
 
-shape!(Arc, "Arc", closed: |_: &Arc| false, { start_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance", end_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance" });
+shape!(Arc, "Arc", open, { start_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance", end_angle: f32 as Angle [min(-3600.0), max(3600.0)] => "Appearance" });
 
 // ---------------------------------------------------------------------------
 // Path

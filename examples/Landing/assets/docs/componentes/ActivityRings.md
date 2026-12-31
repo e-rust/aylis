@@ -32,8 +32,8 @@ E o handler, um método do form (`self.ActivityRings1` já é um `ActivityRings`
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.ActivityRings1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ActivityRings1: on_show");
     }
 }
 ```

@@ -1,5 +1,5 @@
 //! Os bancos de verdade dos testes: cada um vem de uma variável de ambiente com o endereço, e sem ela
-//! é pulado. O `docs/testes-do-banco.md` diz como subir os quatro no Docker.
+//! é pulado. O `docs/testes-do-banco.md` diz como subir cada um.
 
 use aylis_core::{PropValue, Ui};
 use aylis_db::{Database, DbPool};
@@ -10,6 +10,8 @@ pub enum Bank {
     MySql,
     MariaDb,
     SqlServer,
+    Firebird,
+    Oracle,
 }
 
 use Bank::*;
@@ -21,23 +23,29 @@ impl Bank {
             MySql => "AYLIS_TEST_MYSQL",
             MariaDb => "AYLIS_TEST_MARIADB",
             SqlServer => "AYLIS_TEST_SQLSERVER",
+            Firebird => "AYLIS_TEST_FIREBIRD",
+            Oracle => "AYLIS_TEST_ORACLE",
         }
     }
 
-    fn driver(self) -> &'static str {
+    pub fn driver(self) -> &'static str {
         match self {
             Postgres => "PostgresDriver",
             MySql | MariaDb => "MySqlDriver",
             SqlServer => "SqlServerDriver",
+            Firebird => "FirebirdDriver",
+            Oracle => "OracleDriver",
         }
     }
 
-    /// O texto de cada banco: PostgreSQL, MySQL/MariaDB e SQL Server.
-    pub fn pick<'a>(self, postgres: &'a str, mysql: &'a str, sqlserver: &'a str) -> &'a str {
+    /// O texto de cada banco: PostgreSQL, MySQL/MariaDB, SQL Server, Firebird e Oracle.
+    pub fn pick<'a>(self, postgres: &'a str, mysql: &'a str, sqlserver: &'a str, firebird: &'a str, oracle: &'a str) -> &'a str {
         match self {
             Postgres => postgres,
             MySql | MariaDb => mysql,
             SqlServer => sqlserver,
+            Firebird => firebird,
+            Oracle => oracle,
         }
     }
 
@@ -47,13 +55,28 @@ impl Bank {
             Postgres => format!("select pg_sleep({seconds})"),
             MySql | MariaDb => format!("select sleep({seconds})"),
             SqlServer => format!("waitfor delay '00:00:{seconds:02}'"),
+            // O Firebird não tem um `sleep`: uma conta que demora muito mais que isso.
+            Firebird => format!("select count(*) from {HEAVY}"),
+            Oracle => format!("begin dbms_session.sleep({seconds}); end;"),
         }
     }
 
     pub fn drop_table(self, name: &str) -> String {
-        format!("drop table if exists {name}")
+        match self {
+            // Só o Firebird 6 tem o `if exists`.
+            Firebird => format!("execute block as begin if (exists (select 1 from rdb$relations where rdb$relation_name = '{}')) then execute statement 'drop table {name}'; end", name.to_uppercase()),
+            _ => format!("drop table if exists {name}"),
+        }
+    }
+
+    /// Um `select` sem tabela: o Firebird pede uma.
+    pub fn select(self, what: &str) -> String {
+        format!("select {what}{}", if self == Firebird { " from rdb$database" } else { "" })
     }
 }
+
+/// Uma junção do Firebird que leva horas.
+pub const HEAVY: &str = "rdb$fields a cross join rdb$fields b cross join rdb$fields c cross join rdb$fields d";
 
 /// Um `Ui` com o `Database` como num DataModule.
 pub fn component(bank: Bank, set: impl FnOnce(&mut Database)) -> (Ui, aylis_core::ComponentId) {
@@ -78,7 +101,7 @@ pub fn open(bank: Bank, set: impl FnOnce(&mut Database)) -> DbPool {
 }
 
 pub fn banks() -> Vec<Bank> {
-    let all: Vec<Bank> = [Postgres, MySql, MariaDb, SqlServer].into_iter().filter(|b| std::env::var(b.env()).is_ok()).collect();
+    let all: Vec<Bank> = [Postgres, MySql, MariaDb, SqlServer, Firebird, Oracle].into_iter().filter(|b| std::env::var(b.env()).is_ok()).collect();
     if all.is_empty() {
         eprintln!("[aylis-skip] pulado: nenhum banco nas variáveis AYLIS_TEST_*");
     }
@@ -94,6 +117,7 @@ pub fn each_bank(job: impl Fn(Bank, DbPool)) {
 }
 
 /// O mesmo, com um SQLite num arquivo temporário junto: ele não precisa de servidor, e roda sempre.
+#[allow(dead_code)] // só os testes do `aylis-api` a usam
 pub fn each_bank_and_sqlite(job: impl Fn(&str, DbPool)) {
     for bank in banks() {
         eprintln!("--- {bank:?}");

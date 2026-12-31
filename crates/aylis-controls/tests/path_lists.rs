@@ -63,3 +63,75 @@ fn the_drop_zone_sends_the_hovering_and_the_rejected_paths_as_lists() {
     assert!(got.contains(&("on_file_enter", EventArgs::List(vec!["/f/a;b.png".into()]))), "{got:?}");
     assert!(got.contains(&("on_reject", EventArgs::List(vec!["/f/c.pdf".into()]))), "{got:?}");
 }
+
+/// O diálogo que responde sempre o mesmo caminho e anota o nome sugerido de cada abertura.
+struct Saves(&'static str, String, std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl FileDialogService for Saves {
+    fn show(&mut self, options: FileDialogOptions, done: Box<dyn FnOnce(Vec<String>) + Send>) {
+        self.2.lock().unwrap().push(options.file_name);
+        done(vec![format!("{}/{}", self.1, self.0)]);
+    }
+}
+
+fn settle(ui: &mut Ui) {
+    for _ in 0..4 {
+        ui.process_posted();
+        ui.process_events();
+    }
+}
+
+/// `default_ext`: o nome digitado sem extensão ganha uma; se esse arquivo já existe, o Aylis
+/// pergunta (o sistema só viu o nome sem ela), e o Não volta ao diálogo.
+#[test]
+fn the_save_dialog_adds_the_extension_and_asks_before_replacing() {
+    let dir = std::env::temp_dir().join(format!("aylis_save_ext_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    ui.services_mut().file_dialogs = Some(Box::new(Saves("relatorio", dir.display().to_string(), opened.clone())));
+    let form = ui.add_root(Form::new("frm", 600.0, 400.0));
+    let dialog = ui.add(SaveDialog::default(), form);
+    ui.set_prop(dialog, "file_name", "vendas").unwrap();
+    ui.set_prop(dialog, "default_ext", ".pdf").unwrap();
+    let got = Rc::new(RefCell::new(Vec::new()));
+    let seen = got.clone();
+    ui.on(dialog, "on_select", move |_, _, args| seen.borrow_mut().push(args.clone()));
+    let full = format!("{}/relatorio.pdf", dir.display());
+
+    // Pelo nome, como no JSON, no MCP e nos roteiros.
+    ui.invoke(dialog, "execute", &[]).unwrap();
+    settle(&mut ui);
+    assert_eq!(*got.borrow(), [EventArgs::List(vec![full.clone()])]);
+    assert_eq!(*opened.lock().unwrap(), ["vendas.pdf"], "a extensão já vai no nome sugerido");
+
+    std::fs::write(&full, "x").unwrap();
+    let answer = |ui: &mut Ui, result| {
+        let asked = ui.open_forms().into_iter().find(|f| *f != form).expect("a pergunta");
+        ui.set_modal_result(asked, result);
+        settle(ui);
+    };
+    SaveDialog::execute(&mut ui, dialog);
+    settle(&mut ui);
+    assert_eq!(got.borrow().len(), 1, "espera a resposta");
+    answer(&mut ui, ModalResult::No);
+    assert_eq!((got.borrow().len(), opened.lock().unwrap().len()), (1, 3), "o Não abre o diálogo de novo");
+    answer(&mut ui, ModalResult::Yes);
+    assert_eq!(got.borrow().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// O `MessageDialog` abre pelo nome.
+#[test]
+fn the_message_dialog_opens_by_name() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("frm", 600.0, 400.0));
+    let dialog = ui.add(MessageDialog::new("Pronto", DlgKind::Information, &[ModalResult::Ok]), form);
+    let before = ui.open_forms().len();
+    ui.invoke(dialog, "execute", &[]).unwrap();
+    settle(&mut ui);
+    assert_eq!(ui.open_forms().len(), before + 1);
+    assert!(ui.invoke(dialog, "nada", &[]).is_err());
+}

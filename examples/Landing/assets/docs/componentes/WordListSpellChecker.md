@@ -24,7 +24,7 @@ Os termos do negócio (produtos, clientes, siglas) para o corretor e o completar
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_add_word` | — | — |  |
+| `on_add_word` | o usuário escolheu "Adicionar ao dicionário", com a palavra (o app grava onde quiser) | — |  |
 
 ## Em código
 
@@ -38,9 +38,8 @@ E o handler, um método do form (`self.WordListSpellChecker1` já é um `WordLis
 
 ```rust
 impl FrmPrincipal {
-    pub fn word_list_spell_checker1_add_word(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WordListSpellChecker1.file(ui);
-        self.WordListSpellChecker1.set_file(ui, format!("{atual}!"));
+    pub fn word_list_spell_checker1_add_word(&mut self, _ui: &mut Ui, _sender: crate::generated::WordListSpellChecker, valor: String) {
+        println!("{valor}");
     }
 }
 ```

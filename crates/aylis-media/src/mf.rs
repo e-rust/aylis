@@ -29,6 +29,7 @@ use windows::core::{GUID, HSTRING, Interface, PCWSTR};
 use crate::audio::{AudioOpener, AudioSource};
 use crate::video::{AUTO_CPU_MAX_PIXELS, Frame, GpuFrame, GpuFrameSource, MediaSource, VideoDecode, VideoDecoder, VideoDecoderFactory, VideoInfo};
 
+mod exact;
 mod packets;
 #[cfg_attr(not(feature = "ffmpeg"), allow(dead_code))]
 pub(crate) mod textures;
@@ -205,7 +206,8 @@ struct Slot {
     id: u64,
     texture: ID3D11Texture2D,
     handle: isize,
-    view: ID3D11VideoProcessorOutputView,
+    /// A vista do conversor da placa, ou a do shader da cor exata ([`exact`]).
+    view: SlotView,
     size: (u32, u32),
     /// A textura é de meia precisão em scRGB linear (o vídeo HDR numa janela HDR).
     hdr: bool,
@@ -214,6 +216,11 @@ struct Slot {
     /// O canvas compôs este quadro: antes de reescrever, espera a cerca de liberação.
     drawn: AtomicBool,
     fences: Arc<Fences>,
+}
+
+enum SlotView {
+    Processor(ID3D11VideoProcessorOutputView),
+    Shader(ID3D11RenderTargetView),
 }
 
 impl Drop for Slot {
@@ -370,6 +377,9 @@ struct TexturePath {
     grade: Option<Arc<crate::ColorGrade>>,
     grader: Option<crate::mf_grade::Grader>,
     scratch: Option<crate::mf_grade::Scratch>,
+    /// O shader da cor exata, e o tamanho das texturas dele em `pool` (`None`: são do conversor).
+    exact: Option<exact::Exact>,
+    exact_size: Option<(u32, u32)>,
 }
 
 impl TexturePath {
@@ -380,7 +390,7 @@ impl TexturePath {
         let pair = gpu.fence_pair()?;
         let value = AtomicU64::new(pair.value);
         let fences = Arc::new(Fences { gpu: gpu.clone(), pair: Some(pair), value });
-        Some(Self { gpu, video_device, video_context, context4, fences, processor: None, pool: Vec::new(), grade: None, grader: None, scratch: None })
+        Some(Self { gpu, video_device, video_context, context4, fences, processor: None, pool: Vec::new(), grade: None, grader: None, scratch: None, exact: None, exact_size: None })
     }
 
     /// O conversor para esta entrada e saída (refeito, com as texturas, quando mudam).
@@ -439,6 +449,7 @@ impl TexturePath {
         }
         // As texturas antigas morrem quando os quadros que as usam saírem da tela.
         self.pool.clear();
+        self.exact_size = None;
         self.scratch = None;
         if let Some(g) = &mut self.grader {
             g.forget_targets();
@@ -474,9 +485,9 @@ impl TexturePath {
     }
 
     fn new_slot(&self, (w, h): (u32, u32)) -> Result<Slot, String> {
-        let p = self.processor.as_ref().ok_or("sem conversor")?;
-        let enumerator = &p.enumerator;
-        let format: DXGI_FORMAT = if p.hdr { DXGI_FORMAT_R16G16B16A16_FLOAT } else { DXGI_FORMAT_B8G8R8A8_UNORM };
+        let processor = self.processor.as_ref().filter(|_| self.exact_size.is_none());
+        let hdr = processor.is_some_and(|p| p.hdr);
+        let format: DXGI_FORMAT = if hdr { DXGI_FORMAT_R16G16B16A16_FLOAT } else { DXGI_FORMAT_B8G8R8A8_UNORM };
         let desc = D3D11_TEXTURE2D_DESC {
             Width: w,
             Height: h,
@@ -494,12 +505,22 @@ impl TexturePath {
             let mut texture = None;
             self.gpu.device.CreateTexture2D(&desc, None, Some(&mut texture)).map_err(err)?;
             let texture = texture.ok_or("Direct3D 11: textura")?;
-            let view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-                ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-                Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+            let view = match processor {
+                Some(p) => {
+                    let view_desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+                        ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+                        Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 { Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 } },
+                    };
+                    let mut view = None;
+                    self.video_device.CreateVideoProcessorOutputView(&texture, &p.enumerator, &view_desc, Some(&mut view)).map_err(err)?;
+                    SlotView::Processor(view.ok_or("Direct3D 11: vista")?)
+                }
+                None => {
+                    let mut view = None;
+                    self.gpu.device.CreateRenderTargetView(&texture, None, Some(&mut view)).map_err(err)?;
+                    SlotView::Shader(view.ok_or("Direct3D 11: vista")?)
+                }
             };
-            let mut view = None;
-            self.video_device.CreateVideoProcessorOutputView(&texture, enumerator, &view_desc, Some(&mut view)).map_err(err)?;
             let handle = texture
                 .cast::<IDXGIResource1>()
                 .map_err(err)?
@@ -509,9 +530,9 @@ impl TexturePath {
                 id: NEXT_SLOT.fetch_add(1, Ordering::Relaxed),
                 texture,
                 handle: handle.0 as isize,
-                view: view.ok_or("Direct3D 11: vista")?,
+                view,
                 size: (w, h),
-                hdr: p.hdr,
+                hdr,
                 value: AtomicU64::new(0),
                 drawn: AtomicBool::new(false),
                 fences: self.fences.clone(),
@@ -523,6 +544,59 @@ impl TexturePath {
     fn convert(&mut self, sample: &IMFSample, key: ProcessorKey, fps: f64, time: f64) -> Result<Frame, String> {
         let (decoded, index) = sample_texture(sample)?;
         self.convert_texture(&decoded, index, key, fps, time)
+    }
+
+    /// O quadro com a cor de cada pixel ([`exact`]). `None`: a placa não lê o formato no shader.
+    fn convert_exact(&mut self, decoded: &ID3D11Texture2D, index: u32, source: RECT, size: (u32, u32), color: textures::CardColor, time: f64) -> Result<Option<Frame>, String> {
+        if self.exact.is_none() {
+            self.exact = Some(exact::Exact::new(&self.gpu.device)?);
+        }
+        if !self.exact.as_mut().is_some_and(|e| e.accepts(&self.gpu.device, decoded)) {
+            return Ok(None);
+        }
+        if self.exact_size != Some(size) {
+            self.pool.clear();
+            self.processor = None;
+            self.exact_size = Some(size);
+        }
+        let slot = self.slot(size)?;
+        let (Some(exact), SlotView::Shader(view)) = (&self.exact, &slot.view) else { return Ok(None) };
+        let value = {
+            let _lock = self.gpu.lock.lock().map_err(|e| e.to_string())?;
+            exact.run(&self.gpu.context, decoded, index, source, color, view, size)?;
+            self.signal()?
+        };
+        Ok(Some(self.deliver(slot, value, time)))
+    }
+
+    /// Marca na cerca o fim do quadro escrito agora. Com o contexto travado por quem chama.
+    fn signal(&self) -> Result<u64, String> {
+        let value = self.fences.value.fetch_add(1, Ordering::AcqRel) + 1;
+        // SAFETY: a cerca e o contexto são deste dispositivo e estão vivos.
+        unsafe {
+            self.context4.Signal(&self.fences.pair().ready, value).map_err(err)?;
+            self.gpu.context.Flush();
+        }
+        Ok(value)
+    }
+
+    /// O quadro que o canvas recebe, com a textura pronta quando a cerca chegar a `value`.
+    fn deliver(&self, slot: Arc<Slot>, value: u64, time: f64) -> Frame {
+        slot.value.store(value, Ordering::Release);
+        slot.drawn.store(false, Ordering::Release);
+        let pair = self.fences.pair();
+        let surface = GpuSurface::D3D12 {
+            color: if slot.hdr { aylis_core::SurfaceColor::LinearScrgb } else { aylis_core::SurfaceColor::Srgb },
+            id: slot.id,
+            texture: slot.handle,
+            width: slot.size.0,
+            height: slot.size.1,
+            ready: pair.ready_handle,
+            ready_value: value,
+            release: pair.release_handle,
+            release_value: value,
+        };
+        Frame::texture(GpuFrame::new(surface, TextureFrame { slot }), time)
     }
 
     /// O mesmo, com a textura do decodificador e a posição do quadro nela.
@@ -557,7 +631,10 @@ impl TexturePath {
                 let _lock = self.gpu.lock.lock().map_err(|e| e.to_string())?;
                 let out = match (&self.grade, &self.scratch) {
                     (Some(_), Some(s)) => &s.view,
-                    _ => &slot.view,
+                    _ => match &slot.view {
+                        SlotView::Processor(view) => view,
+                        SlotView::Shader(_) => return Err("a textura não é do conversor".into()),
+                    },
                 };
                 let blt = self.video_context.VideoProcessorBlt(&p.processor, out, 0, std::slice::from_ref(&stream));
                 std::mem::ManuallyDrop::drop(&mut stream.pInputSurface);
@@ -565,26 +642,9 @@ impl TexturePath {
                 if let (Some(g), Some(s), Some(grader)) = (&self.grade, &self.scratch, self.grader.as_mut()) {
                     grader.run(&self.gpu.context, g, &s.source, &slot.texture, slot.id, size, hdr)?;
                 }
-                let value = self.fences.value.fetch_add(1, Ordering::AcqRel) + 1;
-                self.context4.Signal(&self.fences.pair().ready, value).map_err(err)?;
-                self.gpu.context.Flush();
-                value
+                self.signal()?
             };
-            slot.value.store(value, Ordering::Release);
-            slot.drawn.store(false, Ordering::Release);
-            let pair = self.fences.pair();
-            let surface = GpuSurface::D3D12 {
-                color: if slot.hdr { aylis_core::SurfaceColor::LinearScrgb } else { aylis_core::SurfaceColor::Srgb },
-                id: slot.id,
-                texture: slot.handle,
-                width: size.0,
-                height: size.1,
-                ready: pair.ready_handle,
-                ready_value: value,
-                release: pair.release_handle,
-                release_value: value,
-            };
-            Ok(Frame::texture(GpuFrame::new(surface, TextureFrame { slot }), time))
+            Ok(self.deliver(slot, value, time))
         }
     }
 }

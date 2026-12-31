@@ -345,3 +345,39 @@ Anotar o que o leitor disse de diferente do esperado, com o controle e a tecla.
 - **O segundo plano e a área segura no iPhone** (28/12): o `on_background` e o `on_foreground` do
   `ApplicationEvents` (a tela de início, a tela apagada, outro app) e o `on_safe_area_change` do form ao
   girar para os dois lados. No emulador do Android os três saíram certos; no iOS nunca rodaram.
+- **O gerenciador de senhas** (30/12): no Android, com o do Google e com o Samsung Pass num Galaxy: focar
+  o usuário mostra a conta, escolher preenche os dois campos, e depois do login aceito o sistema pergunta
+  se guarda. Conferir a sugestão de senha forte (`new_password`) e o código que chega por mensagem
+  (`one_time_code`). No iPhone, tudo nunca rodou: as contas acima do teclado, e o guardar com o domínio
+  associado (o perfil com Associated Domains e o arquivo no site).
+- **O código de barras em Rust** (30/12) no Mac e no iPhone, com a câmera: comparar com o ML Kit.
+
+## Só num iPhone (31/12)
+
+O que entrou na 0.35.0 (31/12). Tudo compila (`cargo check --target aarch64-apple-ios`), e nada rodou num iPhone nem no simulador: a máquina de teste do Mac não tem o Xcode.
+
+1. **`SystemCall` com o app aberto.** Um form com `SystemCall`, um botão com `report_incoming("c1", "Ana", "ana", false)` e um rótulo por evento. Toque: aparece a chamada do sistema. Atender dá `on_answer`; recusar, `on_reject`; deixar tocar 45 s, `on_end` com `missed`. Em curso: o teclado da chamada dá `on_dtmf`; uma ligação de celular atendida dá `on_hold`; um fone Bluetooth dá `on_audio_route`, e `set_audio_route("speaker")` troca a saída. `start_outgoing` e depois `set_active` contam o tempo na barra; `end` não pode voltar como evento.
+2. **O som da chamada.** Com o microfone e o som do app ligados ao atender: ouvir e falar com o app na frente e com a tela bloqueada. O CallKit é quem liga a sessão de som, e o som do app pode precisar recomeçar depois dela: é o ponto com mais risco.
+3. **O push de chamada com o app fechado.** Conta paga, App ID com Push Notifications. `PushNotifications`, `PushTrigger` (`filter = kind=call`) e `SystemCall`; abrir o app uma vez e copiar o `call_token`. Fechar o app, bloquear a tela e enviar pelo APNs com `apns-push-type: voip`, `apns-topic: <bundle id>.voip` e o corpo `{"kind":"call","call_id":"c1","caller_name":"Ana"}`. Esperado: a chamada na tela bloqueada; atender dá `on_answer` sem desbloquear. Depois, enviar `{"kind":"outra"}`: aparece e acaba na hora, e o app não é encerrado.
+4. **O mesmo com `WakeAppAction`** e botões `answer` e `reject`: `on_open` e `on_button` chegam; o `stop()` tira a chamada.
+5. **`MediaSession`.** Tocar uma música com capa, bloquear a tela: título, capa e posição aparecem, os botões e a barra de posição comandam, e o som continua.
+6. **Rede local.** Com o "Texto da permissão" preenchido, a pergunta do iPhone mostra o texto.
+7. **Executar no iPhone.** No Mac com o Xcode, iPhone no cabo e pareado: ele aparece na lista em até 5 s; Executar instala e abre nele; tirar o cabo mostra "(desconectado)".
+8. **Grade de vídeos.** Com 6 ou mais vídeos: conferir que o projeto usa o renderizador automático (`render.ios = auto`), medir os quadros por segundo, e repetir com `skia-cpu` para comparar. Só se o automático ficar abaixo de 30 com o processador folgado o próximo passo é trocar o timer pelo `CADisplayLink`.
+9. **Conteúdo acima do teclado.** Na tela de login, anotar o `COVERED` (`ios_keyboard.rs`), a área segura de baixo e a altura da janela em três momentos: foco no usuário, foco na senha (a faixa de sugestões some) e teclado fechado. Se o `COVERED` for maior que o teclado visível, é do Aylis; se bater, é o layout do app.
+
+## O que mais ficou sem teste na 0.35.0 (31/12)
+
+- **Dois dedos ao mesmo tempo** (`Joystick`, `DirectionPad`), num celular: dois joysticks, ou um joystick e
+  um botão. A pinça e a rolagem continuam como eram.
+- **O menu da janela da `TitleBar`** (`window_menu`), o Alt sozinho e o Alt+Tab, na janela de verdade.
+- **A opacidade, o `dockable` arrastado e o compartilhar do `AppLink` no macOS**: só compilam; pedem a
+  sessão gráfica e um mouse.
+- **Os pacotes do Linux:** o `publish --container` com o `podman`, o AppImage e o Flatpak foram gerados e
+  abertos num Ubuntu 26.04, e o `.deb` e o `.rpm` da IDE instalam no Ubuntu 24.04, no Debian 13 e no Fedora
+  45. Falta: abrir a IDE do `.rpm` numa sessão gráfica do Fedora, o contêiner com o `docker` (ou com o
+  SELinux) e, no Flatpak, o som, a placa de vídeo e o diálogo de arquivos.
+- **O Skia no Windows ARM64:** publicar para `windows-arm64` com o C++ para ARM64 do Visual Studio.
+- **O instalador do serviço pelo Inno**, que pede alguém para aprovar o aviso do Windows.
+- **Hebraico e árabe no navegador:** digitar, clicar e selecionar; lá só foi compilado.
+- **Colar do Word e do navegador no `RichEditor`** com `rich_paste` ligado.

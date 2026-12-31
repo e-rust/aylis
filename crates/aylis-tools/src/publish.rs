@@ -38,6 +38,9 @@ pub struct Options {
     /// Windows: também o instalador, do tipo do projeto (`publish.windows.installer`: o `.msi`,
     /// o NSIS ou o Inno Setup).
     pub installer: bool,
+    /// Linux, a partir de um Linux: compilar num contêiner do Ubuntu 22.04, para o app abrir também
+    /// nas distribuições mais antigas que esta ([`crate::linux_container`]).
+    pub container: bool,
     /// Android: a chave do desenvolvedor (com as senhas). `None`: a de depuração.
     pub signing: Option<Signing>,
     /// O crate compilado no lugar da pasta do código do projeto (`None`: ela).
@@ -73,6 +76,7 @@ impl Options {
             features: Vec::new(),
             android_bundle: false,
             installer: false,
+            container: false,
             signing: None,
             crate_dir: None,
             unsigned: false,
@@ -332,13 +336,18 @@ fn profile(options: &Options) -> &'static str {
 /// Depois de compilar para o Linux: o que o executável pede à glibc (`crate::glibc`, a mínima
 /// decidida em 22/11). Passar dela é um aviso: o app abre nesta máquina, mas não nas
 /// distribuições mais antigas (os da 0.9.1, ligados no Ubuntu 26.04, no Mint 22).
-fn check_glibc(exe: &Path, sink: Sink) {
+/// Devolve se está dentro do mínimo.
+fn check_glibc(exe: &Path, sink: Sink) -> bool {
     match crate::glibc::check_file(exe) {
         Ok(req) => {
             let asked = req.glibc.map(|v| v.iter().map(u32::to_string).collect::<Vec<_>>().join(".")).unwrap_or_else(|| "nenhuma".into());
             sink(Event::Line(format!("glibc pedida: {asked} (abre na {} ou mais nova)", crate::glibc::minimum_text()), LineKind::Tool));
+            true
         }
-        Err(e) => sink(Event::Line(format!("⚠ {e}"), LineKind::Tool)),
+        Err(e) => {
+            sink(Event::Line(format!("⚠ {e}"), LineKind::Tool));
+            false
+        }
     }
 }
 
@@ -346,7 +355,7 @@ fn check_glibc(exe: &Path, sink: Sink) {
 // Desktop
 
 fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Control, sink: Sink) -> Result<Published, String> {
-    static_crt_renderer(project)?;
+    static_crt_skia(project, control, sink)?;
     sink(Event::Step(format!("Compilando {} ({})…", project.name, if options.debug { "desenvolvimento" } else { "otimizado" })));
     // O binário do projeto (`output.bin`, ou o `[[bin]]`; I08 do Tabernáculo).
     let package = project.bin_name();
@@ -360,7 +369,8 @@ fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Cont
     if let Some(triple) = triple {
         args.extend(["--target", triple]);
     }
-    let built = cargo("cargo", &args, &project.code_dir(), &[], control, sink)?;
+    let container = cfg!(target_os = "linux") && (options.container || crate::linux_container::enabled());
+    let built = if container { crate::linux_container::cargo(project, &args, control, sink)? } else { cargo("cargo", &args, &project.code_dir(), &[], control, sink)? };
     if library {
         return publish_library(project, &built, out, sink);
     }
@@ -374,8 +384,8 @@ fn desktop_rust(project: &Project, options: &Options, out: &Path, control: &Cont
     let dest = out.join(&name);
     std::fs::copy(&exe_path, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     sink(Event::Line(format!("{} ({})", dest.display(), size(&dest)), LineKind::Tool));
-    if cfg!(target_os = "linux") {
-        check_glibc(&dest, sink);
+    if cfg!(target_os = "linux") && !check_glibc(&dest, sink) && !container {
+        sink(Event::Line("Para o app abrir também nas distribuições mais antigas, publique com --container (compila num Ubuntu 22.04, pelo podman ou pelo docker).".into(), LineKind::Tool));
     }
     let mut extra = if triple.is_none() {
         ray_tracing_dlls(project, out, sink)?
@@ -1118,6 +1128,9 @@ pub const ANDROID_JAVA_DIR: &str = "android/java";
 /// A pasta do projeto com as bibliotecas Java do app: `.jar`, `.aar` (o `classes.jar`, os
 /// `.jar` de `libs/` e as bibliotecas nativas `jni/<abi>/*.so`) e `<abi>/*.so` soltas.
 pub const ANDROID_LIBS_DIR: &str = "android/libs";
+/// As bibliotecas que o aparelho já tem (o EMDK dos coletores, a API de um fabricante): `.jar` e
+/// `.aar` só para compilar os `.java`. Não vão no APK, onde uma cópia esconderia as do aparelho.
+pub const ANDROID_COMPILE_LIBS_DIR: &str = "android/libs-compile";
 
 /// O código Java que fala com o ML Kit (`android/ml/`): o nome, a fonte e os outros de que ela
 /// precisa. O `Call` vai sempre.
@@ -1180,6 +1193,8 @@ fn ml_sources(needs: &[&crate::android_libs::Need], play: bool) -> Result<Vec<(S
 struct AndroidAppCode {
     sources: Vec<PathBuf>,
     jars: Vec<PathBuf>,
+    /// Os de [`ANDROID_COMPILE_LIBS_DIR`]: só no classpath.
+    compile_only: Vec<PathBuf>,
 }
 
 /// Os arquivos com a extensão `ext` de `dir` e das subpastas, em ordem.
@@ -1202,7 +1217,36 @@ fn files_with_ext(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
 /// de um `.aar` ficam de fora. Compilar código do projeto só em projeto confiado, como o resto
 /// da compilação.
 fn android_app_code(project: &Project, work: &Path, abis: &[&str], sink: Sink) -> Result<AndroidAppCode, String> {
-    collect_app_code(&project.file(ANDROID_JAVA_DIR), &project.file(ANDROID_LIBS_DIR), || crate::trust::is_trusted(&project.dir()), work, abis, sink)
+    let mut code = collect_app_code(&project.file(ANDROID_JAVA_DIR), &project.file(ANDROID_LIBS_DIR), || crate::trust::is_trusted(&project.dir()), work, abis, sink)?;
+    // Sem fontes não há o que compilar com elas (e a confiança já foi conferida nas fontes).
+    if !code.sources.is_empty() {
+        code.compile_only = compile_only_jars(&project.file(ANDROID_COMPILE_LIBS_DIR), work)?;
+    }
+    Ok(code)
+}
+
+/// Os `.jar` de `dir`, com os de dentro dos `.aar` (em `work/aar-compile/`).
+fn compile_only_jars(dir: &Path, work: &Path) -> Result<Vec<PathBuf>, String> {
+    let (mut jars, mut aars) = (Vec::new(), Vec::new());
+    files_with_ext(dir, "jar", &mut jars);
+    files_with_ext(dir, "aar", &mut aars);
+    for (i, aar) in aars.iter().enumerate() {
+        let file = std::fs::File::open(aar).map_err(|e| format!("{}: {e}", aar.display()))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("{}: {e}", aar.display()))?;
+        let out = work.join("aar-compile").join(i.to_string());
+        std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).map_err(|e| format!("{}: {e}", aar.display()))?;
+            let Some(name) = entry.enclosed_name().map(|n| n.to_string_lossy().replace('\\', "/")) else { continue };
+            if name == "classes.jar" || (name.starts_with("libs/") && name.ends_with(".jar")) {
+                let dest = out.join(name.replace('/', "_"));
+                let mut to = std::fs::File::create(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+                std::io::copy(&mut entry, &mut to).map_err(|e| format!("{}: {name}: {e}", aar.display()))?;
+                jars.push(dest);
+            }
+        }
+    }
+    Ok(jars)
 }
 
 /// O [`android_app_code`] com as pastas e a confiança à parte (os testes).
@@ -1309,9 +1353,10 @@ fn android_activity_dex(tools: &AndroidTools, work: &Path, code: &AndroidAppCode
     let mut javac = Command::new(tools.java.join(exe("javac")));
     // `-proc:none`: um `.jar` de fora não roda processador de anotações na compilação.
     javac.args(["-source", "8", "-target", "8", "-nowarn", "-proc:none", "-encoding", "UTF-8", "-bootclasspath"]).arg(&tools.platform_jar);
-    if !code.jars.is_empty() || !library_jars.is_empty() {
+    let classpath: Vec<&PathBuf> = code.jars.iter().chain(&library_jars).chain(&code.compile_only).collect();
+    if !classpath.is_empty() {
         let separator = if cfg!(windows) { ";" } else { ":" };
-        javac.arg("-classpath").arg(code.jars.iter().chain(&library_jars).map(|j| j.to_string_lossy().to_string()).collect::<Vec<_>>().join(separator));
+        javac.arg("-classpath").arg(classpath.iter().map(|j| j.to_string_lossy().to_string()).collect::<Vec<_>>().join(separator));
     }
     run_tool(javac.arg("-d").arg(&classes).arg(format!("@{}", argfile.display())), control, sink, LineKind::Tool)?;
     // As classes vão num .jar: uma por argumento passava do limite de linha do `cmd` que roda o
@@ -2117,11 +2162,11 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
     if aylis_build::used_classes(&forms).iter().any(|c| c == "WakeAppAction" || c == "NotifyAction") {
         provider.push_str("        <receiver android:name=\"dev.aylis.AylisActivity$Actions\" android:exported=\"false\" />\n");
     }
-    // Um link ou um compartilhar chega ao app já aberto (`onNewIntent`), e não numa segunda
-    // activity na tarefa do outro app.
+    // Um app, uma activity (`singleTask`): um link, um compartilhar e o toque no ícone chegam ao app já
+    // aberto (`onNewIntent`). Com o padrão do Android, tocar no ícone podia criar uma segunda activity,
+    // e o laço da janela só existe uma vez por processo: o app reiniciava e perdia o que estava aberto.
     // Os prefixos dos `UrlScheme` ligados nos forms: cada um abre o app como um `deep_links`.
     let schemes = url_schemes(project);
-    let single = if receives_shares || !dialer.is_empty() || !schemes.is_empty() || a.deep_links.iter().any(|l| !l.trim().is_empty()) { "\n            android:launchMode=\"singleTask\"" } else { "" };
     let mut links = String::new();
     links.push_str(&dialer);
     if receives_shares {
@@ -2162,7 +2207,8 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
         android:theme="{theme}">
         <activity
             android:name="dev.aylis.AylisActivity"
-            android:exported="true"{orientation}{keep_on}{single}{pip}
+            android:exported="true"{orientation}{keep_on}{pip}
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:windowSoftInputMode="adjustResize|stateAlwaysHidden">
             <meta-data android:name="android.app.lib_name" android:value="{package}" />
@@ -2185,9 +2231,42 @@ fn android_manifest(project: &Project, package: &str, icon: bool) -> Result<Stri
 }
 
 /// Mescla o XML a mais (`android/manifest-extra.xml`): um `<manifest>` cujos filhos entram no
-/// gerado; os de dentro de um `<application>` entram na aplicação. Confere se é XML válido.
+/// gerado; os de dentro de um `<application>` entram na aplicação, com os atributos `android:` dele
+/// (`usesCleartextTraffic`), que valem no lugar dos gerados. Confere se é XML válido.
 pub fn merge_manifest_extra(base: &str, extra: &str) -> Result<String, String> {
-    merge_manifest(base, extra, ANDROID_MANIFEST_EXTRA)
+    let merged = merge_manifest(base, extra, ANDROID_MANIFEST_EXTRA)?;
+    application_attributes(&merged, extra)
+}
+
+/// Os atributos do `<application>` do XML a mais no do manifesto.
+fn application_attributes(base: &str, extra: &str) -> Result<String, String> {
+    const ANDROID: &str = "http://schemas.android.com/apk/res/android";
+    let doc = roxmltree::Document::parse(extra).map_err(|e| format!("{ANDROID_MANIFEST_EXTRA}: {e}"))?;
+    let mut out = base.to_string();
+    for a in doc.root_element().children().filter(|c| c.tag_name().name() == "application").flat_map(|c| c.attributes()) {
+        if a.namespace() != Some(ANDROID) {
+            return Err(format!("{ANDROID_MANIFEST_EXTRA}: o atributo {} do <application> precisa do prefixo android: (com xmlns:android=\"{ANDROID}\" no <manifest>)", a.name()));
+        }
+        let start = out.find("    <application").ok_or("manifesto sem <application>")? + "    <application".len();
+        // O fim da marca: o primeiro `>` fora de aspas.
+        let mut quoted = false;
+        let end = out[start..].find(|c| {
+            quoted ^= c == '"';
+            c == '>' && !quoted
+        });
+        let end = start + end.ok_or("manifesto com o <application> aberto")?;
+        let (key, value) = (format!("android:{}=\"", a.name()), xml_escape(a.value()));
+        match out[start..end].find(&key) {
+            Some(at) => {
+                let from = start + at + key.len();
+                let to = from + out[from..end].find('"').ok_or("manifesto com aspas abertas")?;
+                out.replace_range(from..to, &value);
+            }
+            None => out.insert_str(end, &format!("\n        {key}{value}\"")),
+        }
+    }
+    roxmltree::Document::parse(&out).map_err(|e| format!("o manifesto mesclado não é XML válido: {e}"))?;
+    Ok(out)
 }
 
 /// O [`merge_manifest_extra`] com a origem do XML (`from`), para os erros e o comentário.
@@ -2370,7 +2449,7 @@ fn debug_keystore(tools: &AndroidTools, control: &Control, sink: Sink) -> Result
     Ok(keystore)
 }
 
-fn xml_escape(text: &str) -> String {
+pub(crate) fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
@@ -2917,6 +2996,7 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
         return Err("o app da App Store é sempre assinado e de release (sem --no-sign nem --debug)".into());
     }
     let push = aylis_build::used_classes(&project.dir().join("forms")).iter().any(|c| c == "PushNotifications");
+    let domains = project.publish.ios.domains()?;
     // O iPhone: o certificado e o perfil antes de compilar (sem eles, não adianta esperar). Com
     // `--no-sign` (`unsigned`), o `.ipa` sai sem a assinatura da Apple, para outra ferramenta
     // assinar com o Apple ID de quem instala (o Sideloadly; a máquina macOS do GitHub, que não
@@ -2924,6 +3004,9 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     let unsigned = device && options.unsigned;
     let signing = if device && !unsigned {
         let s = crate::ios_device::signing(&project.identifier(), options.ios_udid.as_deref().filter(|_| !store), push, store)?;
+        if !domains.is_empty() && !s.profile.associated_domains {
+            return Err(format!("o perfil {} não tem a capacidade Associated Domains, que os domínios associados do projeto pedem: ligue-a no identificador do app, no site da Apple, e baixe o perfil de novo", s.profile.name));
+        }
         sink(Event::Line(format!("Assinatura: {} · perfil {} (vence em {})", s.identity.name, s.profile.name, s.profile.expires), LineKind::Tool));
         Some(s)
     } else {
@@ -2970,7 +3053,7 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
         crate::ios_libs::add_bundles(&app, l)?;
     }
     let icon = !project.publish.icon.is_empty();
-    let mut plist = ios_info_plist(project, &package, device, icon, push, minimum);
+    let mut plist = ios_info_plist(project, &package, device, icon, push, minimum)?;
     if let Some(toolchain) = &toolchain {
         plist = store_plist(&plist, aylis_build::version_core(project.version()), options.ios_build.as_deref(), toolchain)?;
         std::fs::write(app.join(crate::app_store::PRIVACY_FILE), crate::app_store::privacy_manifest(&project.dir())?).map_err(|e| e.to_string())?;
@@ -3026,7 +3109,7 @@ fn ios(project: &Project, options: &Options, out: &Path, control: &Control, sink
     sink(Event::Step(if store { "Assinando para a App Store…" } else { "Assinando para o iPhone…" }.into()));
     std::fs::copy(&signing.profile.path, app.join("embedded.mobileprovision")).map_err(|e| e.to_string())?;
     let entitlements = out.join("entitlements.plist");
-    std::fs::write(&entitlements, crate::ios_device::entitlements(&signing.profile, &project.identifier(), push)).map_err(|e| e.to_string())?;
+    std::fs::write(&entitlements, crate::ios_device::entitlements(&signing.profile, &project.identifier(), push, &domains)).map_err(|e| e.to_string())?;
     let mut sign = Command::new("codesign");
     sign.args(["--force", "--timestamp=none", "--generate-entitlement-der", "--sign", &signing.identity.sha1]).arg("--entitlements").arg(&entitlements).arg(&app);
     run_tool(&mut sign, control, sink, LineKind::Tool)?;
@@ -3070,12 +3153,36 @@ fn store_plist(plist: &str, version: &str, build: Option<&str>, toolchain: &crat
 /// O `Info.plist` do app de iOS: o simulador ou o iPhone (`device`), com o ícone do catálogo,
 /// as orientações, as permissões e o push. O `CADisableMinimumFrameDurationOnPhone` libera os
 /// 120 Hz: sem ele, o iPhone segura todo app em 60, mesmo na tela que vai além.
-fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, push: bool, minimum: &str) -> String {
+///
+/// Os modos em segundo plano saem do que os forms usam: a chamada (`SystemCall`, ou o
+/// `WakeAppAction` por um `PushTrigger`) pede o `voip` e o `audio`, e o `MediaSession`, o `audio`
+/// (o som continua com a tela bloqueada). As chaves próprias do projeto
+/// (`publish.ios.info_plist`) entram no fim.
+fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, push: bool, minimum: &str) -> Result<String, String> {
     let forms = project.dir().join("forms");
+    let classes = aylis_build::used_classes(&forms);
+    let uses = |name: &str| classes.iter().any(|c| c == name);
     let mut extra = ios_orientation_plist(project.orientation(), &form_orientations(project));
-    extra += &ios_usage_plist(&device_needs(&forms), aylis_build::used_classes(&forms).iter().any(|c| c == "SaveDialog"));
-    if push {
-        extra += "  <key>UIBackgroundModes</key><array><string>remote-notification</string></array>\n";
+    extra += &ios_usage_plist(&device_needs(&forms), uses("SaveDialog"));
+    let ios = &project.publish.ios;
+    if !ios.local_network_usage.trim().is_empty() {
+        extra += &format!("  <key>NSLocalNetworkUsageDescription</key><string>{}</string>\n", xml_escape(ios.local_network_usage.trim()));
+    }
+    let calls = uses("SystemCall") || (uses("PushTrigger") && uses("WakeAppAction"));
+    let mut modes: Vec<String> = Vec::new();
+    for (wanted, mode) in [(push, "remote-notification"), (calls, "voip"), (calls || uses("MediaSession"), "audio")] {
+        if wanted {
+            modes.push(mode.into());
+        }
+    }
+    for own in ios.info_plist.get("UIBackgroundModes").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
+        if !modes.iter().any(|m| m == own) {
+            modes.push(own.into());
+        }
+    }
+    if !modes.is_empty() {
+        let modes: String = modes.iter().map(|m| format!("<string>{}</string>", xml_escape(m))).collect();
+        extra += &format!("  <key>UIBackgroundModes</key><array>{modes}</array>\n");
     }
     // Os direitos do projeto (`publish.copyright`), como no `.exe`.
     if !project.publish.copyright.trim().is_empty() {
@@ -3084,7 +3191,7 @@ fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, pu
     if icon {
         extra += "  <key>CFBundleIconName</key><string>AppIcon</string>\n  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconName</key><string>AppIcon</string></dict></dict>\n  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconName</key><string>AppIcon</string></dict></dict>\n";
     }
-    format!(
+    let mut plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -3112,7 +3219,35 @@ fn ios_info_plist(project: &Project, package: &str, device: bool, icon: bool, pu
         // O iOS aceita só números na versão (a beta vai como a parte de antes do `-`).
         version = aylis_build::version_core(project.version()),
         platform = if device { "iPhoneOS" } else { "iPhoneSimulator" },
-    )
+    );
+    let mut own = String::new();
+    for (key, value) in ios.info_plist.iter().filter(|(k, _)| *k != "UIBackgroundModes") {
+        if key.trim().is_empty() || plist.contains(&format!("<key>{}</key>", xml_escape(key))) {
+            return Err(format!("publish.ios.info_plist: a chave '{key}' já é escrita pelo Aylis (veja as Opções do projeto e o componente Permissions)"));
+        }
+        own += &format!("  <key>{}</key>{}\n", xml_escape(key), plist_xml(value).ok_or_else(|| format!("publish.ios.info_plist: '{key}' não tem valor"))?);
+    }
+    if let Some(end) = plist.rfind("</dict>") {
+        plist.insert_str(end, &own);
+    }
+    Ok(plist)
+}
+
+/// Um valor JSON no XML do `Info.plist`; o nulo não existe lá.
+fn plist_xml(value: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    Some(match value {
+        Value::Null => return None,
+        Value::Bool(b) => if *b { "<true/>" } else { "<false/>" }.into(),
+        Value::Number(n) if n.is_f64() => format!("<real>{n}</real>"),
+        Value::Number(n) => format!("<integer>{n}</integer>"),
+        Value::String(s) => format!("<string>{}</string>", xml_escape(s)),
+        Value::Array(items) => format!("<array>{}</array>", items.iter().map(plist_xml).collect::<Option<String>>()?),
+        Value::Object(map) => {
+            let items = map.iter().map(|(k, v)| Some(format!("<key>{}</key>{}", xml_escape(k), plist_xml(v)?))).collect::<Option<String>>()?;
+            format!("<dict>{items}</dict>")
+        }
+    })
 }
 
 /// Os direitos do app de iOS com o `PushNotifications` (o APNs de desenvolvimento).
@@ -3207,9 +3342,25 @@ fn linux_menu_shortcut(project: &Project, exe: &Path, sink: Sink) {
 }
 
 /// O `+crt-static` (`publish.windows.static_crt`) com o Skia no Windows: o rust-skia não publica
-/// o Skia já compilado com o runtime estático (nenhum `skia-binaries-*-static` na 0.153.3), então
-/// o `skia-bindings` compila o Skia do código-fonte, o que pede o LLVM e demora. Sem o LLVM, a
-/// publicação para antes de compilar, com o motivo e o que fazer; o Direct2D não tem isso.
+/// o Skia já compilado com o runtime estático, então vale o pacote do Aylis
+/// ([`crate::skia_static`]), instalado aqui na primeira vez. Se ele não vier, a saída é compilar o
+/// Skia do código-fonte ([`static_crt_renderer`]).
+fn static_crt_skia(project: &Project, control: &Control, sink: Sink) -> Result<(), String> {
+    use aylis_project::render::{Platform, RenderChoice};
+    use crate::skia_static::PACKAGE;
+    if !cfg!(all(windows, target_arch = "x86_64")) || !project.publish.windows.static_crt || project.render().get(Platform::Windows) == RenderChoice::D2d || crate::toolpacks::installed_dir(PACKAGE).is_some() {
+        return Ok(());
+    }
+    sink(Event::Step("Instalando o Skia com o runtime do Visual C++ dentro…".into()));
+    env::install_package(PACKAGE, control, sink).or_else(|e| {
+        control.check()?;
+        static_crt_renderer(project).map_err(|need| format!("{need}\n(o pacote {PACKAGE} não foi instalado: {e})"))
+    })
+}
+
+/// Sem o Skia estático pronto, o `skia-bindings` compila o Skia do código-fonte, o que pede o LLVM e
+/// demora. Sem o LLVM, a publicação para antes de compilar, com o motivo e o que fazer; o Direct2D
+/// não tem isso.
 pub fn static_crt_renderer(project: &Project) -> Result<(), String> {
     use aylis_project::render::{Platform, RenderChoice};
     if !cfg!(windows) || !project.publish.windows.static_crt || project.render().get(Platform::Windows) == RenderChoice::D2d {
@@ -3472,7 +3623,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aylis-ios-plist-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let project = aylis_project::create_at(&dir, "Meu App").unwrap();
-        let device = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", true, true, false, crate::ios_device::MINIMUM_IOS)).unwrap();
+        let device = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", true, true, false, crate::ios_device::MINIMUM_IOS).unwrap()).unwrap();
         assert_eq!(device["CFBundleExecutable"], "meu_app");
         assert_eq!(device["CFBundleIdentifier"], project.identifier().as_str());
         assert_eq!(device["CFBundleSupportedPlatforms"][0], "iPhoneOS");
@@ -3480,10 +3631,35 @@ mod tests {
         assert_eq!(device["UIDeviceFamily"], serde_json::json!([1, 2]));
         assert_eq!(device["CADisableMinimumFrameDurationOnPhone"], true, "sem ela, o iPhone de 120 Hz fica em 60");
         assert_eq!(device["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconName"], "AppIcon");
-        let sim = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", false, false, true, crate::ios_libs::MINIMUM_IOS)).unwrap();
+        let sim = crate::ios_device::parse_plist(&ios_info_plist(&project, "meu_app", false, false, true, crate::ios_libs::MINIMUM_IOS).unwrap()).unwrap();
         assert_eq!(sim["CFBundleSupportedPlatforms"][0], "iPhoneSimulator");
         assert!(sim.get("CFBundleIconName").is_none());
         assert_eq!(sim["UIBackgroundModes"][0], "remote-notification");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// O texto da rede local, as chaves próprias e os modos em segundo plano dos componentes.
+    #[test]
+    fn the_info_plist_takes_the_local_network_and_the_projects_own_keys() {
+        let dir = std::env::temp_dir().join(format!("aylis-ios-own-plist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut project = aylis_project::create_at(&dir, "Meu App").unwrap();
+        let plist = |p: &Project, push| ios_info_plist(p, "meu_app", true, false, push, "14.0").map(|t| crate::ios_device::parse_plist(&t).unwrap());
+        let plain = plist(&project, false).unwrap();
+        assert!(plain.get("NSLocalNetworkUsageDescription").is_none() && plain.get("UIBackgroundModes").is_none());
+
+        let options = r#"{"local_network_usage": "Acha a impressora & o caixa", "info_plist": {"NSBonjourServices": ["_ipp._tcp"], "UIStatusBarHidden": true, "Limite": 3, "Dados": {"a": 1.5}, "UIBackgroundModes": ["location", "voip"]}}"#;
+        project.publish.ios = serde_json::from_str(options).unwrap();
+        std::fs::create_dir_all(dir.join("forms")).unwrap();
+        std::fs::write(dir.join("forms/frmChamada.json"), r#"{"aylis": 1, "root": {"class": "Form", "name": "frmChamada", "children": [{"class": "SystemCall", "name": "call"}]}}"#).unwrap();
+        let own = plist(&project, true).unwrap();
+        assert_eq!(own["NSLocalNetworkUsageDescription"], "Acha a impressora & o caixa");
+        assert_eq!(own["NSBonjourServices"], serde_json::json!(["_ipp._tcp"]));
+        assert_eq!((&own["UIStatusBarHidden"], &own["Dados"]["a"]), (&serde_json::json!(true), &serde_json::json!(1.5)));
+        assert_eq!(own["UIBackgroundModes"], serde_json::json!(["remote-notification", "voip", "audio", "location"]));
+
+        project.publish.ios.info_plist.insert("CFBundleIdentifier".into(), "outro".into());
+        assert!(plist(&project, false).unwrap_err().contains("CFBundleIdentifier"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -3495,7 +3671,7 @@ mod tests {
         let mut project = aylis_project::create_at(&dir, "Meu App").unwrap();
         project.publish.version = "1.2.0".into();
         let toolchain = crate::app_store::Toolchain { sdk: "26.2".into(), sdk_build: "23C52".into(), xcode: "26.3".into(), xcode_build: "17C529".into(), macos_build: "24G90".into() };
-        let text = store_plist(&ios_info_plist(&project, "meu_app", true, true, false, crate::ios_device::MINIMUM_IOS), aylis_build::version_core(project.version()), Some("7"), &toolchain).unwrap();
+        let text = store_plist(&ios_info_plist(&project, "meu_app", true, true, false, crate::ios_device::MINIMUM_IOS).unwrap(), aylis_build::version_core(project.version()), Some("7"), &toolchain).unwrap();
         let plist = crate::ios_device::parse_plist(&text).unwrap();
         assert_eq!(plist["CFBundleShortVersionString"], "1.2.0");
         assert_eq!(plist["CFBundleVersion"], "7");
@@ -3590,11 +3766,20 @@ mod tests {
         assert_eq!(manifest.matches("android:scheme=\"fotos\"").count(), 1, "{manifest}");
         assert!(manifest.contains("<queries>") && manifest.contains("android:name=\"x\""), "o XML a mais entra");
         assert!(merge_manifest_extra(&manifest, "<manifest><queries>").is_err(), "XML quebrado dá erro");
+        // Os atributos do `<application>`: um novo e um no lugar do gerado, só nele.
+        let extra = r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:usesCleartextTraffic="true" android:label="A &gt; B" /></manifest>"#;
+        let changed = merge_manifest_extra(&manifest, extra).unwrap();
+        let doc = roxmltree::Document::parse(&changed).unwrap();
+        let app = doc.descendants().find(|n| n.has_tag_name("application")).unwrap();
+        let value = |name: &str| app.attribute(("http://schemas.android.com/apk/res/android", name));
+        assert_eq!((value("usesCleartextTraffic"), value("label"), value("hasCode")), (Some("true"), Some("A > B"), Some("true")), "{changed}");
+        assert_eq!(merge_manifest_extra(&changed, extra).unwrap(), changed, "de novo, nada muda");
+        assert!(merge_manifest_extra(&manifest, r#"<manifest><application usesCleartextTraffic="true" /></manifest>"#).unwrap_err().contains("android:"));
         assert_eq!(manifest.matches("android.permission.CAMERA").count(), 1, "sem repetir: {manifest}");
         assert!(manifest.contains("ACCESS_FINE_LOCATION") && manifest.contains("ACCESS_COARSE_LOCATION"));
         assert!(manifest.contains("USE_BIOMETRIC"));
         assert!(manifest.contains("android.hardware.camera.any"));
-        // Com os deep links, o link chega ao app aberto; sem AppLink, sem SEND.
+        // O link (e o toque no ícone) chega ao app aberto; sem AppLink, sem SEND.
         assert!(manifest.contains("launchMode=\"singleTask\"") && !manifest.contains("action.SEND"));
         // O provedor dos arquivos (a imagem copiada) vai sempre, fechado; com o on_shared, o app
         // entra na lista de compartilhar.
@@ -3844,21 +4029,32 @@ mod tests {
         let telecom = lib_src.join("telecom.jar");
         build_jar("telecom", "androidx/telecom/CallsManager.java", &telecom);
         fake_aar(&libs.join("core-telecom.aar"), &std::fs::read(&telecom).unwrap());
+        // A do aparelho: compila com ela, e ela não vai no APK.
+        std::fs::create_dir_all(lib_src.join("com/fabricante")).unwrap();
+        std::fs::write(lib_src.join("com/fabricante/Leitor.java"), "package com.fabricante; public class Leitor { public static int codigo() { return 3; } }").unwrap();
+        let device = lib_src.join("leitor.jar");
+        build_jar("leitor", "com/fabricante/Leitor.java", &device);
+        std::fs::create_dir_all(base.join("android/libs-compile")).unwrap();
+        fake_aar(&base.join("android/libs-compile/leitor.aar"), &std::fs::read(&device).unwrap());
+        let compile_only: Vec<PathBuf> = compile_only_jars(&base.join("android/libs-compile"), &work).unwrap().into_iter().filter(|j| !j.ends_with("libs_extra.jar")).collect();
+        assert_eq!(compile_only.len(), 1);
         // O `libs/extra.jar` do `.aar` de teste não é um jar de verdade: fora, para o `d8`.
         let code = collect_app_code(&java, &libs, || true, &work, &["x86_64"], &mut |_| {}).unwrap();
         let code = AndroidAppCode { jars: code.jars.into_iter().filter(|j| !j.ends_with("libs_extra.jar")).collect(), ..code };
         std::fs::write(
             java.join("com/exemplo/Ponte.java"),
-            "package com.exemplo; public class Ponte { public static int start() { return org.webrtc.PeerConnectionFactory.init() + androidx.telecom.CallsManager.calls(); } }",
+            "package com.exemplo; public class Ponte { public static int start() { return org.webrtc.PeerConnectionFactory.init() + androidx.telecom.CallsManager.calls() + com.fabricante.Leitor.codigo(); } }",
         )
         .unwrap();
-        let code = AndroidAppCode { sources: vec![java.join("com/exemplo/Ponte.java")], ..code };
+        let code = AndroidAppCode { sources: vec![java.join("com/exemplo/Ponte.java")], compile_only, ..code };
         android_activity_dex(&tools, &work, &code, None, &control, &mut |_| {}).unwrap();
         let dex: Vec<u8> = dex_files(&work.join("dex")).iter().flat_map(|n| std::fs::read(work.join("dex").join(n)).unwrap()).collect();
         let text = String::from_utf8_lossy(&dex);
         for class in ["Ldev/aylis/AylisActivity;", "Lcom/exemplo/Ponte;", "Lorg/webrtc/PeerConnectionFactory;", "Landroidx/telecom/CallsManager;"] {
             assert!(text.contains(class), "{class} não está no dex");
         }
+        // O nome do fonte só vai com a classe compilada: a do aparelho é só citada.
+        assert!(text.contains("Ponte.java") && !text.contains("Leitor.java"), "a biblioteca só de compilar não vai no dex");
         let _ = std::fs::remove_dir_all(&base);
     }
 

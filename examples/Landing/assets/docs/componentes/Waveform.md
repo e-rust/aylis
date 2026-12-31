@@ -28,7 +28,7 @@ Onda de um áudio (mensagem de voz, gravação): barras com a intensidade de cad
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
-| `on_seek` | — | — |  |
+| `on_seek` | o usuário soltou o arraste ou andou pelo teclado, com os segundos escolhidos, se a posição mudou | — |  |
 
 ## Em código
 
@@ -42,9 +42,8 @@ E o handler, um método do form (`self.Waveform1` já é um `Waveform`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn waveform1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Waveform1.position(ui);
-        self.Waveform1.set_position(ui, atual + 10.0);
+    pub fn waveform1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Waveform, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

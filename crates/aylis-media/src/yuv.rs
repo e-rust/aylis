@@ -25,6 +25,25 @@ impl Matrix {
             Self::Bt2020 => (0.2627, 0.0593),
         }
     }
+
+    /// Os números da conta do YUV para o RGB, na escala de 0 a 255.
+    pub(crate) fn scales(self, full: bool) -> Scales {
+        let (kr, kb) = self.weights();
+        let kg = 1.0 - kr - kb;
+        let (black, y, c) = if full { (0.0, 1.0, 1.0) } else { (16.0, 255.0 / 219.0, 255.0 / 224.0) };
+        Scales { black, y, c, rv: 2.0 * (1.0 - kr), gu: -2.0 * kb * (1.0 - kb) / kg, gv: -2.0 * kr * (1.0 - kr) / kg, bu: 2.0 * (1.0 - kb) }
+    }
+}
+
+/// [`Matrix::scales`]: o preto e a escala do brilho, a da cor, e quanto o U e o V pesam em cada canal.
+pub(crate) struct Scales {
+    pub black: f64,
+    pub y: f64,
+    pub c: f64,
+    pub rv: f64,
+    pub gu: f64,
+    pub gv: f64,
+    pub bu: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -73,16 +92,14 @@ impl Yuv<'_> {
             return None;
         }
         // As contas de cada valor possível, em 16.16.
-        let (kr, kb) = self.matrix.weights();
-        let kg = 1.0 - kr - kb;
-        let (black, y_scale, c_scale) = if self.full { (0.0, 1.0, 1.0) } else { (16.0, 255.0 / 219.0, 255.0 / 224.0) };
+        let m = self.matrix.scales(self.full);
         let table = |f: &dyn Fn(f64) -> f64| -> [i32; 256] { std::array::from_fn(|i| (f(i as f64) * 65_536.0).round() as i32) };
-        let luma = table(&|v| (v - black) * y_scale + 0.5);
-        let c = |v: f64| (v - 128.0) * c_scale;
-        let rv = table(&|v| c(v) * 2.0 * (1.0 - kr));
-        let gu = table(&|v| -c(v) * 2.0 * kb * (1.0 - kb) / kg);
-        let gv = table(&|v| -c(v) * 2.0 * kr * (1.0 - kr) / kg);
-        let bu = table(&|v| c(v) * 2.0 * (1.0 - kb));
+        let luma = table(&|v| (v - m.black) * m.y + 0.5);
+        let c = |v: f64| (v - 128.0) * m.c;
+        let rv = table(&|v| c(v) * m.rv);
+        let gu = table(&|v| c(v) * m.gu);
+        let gv = table(&|v| c(v) * m.gv);
+        let bu = table(&|v| c(v) * m.bu);
         let clamp = |v: i32| (v >> 16).clamp(0, 255) as u8;
         let rows = |first: usize, out: &mut [u8]| {
             for (row, line) in out.chunks_exact_mut(self.width * 4).enumerate().map(|(i, l)| (first + i, l)) {

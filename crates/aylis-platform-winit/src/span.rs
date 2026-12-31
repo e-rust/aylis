@@ -178,7 +178,7 @@ impl App {
                 return false;
             }
             // Os da janela principal (o app, o mouse, a opacidade, o piscar): o caminho de sempre.
-            WindowCommand::RequestAttention(_) | WindowCommand::Flash { .. } | WindowCommand::StopAttention | WindowCommand::BringToFront | WindowCommand::UpdateOpacity | WindowCommand::UpdateKeepAwake | WindowCommand::UpdateCursorConfine => return false,
+            WindowCommand::RequestAttention(_) | WindowCommand::Flash { .. } | WindowCommand::StopAttention | WindowCommand::BringToFront | WindowCommand::UpdateOpacity | WindowCommand::UpdateKeepAwake | WindowCommand::UpdateCursorConfine | WindowCommand::ShowMenu(..) => return false,
             // Minimizar a principal leva as extras junto (são dela).
             WindowCommand::Minimize | WindowCommand::Restore | WindowCommand::Close | WindowCommand::UpdateGpu => return false,
             // Maximizar, arrastar e redimensionar pela borda não valem para um form em vários
@@ -517,6 +517,7 @@ impl App {
             uncloak_after_draw: false,
             clipped_monitor: false,
             options_pending: false,
+            first_frame_waits: false,
         });
         Ok(())
     }

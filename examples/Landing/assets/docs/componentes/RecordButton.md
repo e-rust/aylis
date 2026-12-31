@@ -2,7 +2,7 @@
 
 ![RecordButton](img/RecordButton.png)
 
-Botão redondo de gravar: um círculo vermelho com o ponto branco no meio que vira um quadrado (parar) gravando, com o brilho pulsando. `paused` para o pulso; `finalizing` gira um arco verde em volta (o arquivo ainda está sendo fechado) e ignora o clique; `countdown` > 0 mostra os segundos no meio e um anel âmbar que esvazia (`countdown_fraction` de 1 a 0). Desabilitado (`enabled: false`) fica cinza. `on_click` no clique.
+Botão redondo de gravar: um círculo vermelho com o ponto branco no meio que vira um quadrado (parar) gravando, com o brilho pulsando. `paused` para o pulso; `finalizing` gira um arco verde em volta (o arquivo ainda está sendo fechado) e ignora o clique; `countdown` > 0 mostra os segundos no meio e um anel âmbar que esvazia (`countdown_fraction` de 1 a 0). Desabilitado (`enabled: false`) fica cinza. `on_click` no clique. O tema troca as cores com `record`, `record_hover`, `record_idle`, `record_idle_hover` e `level_warning` (a contagem).
 
 **Paleta:** Media · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.RecordButton1` já é um `RecordButton`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.RecordButton1.recording(ui);
-        self.RecordButton1.set_recording(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("RecordButton1: on_show");
     }
 }
 ```

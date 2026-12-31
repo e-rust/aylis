@@ -69,9 +69,8 @@ E o handler, um método do form (`self.Model3D1` já é um `Model3D`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn model3_d1_clip_end(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Model3D1.source(ui);
-        self.Model3D1.set_source(ui, format!("{atual}!"));
+    pub fn model3_d1_clip_end(&mut self, _ui: &mut Ui, _sender: crate::generated::Model3D, valor: String) {
+        println!("{valor}");
     }
 }
 ```

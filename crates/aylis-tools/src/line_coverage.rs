@@ -13,8 +13,9 @@
 //! (`<target>/aylis-coverage`), para não refazer a compilação de sempre (a limpeza tira dela o
 //! que nenhum projeto usou em 7 dias: [`crate::cleanup::COVERAGE_DAYS`]).
 //!
-//! A cobertura é gravada quando o programa termina sozinho (fechar a janela do app): o Parar
-//! encerra o processo antes de ele gravar.
+//! O programa grava a cobertura ao terminar. O Parar vale como fechar a janela do app: no Windows, a
+//! janela recebe o pedido de fechar; no Linux e no macOS, as contagens vão direto para o arquivo (o
+//! modo contínuo do LLVM, que não existe no Windows), e o que rodou até ali já está nele.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -60,7 +61,7 @@ pub fn run(project: &Project, options: &Options, control: &Control, sink: Sink) 
     let (ran, report) = rust(project, options, &work, control, sink)?;
     let report = only_app(&project.code_dir(), report);
     if report.is_empty() {
-        sink(Event::Line("O app não gravou a cobertura: feche o app pela janela (o Parar encerra sem gravar)".into(), LineKind::Tool));
+        sink(Event::Line("O app não gravou a cobertura: ele foi encerrado sem fechar (feche-o pela janela)".into(), LineKind::Tool));
     } else {
         save(project, &report)?;
         let (hit, total) = summary(&report);
@@ -69,6 +70,17 @@ pub fn run(project: &Project, options: &Options, control: &Control, sink: Sink) 
     }
     ran
 }
+
+/// Os arquivos de contagem do programa e a instrumentação: o `%c` é o modo contínuo.
+#[cfg(windows)]
+const RAW_FILE: &str = "%p-%m.profraw";
+#[cfg(not(windows))]
+const RAW_FILE: &str = "%c%p.profraw";
+#[cfg(not(target_os = "linux"))]
+const FLAGS: &str = "-C instrument-coverage";
+/// No Linux, o modo contínuo pede as contagens num endereço que o LLVM possa mudar.
+#[cfg(target_os = "linux")]
+const FLAGS: &str = "-C instrument-coverage -C llvm-args=-runtime-counter-relocation";
 
 /// O que a execução devolve: o fim do programa e as linhas.
 type Ran = (Result<String, String>, Report);
@@ -90,7 +102,7 @@ fn rust(project: &Project, options: &Options, work: &Path, control: &Control, si
     let target = crate::cleanup::coverage_dir(&crate::shared_target_dir());
     // Os scripts de build também gravam (são instrumentados): fora da pasta do código.
     let build_raw = work.join("build").join("%p-%m.profraw");
-    let flags = Path::new("-C instrument-coverage");
+    let flags = Path::new(FLAGS);
     sink(Event::Step(format!("Compilando {} com cobertura…", project.name)));
     let built = crate::process::cargo("cargo", &args, &project.code_dir(), &[("CARGO_TARGET_DIR", target.as_path()), ("RUSTFLAGS", flags), ("LLVM_PROFILE_FILE", build_raw.as_path())], control, sink)?;
     let program = built
@@ -101,12 +113,15 @@ fn rust(project: &Project, options: &Options, work: &Path, control: &Control, si
         .ok_or_else(|| "o cargo não informou o executável".to_string())?;
     let raw = work.join("run");
     let mut command = Command::new(&program);
-    command.current_dir(project.dir()).env("RUST_BACKTRACE", "1").env("LLVM_PROFILE_FILE", raw.join("%p-%m.profraw")).args(crate::run::dev_port_args(options));
+    command.current_dir(project.dir()).env("RUST_BACKTRACE", "1").env("LLVM_PROFILE_FILE", raw.join(RAW_FILE)).args(crate::run::dev_port_args(options));
     crate::run::frame_env(&mut command, options);
     let input = crate::run::start_line(None, options);
     sink(Event::Step(format!("Executando {} com cobertura (feche o app para ver as linhas)…", project.name)));
+    control.set_gentle(true);
     let ran = crate::run::watch_with(&mut command, input.as_deref(), control, sink);
-    let report = llvm_report(&profdata, &cov, &raw, &program, work, control, sink)?;
+    control.set_gentle(false);
+    // Outro controle: o do programa está interrompido depois do Parar, e o relatório sai assim mesmo.
+    let report = llvm_report(&profdata, &cov, &raw, &program, work, &Control::new(), sink)?;
     Ok((ran, report))
 }
 

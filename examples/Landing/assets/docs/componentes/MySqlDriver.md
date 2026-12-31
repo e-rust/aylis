@@ -20,8 +20,8 @@ E o handler, um método do form (`self.MySqlDriver1` já é um `MySqlDriver`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.MySqlDriver1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("MySqlDriver1: on_show");
     }
 }
 ```

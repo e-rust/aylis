@@ -477,6 +477,9 @@ pub struct DataGrid {
     /// Registros selecionados (ids) e o de onde a extensão com Shift começa.
     selected: BTreeSet<u64>,
     anchor: Option<u64>,
+    /// Onde as células escolhidas com Shift+setas começam (sem `multi_select`): a linha, o
+    /// registro dela e a coluna. O outro canto é a célula atual.
+    range_anchor: Option<(usize, u64, usize)>,
     /// Totais do rodapé por coluna (texto pronto); recalculados quando os dados mudam.
     totals: Vec<Option<String>>,
     /// O `footer` lido (e o texto de onde veio): a geometria pergunta a cada quadro se há
@@ -551,6 +554,7 @@ impl Default for DataGrid {
             changing_column: None,
             selected: BTreeSet::new(),
             anchor: None,
+            range_anchor: None,
             totals: Vec::new(),
             footer_totals: std::cell::RefCell::new((String::new(), std::rc::Rc::new(Vec::new()))),
             specs: Vec::new(),
@@ -740,6 +744,77 @@ impl DataGrid {
         RectF::new(track.x + (track.width - width) * (self.scroll_x / max).clamp(0.0, 1.0), track.y, width, track.height)
     }
 
+    /// As células escolhidas com Shift+setas: a primeira e a última linha, e a primeira e a
+    /// última coluna. `None`: só a célula atual (ou a ordem dos registros mudou desde então).
+    pub fn cell_range(&self, ui: &Ui) -> Option<(usize, usize, usize, usize)> {
+        let (row, id, col) = self.range_anchor?;
+        let v = view(ui, self.data_set(ui)?);
+        if v.visible_row(row).and_then(|r| r.id) != Some(id) {
+            return None;
+        }
+        let current = v.visible_current()?;
+        if (row, col) == (current, self.col) {
+            return None;
+        }
+        Some((row.min(current), row.max(current), col.min(self.col), col.max(self.col)))
+    }
+
+    /// O que o Ctrl+C copia, como aparece na grade: as células escolhidas com Shift+setas, as
+    /// linhas selecionadas (com mais de uma) ou a célula atual. As colunas vão separadas por
+    /// tabulação e as linhas por quebra, e uma planilha recebe cada valor na sua célula; as
+    /// colunas de imagem ficam de fora.
+    fn copy_text(&self, ui: &Ui) -> Option<String> {
+        let rows: Vec<usize>;
+        let columns;
+        if let Some((r0, r1, c0, c1)) = self.cell_range(ui) {
+            rows = (r0..=r1).collect();
+            columns = c0..=c1;
+        } else if self.multi_select && self.selected.len() > 1 {
+            let v = view(ui, self.data_set(ui)?);
+            rows = (0..v.visible_count()).filter(|&i| v.visible_row(i).and_then(|r| r.id).is_some_and(|id| self.selected.contains(&id))).collect();
+            columns = 0..=self.cols.len().checked_sub(1)?;
+        } else {
+            return self.current_cell_text(ui);
+        }
+        let v = view(ui, self.data_set(ui)?);
+        let columns: Vec<&str> = self.cols.get(columns)?.iter().filter(|c| c.kind == ColumnKind::Text).map(|c| c.field.as_str()).collect();
+        let mut out = String::new();
+        for (i, &row) in rows.iter().enumerate() {
+            if i > 0 {
+                out.push_str("\r\n");
+            }
+            for (c, field) in columns.iter().enumerate() {
+                if c > 0 {
+                    out.push('\t');
+                }
+                let text = v.visible_text(row, field).unwrap_or_default();
+                // Com tabulação ou quebra dentro, as planilhas esperam o valor entre aspas.
+                if text.contains(['\t', '\n', '\r', '"']) {
+                    out.push('"');
+                    out.push_str(&text.replace('"', "\"\""));
+                    out.push('"');
+                } else {
+                    out.push_str(&text);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// Cola na célula atual, com as regras do campo: gravada, a célula mostra o valor novo;
+    /// recusada, o editor fica aberto com o erro. De um bloco de planilha, vale a primeira célula.
+    fn paste(&mut self, ctx: &mut EventCtx<'_>) {
+        let Some(text) = aylis_core::clipboard::text(ctx.ui) else { return };
+        let text = if text.contains('\t') { text.lines().next().and_then(|l| l.split('\t').next()).unwrap_or("") } else { text.trim_end_matches(['\r', '\n']) };
+        if text.is_empty() || self.cols.get(self.col).is_none_or(|c| c.check || c.kind != ColumnKind::Text) {
+            return;
+        }
+        self.start_editor(ctx, Some(text));
+        if self.editor.is_some() {
+            self.close_editor(ctx, true);
+        }
+    }
+
     /// O texto da célula atual, como aparece na grade (o Ctrl+C).
     fn current_cell_text(&self, ui: &Ui) -> Option<String> {
         let ds = self.data_set(ui)?;
@@ -839,6 +914,7 @@ impl DataGrid {
 
     /// Leva a coluna `from` para o espaço `gap` (de [`drop_gap`](Self::drop_gap)).
     fn move_column(&mut self, ctx: &mut EventCtx<'_>, from: usize, gap: usize) {
+        self.range_anchor = None;
         let to = if gap > from { gap - 1 } else { gap };
         if to == from || from >= self.cols.len() {
             return;
@@ -1444,6 +1520,7 @@ impl DataGrid {
         if self.cache.current.is_none() || (locked && (typed.is_some() || column.check || column.kind != ColumnKind::Text)) {
             return;
         }
+        self.range_anchor = None;
         self.ensure_current_visible();
         self.ensure_column_visible();
         self.fill(ctx.ui, ctx.id);
@@ -1946,6 +2023,7 @@ impl Component for DataGrid {
             return;
         }
         let column = self.column_at(p.x);
+        self.range_anchor = None;
         if let Some(col) = column {
             self.col = col;
         }
@@ -2164,11 +2242,31 @@ impl Component for DataGrid {
                 _ => {}
             }
         }
-        // Ctrl+C: o texto da célula atual (como aparece na grade).
+        // Ctrl+C: o que está escolhido (como aparece na grade). Ctrl+V: cola na célula.
         if ctrl && matches!(event.key, Key::Char('c') | Key::Char('C') | Key::Insert) {
-            if let Some(text) = self.current_cell_text(ctx.ui) {
+            if let Some(text) = self.copy_text(ctx.ui) {
                 aylis_core::clipboard::set_text(ctx.ui, &text);
             }
+            ctx.set_handled();
+            return;
+        }
+        if (ctrl && matches!(event.key, Key::Char('v') | Key::Char('V'))) || (shift && !ctrl && event.key == Key::Insert) {
+            self.paste(ctx);
+            ctx.set_handled();
+            return;
+        }
+        // Shift+setas (sem `multi_select`): escolhe as células daqui até onde o cursor for;
+        // andar sem Shift desfaz.
+        if matches!(event.key, Key::Up | Key::Down | Key::Left | Key::Right | Key::Home | Key::End | Key::PageUp | Key::PageDown) {
+            if !shift || self.multi_select {
+                self.range_anchor = None;
+            } else if self.cell_range(ctx.ui).is_none() {
+                self.range_anchor = self.data_set(ctx.ui).and_then(|ds| view(ctx.ui, ds).visible_row(current)?.id).map(|id| (current, id, self.col));
+            }
+        }
+        if event.key == Key::Escape && self.range_anchor.is_some() && !self.cache.editing {
+            self.range_anchor = None;
+            ctx.repaint();
             ctx.set_handled();
             return;
         }
@@ -2369,6 +2467,7 @@ impl Component for DataGrid {
         let stripe = look.stripe.unwrap_or(theme.color("text").with_opacity(0.025));
         let hover = look.hover_fill.unwrap_or(theme.color("text").with_opacity(0.05));
         let surface = look.row_fill.unwrap_or(theme.color("surface"));
+        let range = self.cell_range(ctx.ui);
         for (k, row) in self.cache.rows.iter().enumerate() {
             let index = self.cache.first + k;
             let y = top + k as f32 * self.row_height;
@@ -2442,6 +2541,9 @@ impl Component for DataGrid {
                     }
                     if let Some(bg) = cell_style.and_then(|s| s.background) {
                         canvas.fill_rect(cell, 0.0, &Brush::Solid(bg));
+                    }
+                    if range.is_some_and(|(r0, r1, c0, c1)| (r0..=r1).contains(&index) && (c0..=c1).contains(&i)) {
+                        canvas.fill_rect(cell, 0.0, &Brush::Solid(selected_fill));
                     }
                     if let Some(s) = cell_style {
                         if let Some(color) = s.color {

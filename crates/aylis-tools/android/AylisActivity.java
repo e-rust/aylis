@@ -38,6 +38,8 @@ public class AylisActivity extends NativeActivity {
     static native void nativeEdit(int before, int after, String text);
     /** A tecla e os modificadores (`getMetaState()`): o Shift das setas e o Ctrl dos atalhos. */
     static native void nativeKey(int keyCode, int metaState);
+    /** O teclado mudou a seleção (no texto que o syncInput mandou). */
+    static native void nativeSelect(int start, int end);
     /** Eventos do WebView: kind 0 = carregou, 1 = vai navegar, 2 = mensagem da página. */
     static native void nativeWebEvent(long id, int kind, String text);
     static native void nativeNotification(long component, String action, int id, String tag, String path);
@@ -54,6 +56,8 @@ public class AylisActivity extends NativeActivity {
     static native void nativeBack();
     /** A imagem que o teclado mandou, já no cache do app. */
     static native void nativeKeyboardImage(String path);
+    /** O gerenciador de senhas preencheu o campo (o número é o de autofillFields). */
+    static native void nativeAutofill(int number, String text);
     static native void nativeMediaCommand(int code, long positionMs);
     /** A vez do som: 0 voltou, 1 perdida, 2 perdida por um tempo, 3 o fone saiu. */
     static native void nativeAudioFocus(int code);
@@ -5016,6 +5020,62 @@ public class AylisActivity extends NativeActivity {
         });
     }
 
+    /**
+     * O texto em volta do cursor e a seleção do campo com foco, mudados sem ser pelo teclado do
+     * sistema (Shift+setas, Ctrl+A, o toque, outro campo). "taken": quantas edições do teclado o
+     * aylis já tinha aplicado; se ele escreveu mais desde então, a seleção é velha e o aylis
+     * manda outra.
+     */
+    public void syncInput(final int taken, final String text, final int start, final int end) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (taken != Connection.edits) {
+                    nativeKey(-1, 0);
+                    return;
+                }
+                input.text = text;
+                input.selStart = start;
+                input.selEnd = end;
+                if (input.connection != null) {
+                    input.connection.sync();
+                }
+            }
+        });
+    }
+
+    /**
+     * Os campos que o gerenciador de senhas vê (o content_type do Edit). `data`: sete números por
+     * campo (o número, o tipo, se é senha, e o retângulo em pixels da área do form); `focused`: o
+     * número do que tem o foco, ou -1.
+     */
+    public void autofillFields(final int[] data, final String[] values, final int focused) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                input.setFields(data, values, focused);
+            }
+        });
+    }
+
+    /** O login terminou: o sistema pergunta se guarda (save), ou esquece o que foi digitado. */
+    public void finishAutofill(final boolean save) {
+        runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                android.view.autofill.AutofillManager m = getSystemService(android.view.autofill.AutofillManager.class);
+                if (m != null) {
+                    if (save) {
+                        m.commit();
+                    } else {
+                        m.cancel();
+                    }
+                }
+                input.clearFields();
+            }
+        });
+    }
+
     /** O app atrás das barras (o Android 15+ com o targetSdk 35 ou mais). */
     private boolean edgeToEdge;
     /** A barra de navegação em cada borda, em pixels (esquerda, cima, direita, baixo), no 15+. */
@@ -5124,15 +5184,133 @@ public class AylisActivity extends NativeActivity {
         });
     }
 
+    /** Um campo do form para o gerenciador de senhas. */
+    static class FillField {
+        int number;
+        /** 1 usuário, 2 senha, 3 senha nova, 4 código por mensagem. */
+        int content;
+        boolean secret;
+        android.graphics.Rect rect;
+        String value;
+    }
+
     static class InputView extends View {
+        /** Os campos com content_type, que o sistema vê como filhos desta vista. */
+        private FillField[] fields = new FillField[0];
+        private int focusedField = -1;
         int kind;
         /** Os tipos de imagem que o campo aceita do teclado (vazio: nenhum). */
         String[] images = new String[0];
+        /** O texto em volta do cursor e a seleção, na última vez que o aylis mandou. */
+        String text = "";
+        int selStart;
+        int selEnd;
+        /** A conexão de agora com o teclado. */
+        Connection connection;
 
         InputView(Context context) {
             super(context);
             setFocusable(true);
             setFocusableInTouchMode(true);
+            // Sem um campo com content_type, nada é oferecido.
+            setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
+        }
+
+        private static FillField find(FillField[] list, int number) {
+            for (FillField f : list) {
+                if (f.number == number) {
+                    return f;
+                }
+            }
+            return null;
+        }
+
+        void setFields(int[] data, String[] values, int focused) {
+            FillField[] old = fields;
+            int before = focusedField;
+            fields = new FillField[values.length];
+            for (int i = 0; i < values.length; i++) {
+                FillField f = new FillField();
+                int at = i * 7;
+                f.number = data[at];
+                f.content = data[at + 1];
+                f.secret = data[at + 2] != 0;
+                f.rect = new android.graphics.Rect(data[at + 3], data[at + 4], data[at + 3] + data[at + 5], data[at + 4] + data[at + 6]);
+                f.value = values[i];
+                fields[i] = f;
+            }
+            focusedField = focused;
+            setImportantForAutofill(fields.length == 0 ? IMPORTANT_FOR_AUTOFILL_NO : IMPORTANT_FOR_AUTOFILL_YES);
+            android.view.autofill.AutofillManager m = getContext().getSystemService(android.view.autofill.AutofillManager.class);
+            if (m == null) {
+                return;
+            }
+            for (FillField f : old) {
+                if (find(fields, f.number) == null && Build.VERSION.SDK_INT >= 27) {
+                    m.notifyViewVisibilityChanged(this, f.number, false);
+                }
+            }
+            for (FillField f : fields) {
+                FillField was = find(old, f.number);
+                if (was != null && !was.value.equals(f.value)) {
+                    m.notifyValueChanged(this, f.number, android.view.autofill.AutofillValue.forText(f.value));
+                }
+            }
+            if (before != focused) {
+                if (before >= 0) {
+                    m.notifyViewExited(this, before);
+                }
+                FillField f = find(fields, focused);
+                if (f != null) {
+                    // O retângulo é contado do canto da janela, e esta view começa abaixo da barra de status.
+                    int[] at = new int[2];
+                    getRootView().getLocationOnScreen(at);
+                    android.graphics.Rect r = new android.graphics.Rect(f.rect);
+                    r.offset(at[0], at[1]);
+                    m.notifyViewEntered(this, focused, r);
+                }
+            }
+        }
+
+        void clearFields() {
+            fields = new FillField[0];
+            focusedField = -1;
+            setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO);
+        }
+
+        @Override
+        public void onProvideAutofillVirtualStructure(android.view.ViewStructure structure, int flags) {
+            structure.setClassName("android.view.View");
+            structure.setChildCount(fields.length);
+            int[] at = new int[2];
+            getLocationInWindow(at);
+            String[] hints = { "", View.AUTOFILL_HINT_USERNAME, View.AUTOFILL_HINT_PASSWORD, "newPassword", "smsOTPCode" };
+            for (int i = 0; i < fields.length; i++) {
+                FillField f = fields[i];
+                android.view.ViewStructure child = structure.newChild(i);
+                child.setAutofillId(structure.getAutofillId(), f.number);
+                child.setClassName("android.widget.EditText");
+                child.setAutofillType(AUTOFILL_TYPE_TEXT);
+                child.setAutofillHints(new String[] { hints[f.content] });
+                child.setAutofillValue(android.view.autofill.AutofillValue.forText(f.value));
+                child.setInputType(InputType.TYPE_CLASS_TEXT | (f.secret ? InputType.TYPE_TEXT_VARIATION_PASSWORD : 0));
+                child.setDataIsSensitive(f.secret);
+                child.setDimens(f.rect.left - at[0], f.rect.top - at[1], 0, 0, f.rect.width(), f.rect.height());
+                child.setVisibility(VISIBLE);
+                child.setEnabled(true);
+                child.setFocusable(true);
+                child.setFocused(f.number == focusedField);
+            }
+        }
+
+        @Override
+        public void autofill(android.util.SparseArray<android.view.autofill.AutofillValue> values) {
+            for (int i = 0; i < values.size(); i++) {
+                android.view.autofill.AutofillValue v = values.valueAt(i);
+                if (v.isText()) {
+                    nativeAutofill(values.keyAt(i), v.getTextValue().toString());
+                }
+            }
         }
 
         @Override
@@ -5164,7 +5342,11 @@ public class AylisActivity extends NativeActivity {
             info.initialSelStart = 0;
             info.initialSelEnd = 0;
             info.contentMimeTypes = images;
-            return new Connection(this);
+            // Começa vazia: o texto do campo chega em seguida, pelo syncInput. Pedido aqui porque o
+            // sistema também cria outra sem o foco mudar (a volta de outro app).
+            connection = new Connection(this);
+            nativeKey(-1, 0);
+            return connection;
         }
     }
 
@@ -5176,6 +5358,91 @@ public class AylisActivity extends NativeActivity {
         /** Os modificadores apertados que chegaram como tecla própria (o Shift antes da letra). */
         private int held;
         private final InputView view;
+        /** Quantas edições e teclas já foram ao aylis (de todas as conexões). */
+        static int edits;
+        /** A cópia é a do campo, com a mesma seleção; falso num controle sem seleção de texto. */
+        private boolean mirrored;
+        /** Dentro de um lote do teclado: a seleção vai a ele no fim. */
+        private int batch;
+
+        private static void edit(int before, int after, String text) {
+            edits++;
+            nativeEdit(before, after, text);
+        }
+
+        private static void key(int code, int meta) {
+            edits++;
+            nativeKey(code, meta);
+        }
+
+        private static void select(int start, int end) {
+            edits++;
+            nativeSelect(start, end);
+        }
+
+        /** A cópia passa a ser o campo, com a seleção dele, e a composição em andamento acaba. */
+        void sync() {
+            Editable e = getEditable();
+            removeComposingSpans(e);
+            if (!android.text.TextUtils.equals(e, view.text)) {
+                e.replace(0, e.length(), view.text);
+            }
+            Selection.setSelection(e, Math.min(view.selStart, e.length()), Math.min(view.selEnd, e.length()));
+            mirrored = true;
+            report();
+        }
+
+        /** Diz ao teclado onde o cursor e a composição estão agora. */
+        private void report() {
+            InputMethodManager imm = (InputMethodManager) view.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (batch == 0 && imm != null && view.connection == this) {
+                Editable e = getEditable();
+                imm.updateSelection(view, Selection.getSelectionStart(e), Selection.getSelectionEnd(e), getComposingSpanStart(e), getComposingSpanEnd(e));
+            }
+        }
+
+        @Override
+        public boolean beginBatchEdit() {
+            batch++;
+            return true;
+        }
+
+        @Override
+        public boolean endBatchEdit() {
+            if (batch > 0) {
+                batch--;
+            }
+            report();
+            return batch > 0;
+        }
+
+        /** O teclado move o cursor (o deslizar na barra de espaço) ou seleciona: o campo também. */
+        @Override
+        public boolean setSelection(int start, int end) {
+            Editable e = getEditable();
+            int a = Selection.getSelectionStart(e);
+            int b = Selection.getSelectionEnd(e);
+            boolean done = super.setSelection(start, end);
+            if (mirrored && (Selection.getSelectionStart(e) != a || Selection.getSelectionEnd(e) != b)) {
+                select(Selection.getSelectionStart(e), Selection.getSelectionEnd(e));
+            }
+            report();
+            return done;
+        }
+
+        @Override
+        public boolean setComposingRegion(int start, int end) {
+            boolean done = super.setComposingRegion(start, end);
+            report();
+            return done;
+        }
+
+        @Override
+        public boolean finishComposingText() {
+            boolean done = super.finishComposingText();
+            report();
+            return done;
+        }
 
         Connection(InputView view) {
             super(view, true);
@@ -5278,6 +5545,14 @@ public class AylisActivity extends NativeActivity {
             if (a < 0 || b < 0) {
                 a = Selection.getSelectionStart(e);
                 b = Selection.getSelectionEnd(e);
+                if (mirrored && a != b) {
+                    // O campo tem a mesma seleção: o texto a troca, e apagar é um Backspace só.
+                    edit(text.length() == 0 ? 1 : 0, 0, text.toString());
+                    return;
+                }
+            } else if (mirrored && Selection.getSelectionStart(e) != Selection.getSelectionEnd(e)) {
+                // As teclas de apagar contam do cursor, sem seleção no caminho.
+                select(Selection.getSelectionEnd(e), Selection.getSelectionEnd(e));
             }
             int start = Math.min(a, b);
             int end = Math.max(a, b);
@@ -5285,25 +5560,72 @@ public class AylisActivity extends NativeActivity {
             if (cursor < 0) {
                 cursor = end;
             }
-            nativeEdit(Math.max(0, cursor - start), Math.max(0, end - cursor), text.toString());
+            edit(Math.max(0, cursor - start), Math.max(0, end - cursor), text.toString());
         }
 
         @Override
         public boolean setComposingText(CharSequence text, int newCursorPosition) {
             replace(text);
-            return super.setComposingText(text, newCursorPosition);
+            boolean done = super.setComposingText(text, newCursorPosition);
+            report();
+            return done;
         }
 
         @Override
         public boolean commitText(CharSequence text, int newCursorPosition) {
             replace(text);
-            return super.commitText(text, newCursorPosition);
+            boolean done = super.commitText(text, newCursorPosition);
+            report();
+            return done;
+        }
+
+        /**
+         * A sugestão escolhida com o cursor no meio da palavra (Android 14): a classe base troca só
+         * a cópia, sem passar pelo commitText. Sem o Override, para compilar com um SDK anterior.
+         */
+        public boolean replaceText(int start, int end, CharSequence text, int newCursorPosition, android.view.inputmethod.TextAttribute attribute) {
+            Editable e = getEditable();
+            int a = Math.max(0, Math.min(Math.min(start, end), e.length()));
+            int b = Math.max(0, Math.min(Math.max(start, end), e.length()));
+            beginBatchEdit();
+            finishComposingText();
+            if (mirrored) {
+                setSelection(a, b);
+                commitText(text, newCursorPosition);
+            } else {
+                // Sem seleção no campo: apaga em volta do cursor.
+                int cursor = Math.max(0, Selection.getSelectionEnd(e));
+                edit(Math.max(0, cursor - a), Math.max(0, b - cursor), text.toString());
+                e.replace(a, b, text);
+                Selection.setSelection(e, a + text.length());
+            }
+            endBatchEdit();
+            return true;
         }
 
         @Override
         public boolean deleteSurroundingText(int before, int after) {
-            nativeEdit(before, after, "");
-            return super.deleteSurroundingText(before, after);
+            Editable e = getEditable();
+            int a = Math.min(Selection.getSelectionStart(e), Selection.getSelectionEnd(e));
+            int b = Math.max(Selection.getSelectionStart(e), Selection.getSelectionEnd(e));
+            if (mirrored && a != b) {
+                // Em volta da seleção, que fica: cada lado por vez.
+                if (after > 0 && b < e.length()) {
+                    select(b, Math.min(e.length(), b + after));
+                    edit(1, 0, "");
+                }
+                int from = Math.max(0, a - before);
+                if (from < a) {
+                    select(from, a);
+                    edit(1, 0, "");
+                }
+                select(from, from + b - a);
+            } else {
+                edit(before, after, "");
+            }
+            boolean done = super.deleteSurroundingText(before, after);
+            report();
+            return done;
         }
 
         @Override
@@ -5328,9 +5650,14 @@ public class AylisActivity extends NativeActivity {
                         || code == KeyEvent.KEYCODE_TAB || (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT)
                         || code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END || ch == 0 || shortcut
                         || (ch & KeyCharacterMap.COMBINING_ACCENT) != 0) {
-                    nativeKey(code, meta);
+                    key(code, meta);
                 } else {
-                    nativeEdit(0, 0, new String(Character.toChars(ch)));
+                    String typed = new String(Character.toChars(ch));
+                    edit(0, 0, typed);
+                    // A cópia acompanha.
+                    removeComposingSpans(getEditable());
+                    super.commitText(typed, 1);
+                    report();
                 }
             }
             return true;
@@ -5338,7 +5665,7 @@ public class AylisActivity extends NativeActivity {
 
         @Override
         public boolean performEditorAction(int action) {
-            nativeKey(KeyEvent.KEYCODE_ENTER, 0);
+            key(KeyEvent.KEYCODE_ENTER, 0);
             return true;
         }
     }

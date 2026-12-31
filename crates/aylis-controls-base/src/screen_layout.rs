@@ -296,7 +296,9 @@ impl Component for ScreenLayout {
             canvas.save();
             canvas.clip_round_rect(rect, 4.0);
             let fill = if s.camera {
-                aylis_controls_gradient(rect, Color::rgb(0x1E, 0x3A, 0x5F), Color::rgb(0x0F, 0x22, 0x40))
+                // O fundo da câmera; o tema troca com `camera_placeholder` e `camera_placeholder_end`.
+                let part = |token: &str, real: Color| ctx.theme.color_if_any(token).unwrap_or(real);
+                aylis_controls_gradient(rect, part("camera_placeholder", Color::rgb(0x1E, 0x3A, 0x5F)), part("camera_placeholder_end", Color::rgb(0x0F, 0x22, 0x40)))
             } else {
                 aylis_controls_gradient(rect, t.color("surface_3").with_opacity(1.0), t.color("background"))
             };

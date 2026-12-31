@@ -52,9 +52,8 @@ E o handler, um método do form (`self.EmojiPicker1` já é um `EmojiPicker`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn emoji_picker1_select(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EmojiPicker1.filter(ui);
-        self.EmojiPicker1.set_filter(ui, format!("{atual}!"));
+    pub fn emoji_picker1_select(&mut self, _ui: &mut Ui, _sender: crate::generated::EmojiPicker, valor: String) {
+        println!("{valor}");
     }
 }
 ```

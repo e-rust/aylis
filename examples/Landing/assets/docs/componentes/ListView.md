@@ -2,7 +2,7 @@
 
 ![ListView](img/ListView.png)
 
-Lista de itens com título, detalhe e imagem opcional, pensada também para o celular (linhas altas, rolagem com o dedo). `items` é a lista de registros `LIST_VIEW_ITEM` (`{"title": "Ana", "detail": "Cliente desde 2020"}`). `on_change` traz o índice; `on_item_click` também.
+Lista de itens com título, detalhe e imagem opcional, pensada também para o celular (linhas altas, rolagem com o dedo). `items` é a lista de registros `LIST_VIEW_ITEM` (`{"title": "Ana", "detail": "Cliente desde 2020", "image": "assets/ana.png"}`; o `image` é o caminho do recurso ou o nome de um ícone). `on_change` traz o índice; `on_item_click` também.
 
 **Paleta:** Additional · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -69,7 +69,7 @@ impl FrmListViewContacts {
             Contato { nome: "Bruno Lima", setor: "Financeiro", ramal: 305 },
             Contato { nome: "Carla Dias", setor: "Suporte", ramal: 410 },
         ];
-        let itens: Vec<ListViewItem> = self.data.contatos.iter().map(|c| ListViewItem { title: c.nome.into(), detail: c.setor.into() }).collect();
+        let itens: Vec<ListViewItem> = self.data.contatos.iter().map(|c| ListViewItem { title: c.nome.into(), detail: c.setor.into(), ..Default::default() }).collect();
         self.lvContatos.set_items(ui, &itens);
     }
 
@@ -94,7 +94,7 @@ impl FrmListViewContacts {
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
-| `items` | Itens | lista de `ListViewItem` | Os itens, em JSON: `[{"title": "Ana", "detail": "Cliente desde 2020"}]` (o detalhe é opcional). |
+| `items` | Itens | lista de `ListViewItem` | Os itens, em JSON: `[{"title": "Ana", "detail": "Cliente desde 2020", "image": "user"}]` (o detalhe e a imagem, um recurso ou um ícone, são opcionais). |
 | `item_index` | Item escolhido | inteiro | O item escolhido, a partir de 0; -1: nenhum. |
 
 ## Eventos
@@ -116,9 +116,8 @@ E o handler, um método do form (`self.ListView1` já é um `ListView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn list_view1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ListView1.item_index(ui);
-        self.ListView1.set_item_index(ui, atual + 1);
+    pub fn list_view1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::ListView, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

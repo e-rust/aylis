@@ -21,6 +21,14 @@ Escolhe as barras do sistema no celular: a cor da barra de status (`status_bar_c
 | `status_bar_visible` | Mostrar a barra de status | lógico | A barra de status aparece; escondida, a tela fica cheia e a área segura muda. |
 | `navigation_bar_visible` | Mostrar a barra de navegação | lógico | A barra de navegação aparece; escondida, a tela fica cheia e a área segura muda. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `available` | lógico | As barras do sistema aplicam o pedido aqui (o Android, o iOS, o navegador). |
+
 ## Em código
 
 No form, o `SystemBars1` com o evento ligado (no Object Inspector, na aba Eventos):
@@ -34,8 +42,8 @@ E o handler, um método do form (`self.SystemBars1` já é um `SystemBars`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SystemBars1.status_bar_visible(ui);
-        self.SystemBars1.set_status_bar_visible(ui, !atual);
+        let available = self.SystemBars1.available(ui);
+        println!("available: {available}");
     }
 }
 ```

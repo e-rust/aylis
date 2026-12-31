@@ -12,7 +12,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 
 use aylis_core::{ComponentId, TaskbarEvent, TaskbarProgress, TaskbarSpec, Ui};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{ERROR_NOT_ENOUGH_QUOTA, ERROR_SUCCESS, GetLastError, HWND, LPARAM, LRESULT, SetLastError, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, ICustomDestinationList, IShellLinkW, ITaskbarList3, SetWindowSubclass, THB_FLAGS, THB_ICON,
@@ -322,6 +322,38 @@ pub(crate) fn set_wake(poster: aylis_core::Poster, proxy: winit::event_loop::Eve
     }
 }
 
+/// Acorda o laço, insistindo se o Windows recusar. Com a fila da thread cheia (10 mil mensagens: a tela
+/// parada enquanto outros programas mandam), o `PostMessageW` do winit falha e ele não avisa; o motivo
+/// fica no `GetLastError`. Uma thread curta tenta de novo até a fila andar.
+pub(crate) fn send_wake(proxy: &winit::event_loop::EventLoopProxy<()>) {
+    /// Uma tentativa por vez vale por todos.
+    static RETRYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    fn refused(proxy: &winit::event_loop::EventLoopProxy<()>) -> bool {
+        // SAFETY: só zera e lê o erro desta thread.
+        unsafe {
+            SetLastError(ERROR_SUCCESS);
+            // `Err`: o laço acabou, e não há quem acordar.
+            proxy.send_event(()).is_ok() && GetLastError() == ERROR_NOT_ENOUGH_QUOTA
+        }
+    }
+    if !refused(proxy) || RETRYING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let proxy = proxy.clone();
+    let retry = move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if !refused(&proxy) {
+                break;
+            }
+        }
+        RETRYING.store(false, std::sync::atomic::Ordering::SeqCst);
+    };
+    if std::thread::Builder::new().name("aylis-wake".into()).spawn(retry).is_err() {
+        RETRYING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Há mouse, teclado, toque ou entrada bruta esperando na fila desta thread (a palavra alta do
 /// `GetQueueStatus`: o que está na fila agora, não só o que chegou desde a última pergunta).
 pub(crate) fn input_waiting() -> bool {
@@ -354,7 +386,7 @@ unsafe extern "system" fn after_input_timer(_: HWND, _: u32, id: usize, _: u32) 
     let _ = unsafe { KillTimer(None, id) };
     AFTER_INPUT_TIMER.set(0);
     if let Some(p) = LOOP_WAKE.lock().ok().and_then(|w| w.clone()) {
-        let _ = p.send_event(());
+        send_wake(&p);
     }
 }
 

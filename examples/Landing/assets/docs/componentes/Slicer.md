@@ -47,7 +47,7 @@ E o handler, um método do form (`self.Slicer1` já é um `Slicer`):
 impl FrmPrincipal {
     pub fn slicer1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Slicer1.title(ui);
-        self.Slicer1.set_title(ui, format!("{atual}!"));
+        println!("{atual}");
     }
 }
 ```

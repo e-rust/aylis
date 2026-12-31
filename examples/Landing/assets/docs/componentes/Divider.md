@@ -29,8 +29,8 @@ E o handler, um método do form (`self.Divider1` já é um `Divider`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Divider1.vertical(ui);
-        self.Divider1.set_vertical(ui, !atual);
+        let atual = self.Divider1.text(ui);
+        self.Divider1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

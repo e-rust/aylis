@@ -3715,7 +3715,7 @@ O que precisa de Mac, celular ou outro hardware está em
      *Esperado:* no WSL, arrastar a janela para outro monitor igual não muda o tamanho dela.
 
 475. **As listas em array no JSON** (23/12; histórico 62). Os itens do `ComboBox`, do `ListBox`, do `RadioGroup` e das outras listas de texto são gravados como `["Fone; USB", "Caixa"]`.
-     - No Rust, a propriedade é `Vec<String>`. O texto com `;` de um form antigo ainda é lido e, ao salvar, vira array; essa conversão sai em 30/12.
+     - No Rust, a propriedade é `Vec<String>`. O texto com `;` de um form antigo não é mais aceito.
      *Esperado:* um item `Fone; USB` no `ComboBox` aparece como um item só, depois de salvar e reabrir.
 
 476. **O `generate` com caminhos relativos** (23/12). O projeto e o `sdk` relativos dão o caminho certo no `Cargo.toml` gerado (faltava um `../`). Teste `aylis_source`.
@@ -3815,9 +3815,6 @@ O que precisa de Mac, celular ou outro hardware está em
 502. **O serviço do usuário no Linux** (23/12). `"scope": "user"` no `service` do projeto. Instalado, rodado e removido de verdade no Ubuntu do WSL.
 
 503. **Continuar um download, o tipo da falha e os parâmetros do endereço** (23/12). No `HttpClient`: `resume_downloads`, `error_kind`, `build_url` e `percent_encode`. Em Rust, `fetch` e `http` passam a devolver `HttpError` em vez de texto.
-
-505. **As listas com `;` no projeto inteiro** (24/12). Salvar só regravava o form mudado, então abrir e salvar não convertia. Agora o Salvar da IDE converte os forms e as traduções do projeto uma vez, o `aylis-tool convert-lists <projeto.aylisproj>` faz o mesmo sem a IDE, e a verificação avisa o que falta. Tudo sai em 30/12/2026. Testes `old_lists` e `save_before_build`.
-     *Esperado:* num projeto antigo, mudar um form e salvar deixa todos os outros com as listas em array.
 
 506. **O toque nos controles que se arrastam** (24/12). `pan_on_touch` virou propriedade, desligada por padrão no `PaintCanvas`, no `ColorPicker`, no `CropBox` e no `TimePicker`: o dedo desenha em vez de rolar a página. Teste `touch_drag`.
 
@@ -4016,3 +4013,96 @@ O que precisa de Mac, celular ou outro hardware está em
 
 569. **A limpeza com o Rust 1.100** (30/12). O cargo 1.100 mudou a organização da pasta de compilação, e a limpeza, o "Limpar a compilação deste projeto" e as duas compilações ao mesmo tempo deixariam de funcionar depois de atualizar o Rust. Agora valem nas duas organizações, também na pasta que tem as duas. Testado com o cargo 1.99 desta máquina, com a organização nova ligada, e com o 1.100 no Linux do WSL. Testes em `units`, `cleanup`, `build_lanes` e `build_index`, no `aylis-tools`.
      *Esperado:* depois de atualizar o Rust, `aylis-tool clean` continua dizendo quanto saiu, e a pasta de compilação não cresce sem parar.
+
+570. **A janela que congelava com vários monitores** (30/12). O Aylis perguntava ao Windows todos os modos de cada monitor (resolução e frequência) sempre que lia as telas, e um monitor lento prendia a janela. Agora os modos só são lidos quando o app pede. No teste com uma leitura lenta simulada, a janela saiu de 2.000 ms parada para menos de 90 ms. Teste `slow_monitor_read`.
+     *Esperado:* com os monitores ligados, arrastar a janela de uma tela para a outra e ligar ou desligar um monitor: a janela continua respondendo.
+
+571. **Códigos de barras em Rust** (30/12). O `BarcodeScanner` lê também no Windows, no Linux, no macOS e no navegador, sem o ML Kit. No Android e no iPhone, um `RxingProvider` ligado em `provider` usa a mesma leitura. Testes em `ml`, no `aylis-providers`.
+     *Esperado:* no Windows, um `BarcodeScanner` com `source` num `Image` com um QR Code: `scan` dispara o `on_scanned` com o texto.
+
+572. **Quatro ajustes do Android e do WebSocket** (30/12). O app abre uma vez só: tocar na notificação volta para a tela aberta. Os `.jar` de `android/libs-compile` servem só para compilar, e os atributos do `<application>` do `manifest-extra.xml` passam para o app. O WebSocket parado não acorda mais o processador para ver se chegou algo. No MCP, `read_code` e `edit_code` aceitam o caminho a partir da pasta do projeto.
+     *Esperado:* num app com `android/libs-compile`, o APK abre no aparelho e não leva as classes daquele `.jar`.
+
+573. **O gerenciador de senhas nos campos** (30/12). O `content_type` do `Edit` diz se o campo é o usuário, a senha, a senha nova ou o código que chega por mensagem. O celular então oferece as contas guardadas, e o `finish_autofill`, depois do login aceito, deixa ele perguntar se guarda. O guia está em `docs/funcionamento.md`, "Senhas guardadas no celular". No emulador do Android foi visto com um gerenciador de teste; os de verdade e o iPhone estão em `docs/testes-em-dispositivos.md`. Teste `autofill`, no `aylis-controls`.
+     *Esperado:* no celular, focar o campo de usuário de um login mostra a conta guardada, e escolhê-la preenche os dois campos.
+
+574. **O grupo de projetos na IDE** (30/12). Um `.aylisgroup` junta os projetos que se trabalham juntos. O painel da direita mostra todos, com o ativo em negrito, e a aba diz de que projeto é. O menu do botão direito no grupo tem compilar e verificar todos. Também em `aylis-tool group` e na ferramenta `group` do MCP. Testes em `project_group`, na `aylis-ide`.
+     *Esperado:* Arquivo → Novo grupo de projetos, acrescentar um segundo projeto, abrir um form de cada e trocar de aba: o ativo muda junto. "Compilar todos" passa pelos dois.
+
+575. **O texto fino no vídeo da placa** (30/12). O texto colorido fino de uma tela remota saía escuro quando o vídeo ia direto para o canvas da placa. A conversão da cor agora é do Aylis, pixel a pixel, igual à do processador. Testes em `texture` e `packet_decoder`, no `aylis-media`.
+     *Esperado:* num vídeo por pacotes com texto vermelho ou azul fino, a cor fica viva.
+
+576. **A IDE que parava de responder ao MCP** (30/12). O aviso que acorda a janela podia se perder, e os pedidos seguintes esperavam para sempre. Recriado em teste: de 0 para todos os pedidos atendidos. Teste `lost_wake`.
+     *Esperado:* com a IDE minimizada por horas, uma sessão ainda consegue compilar e ler o `status`.
+
+577. **Confiar no projeto sem abrir a IDE** (30/12). A lista de projetos confiados passou para `%USERPROFILE%\.aylis`, a mesma para a IDE, o `aylis-tool` e o MCP; a antiga é aproveitada. Quando uma sessão pede para compilar um projeto ainda não confiado, abre só a janela da pergunta. Num terminal, `aylis-tool trust projeto.aylisproj` faz a mesma pergunta. O agente continua sem poder responder. Testes em `trust` e `mcp_without_ide`, no `aylis-tools`.
+     *Esperado:* com a IDE fechada, pedir a uma sessão para compilar um projeto novo de outra pasta: aparece a pergunta, e depois do sim ela compila.
+
+578. **As listas só aceitam o formato novo** (30/12). A conversão do texto com `;`, que valeu por uma semana, saiu com o `aylis-tool convert-lists`.
+     *Esperado:* os projetos já convertidos abrem como antes; um form antigo com `"a;b"` numa lista diz o erro.
+
+579. **Os campos de data, hora e lista** (31/12). `min` e `max` no `DateEdit`, `TimeEdit`, `DateTimeEdit` e `Calendar`; a hora no calendário suspenso (`time_in_popup`); `EventCalendar`, `EmojiPicker`, `ListHeader` e `WheelPicker` pelo teclado; `image` nos itens do `ListView`; `hover_highlight` na `CommandPalette`, na `Pagination` e no `EventCalendar`. Testes em `text_and_dates_gaps`, no `aylis-controls`.
+     *Esperado:* um `DateEdit` com `min` e `max` marca de vermelho a data de fora e apaga os dias de fora no calendário; com Tab e setas dá para escolher um dia no `EventCalendar`.
+
+580. **Os campos de texto** (31/12). A letra pula para a opção no `ComboBox`; `UpDown`, `NumberBox` e `OtpInput` aceitam as teclas que faltavam; o `ChatView` com `selectable` seleciona e copia; o Markdown rola pelo teclado; o `RichEditor` copia com a formatação e, com `rich_paste`, cola com ela; o `BlockEditor` tem `set_document` e `clear`. Testes em `text_and_dates_gaps` e `keyboard_links`.
+     *Esperado:* copiar um trecho do `RichEditor` e colar no Word mantém o negrito e as listas.
+
+581. **O cursor em hebraico e árabe** (31/12). O cursor, o clique, as setas e a seleção seguem o desenho, também misturado com latino e números, no `Edit`, no `Memo` e no `RichEditor`. No Skia, 4 mil letras custam 3 ms por mudança (perguntando letra a letra, 2520 custavam 251 ms). Testes em `rtl_caret` e, no `aylis-skia`, `grapheme_boxes`.
+     *Esperado:* digitar uma palavra em hebraico num `Edit`: o cursor anda para a esquerda, e o clique cai na letra certa.
+
+582. **Botões e escolhas** (31/12). O terceiro estado do `CheckBox` (`allow_grayed`), opções desligadas no `RadioGroup`, `on_hover` no `Rating`, a barra indeterminada (`indeterminate`), a busca ao digitar no `ListBox`, `on_error` e `fallback_image` no `Image`, e a dica no controle desabilitado. Acima de mil itens, o leitor de tela recebe só as linhas à vista. Testes em `choices_and_gauges`.
+     *Esperado:* parar o mouse num botão com `enabled` desligado mostra a dica dele.
+
+583. **O `InnerLoading` nasce desligado** (31/12). Posto no designer, ele não cobre mais o contêiner. Muda o padrão: o form que contava com ele ligado sem escrever precisa do `showing`. Teste em `choices_and_gauges`.
+     *Esperado:* soltar um `InnerLoading` num painel não cobre os controles; ligar `showing` cobre.
+
+584. **`GridLayout` e frame** (31/12). `column_widths` dá uma largura a cada coluna (`120;0`: uma fixa e outra com o resto). O frame com `auto_size` toma a altura do form de dentro. Testes em `choices_and_gauges`.
+     *Esperado:* um `GridLayout` com `column_widths` igual a `120;0` alinha rótulos e campos.
+
+585. **Instrumentos e Quasar** (31/12). Casas decimais e escala nos quatro instrumentos, `alarm_above` no `Thermometer`, os dois-pontos do `SevenSegment` entre os dígitos, `Knob`, `OptionGroup` e `SlideItem` pelo teclado, `on_remove` no `Uploader`. As cores das peças e dos controles de mídia podem vir do tema (`conveyor_belt`, `record` e outras). Testes em `choices_and_gauges`.
+     *Esperado:* um `SevenSegment` com `text` igual a `12:30` e 4 dígitos mostra a hora inteira.
+
+586. **Layouts e menus** (31/12). `Splitter` que recolhe, abas que fecham e mudam de lugar, `overflow` na `ToolBar`, gaveta e folhas com `modal` e `animated`, `ScrollBox` nos dois eixos, `bidi_mode`, `max_items` na `BottomNavigation`, itens exclusivos no menu. O Alt sozinho abre o menu principal, e o submenu espera o mouse na diagonal. Testes em `layouts_and_menus`.
+     *Esperado:* ligar `closable` num `TabItem` mostra o ×, e `modal` na gaveta escurece o fundo.
+
+587. **Navegação e avisos** (31/12). `SpeedDial` pelo teclado e para os quatro lados (o clique no nome da ação vale também no controle estreito), menu da janela na `TitleBar`, `Timeline` que rola, `max_visible` no `ToastStack`, `on_error` no `Svg`, `on_move` com `x` e `y` no `Joystick`. Testes em `visuals_features`.
+     *Esperado:* com o `SpeedDial` em foco, Enter abre, as setas escolhem e Esc fecha.
+
+588. **Gráficos e desenho** (31/12). Desfazer no `NodeGraph`, zoom com Ctrl+roda no `PaintCanvas`, aviso de sem conexão no `MapView`, `on_finish` nas animações. Com 100 mil valores, a barra foi de 333 para 22 ms por quadro e a pizza de 1.640 para 20. O desfazer de 20 traços numa imagem 4K foi de 663 para 2,5 MB. Testes em `bi_and_trader` e nos vizinhos.
+     *Esperado:* no `NodeGraph`, apagar um cabo e apertar Ctrl+Z traz ele de volta.
+
+589. **A grade e o navegador de dados** (31/12). Ctrl+C copia o bloco para uma planilha e Ctrl+V cola; Shift+setas seleciona células. O `DataNavigator` tem o botão de atualizar, `visible_buttons` e `hints`. O `DBImage` com `editable` troca a imagem. O erro do `post` aparece no campo ligado. No relatório, `[valor * qtd : #,##0.00]`. Testes em `data_gaps`, no `aylis-dbcontrols`.
+     *Esperado:* selecionar um bloco na grade, Ctrl+C e colar no Excel mantém linhas e colunas.
+
+590. **Diálogos e serviços do sistema** (31/12). `default_ext` no `SaveDialog`, `execute` pelo nome nos diálogos, `queue_while_connecting` no `WebSocketClient`, o `Analytics` gravado em segundo plano. Testes nos arquivos de cada um.
+     *Esperado:* um `SaveDialog` com `default_ext` igual a `csv` grava `relatorio` como `relatorio.csv`.
+
+591. **Dispositivos e provedores** (31/12). `permission` no `Location`, o motivo no `on_error` do `HunspellSpellChecker`, `on_device_change` no `Gamepad`, aviso quando o provedor é de outro assunto e quando o endereço do mapa está incompleto. Testes em `device_reports` e `provider_problems`.
+     *Esperado:* ligar um `CsvProvider` num `Barcode` mostra o aviso na barra de status.
+
+592. **O teclado do Android** (31/12). A sugestão escolhida com o cursor no meio da palavra chega ao campo, e o teclado acompanha a seleção feita por fora dele. Conferido no emulador com o Gboard. Testes em `ime_text`.
+     *Esperado:* digitar `abc wrld`, levar o cursor ao meio de `wrld` e tocar em `world`: a palavra é trocada.
+
+593. **macOS e iPhone** (31/12). No macOS: `keep_awake`, `window_opacity`, o `dockable` arrastado, compartilhar e o `MediaSession`. No iPhone, só compilado: `SystemCall` pelo CallKit, `WakeAppAction` na tela bloqueada, o texto da rede local e escolher o aparelho no Executar. O que falta conferir está em `docs/testes-em-dispositivos.md`.
+     *Esperado:* no Mac, um app com `MediaSession` aparece nos controles de mídia do sistema.
+
+594. **Ferramentas e publicação** (31/12). Trocar o Aylis de um projeto não quebra mais a compilação; `publish --container` compila num Ubuntu 22.04; `aylis-tool skia-static` monta o Skia sem a DLL do Visual C++; o Flatpak usa o runtime 26.08; o Parar grava a cobertura; duas exceções de segurança saíram do `deny.toml`. Testes em `sdk_change`, `linux_container` e `skia_static`.
+     *Esperado:* abrir o mesmo projeto pela IDE instalada e depois pela do repositório: compila nas duas.
+
+595. **Leitores de documento e a documentação** (31/12). `HayroPdf`, `CalamineSheets` e `OfficeText` aparecem sempre na paleta, e o projeto liga o motor quando usa um deles. O `DataModule` ganhou página, os eventos ganharam o "Quando", e a documentação inteira está nos 12 idiomas. A dica da propriedade no Object Inspector mostra a faixa aceita. Testes em `document_readers` e `docs_fresh`.
+     *Esperado:* parar o mouse em `max_zoom` no Object Inspector mostra a faixa.
+
+596. **A `WheelPicker` e a `CommandPalette` nascem vazias** (31/12). Os meses e os cinco comandos eram o valor padrão e apareciam em português no app de quem esquecia de preencher. Agora o exemplo só entra ao pôr a peça no form, no idioma da IDE, e fica gravado nele. Muda o padrão: o form que contava com eles sem escrever precisa do `items`. Testes em `text_and_dates_gaps` e no `document` da IDE.
+     *Esperado:* com a IDE em inglês, a `WheelPicker` posta no form mostra os meses em inglês.
+
+597. **Os pacotes do Linux abertos de verdade** (31/12, Ubuntu 26.04). O AppImage de um projeto sem ícone não era gerado: leva um ícone padrão. O Flatpak não deixa mais a pasta `.flatpak-builder` onde foi chamado. No GNOME pelo Wayland, a janela nascia 35 pontos mais baixa e cortava a última linha do form. Teste em `app_linux`; a janela foi conferida na tela.
+     *Esperado:* no GNOME, a Calculadora abre com a última fileira de botões inteira.
+
+598. **Duas correções na IDE e no `aylis-tool`** (31/12). O texto de "Confiar neste projeto?" saía cortado ao abrir a IDE pelo duplo clique no projeto. E o servidor do `adb`, que o Android deixa rodando, segurava a saída do `aylis-tool`: um comando com a saída lida por outro programa (uma CI) não terminava.
+     *Esperado:* o duplo clique num `.aylisproj` novo mostra a pergunta inteira.
+
+599. **O Skia montado pelo Aylis vem do GitHub** (31/12). O do Windows sem a DLL do Visual C++ e o do Android de 32 bits são baixados da release do `aylis-tool`; a pasta do Drive ficou como reserva. Teste `what_aylis_builds_comes_from_the_aylis_mirror`.
+     *Esperado:* noutra máquina, publicar para Android com `armeabi-v7a` baixa o Skia do GitHub.
+
+600. **O Firebird e o Oracle no `Database`** (31/12). `FirebirdDriver` e `OracleDriver`, com as tabelas prontas da API e as migrações. Testados no Firebird 5.0.5 e no Oracle 26ai Free: tipos, transações, deadlock, pool, conexão derrubada, usuário na trigger e erros. O Firebird não pede nada instalado; o Oracle pede o Instant Client no servidor. Somam ao executável 0,79 MB e 0,46 MB. Limites em `docs/api.md`; testes em `databases`, no `aylis-db`.
+     *Esperado:* uma API com o `Database` ligado a um `FirebirdDriver` lê e grava uma tabela pelo `ApiTable`.

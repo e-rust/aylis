@@ -69,16 +69,17 @@ float4 ps_main(float4 pos : SV_Position) : SV_Target {
 }
 "#;
 
-fn compile(entry: windows::core::PCSTR, target: windows::core::PCSTR) -> Option<Vec<u8>> {
+/// Compila uma entrada de um shader do crate.
+pub(crate) fn compile(source: &str, entry: windows::core::PCSTR, target: windows::core::PCSTR) -> Option<Vec<u8>> {
     let mut code = None;
     let mut errors = None;
     // SAFETY: o texto e os ponteiros de saída vivem até a volta; o blob devolvido é lido pelo
     // tamanho que ele mesmo informa.
     unsafe {
-        if D3DCompile(SOURCE.as_ptr().cast(), SOURCE.len(), s!("grade.hlsl"), None, None, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mut code, Some(&mut errors)).is_err() {
+        if D3DCompile(source.as_ptr().cast(), source.len(), s!("aylis-media.hlsl"), None, None, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &mut code, Some(&mut errors)).is_err() {
             if let Some(e) = errors {
                 let text = std::slice::from_raw_parts(e.GetBufferPointer() as *const u8, e.GetBufferSize());
-                eprintln!("aylis-media: o shader da correção de cor não compilou: {}", String::from_utf8_lossy(text));
+                eprintln!("aylis-media: um shader do vídeo não compilou: {}", String::from_utf8_lossy(text));
             }
             return None;
         }
@@ -89,7 +90,7 @@ fn compile(entry: windows::core::PCSTR, target: windows::core::PCSTR) -> Option<
 
 fn bytecode() -> Option<&'static (Vec<u8>, Vec<u8>)> {
     static CODE: OnceLock<Option<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
-    CODE.get_or_init(|| Some((compile(s!("vs_main"), s!("vs_4_0"))?, compile(s!("ps_main"), s!("ps_4_0"))?))).as_ref()
+    CODE.get_or_init(|| Some((compile(SOURCE, s!("vs_main"), s!("vs_4_0"))?, compile(SOURCE, s!("ps_main"), s!("ps_4_0"))?))).as_ref()
 }
 
 fn fail() -> String {

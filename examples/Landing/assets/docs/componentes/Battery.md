@@ -12,11 +12,21 @@ A bateria: `level` (0 a 100) e `charging`. Sempre medindo (a cada `interval`, 5 
 |---|---|---|---|
 | `interval` | Intervalo | número | De quanto em quanto tempo lê a bateria, em segundos. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `level` | número | A carga, de 0 a 100. |
+| `charging` | lógico | Está na tomada, carregando. |
+| `available` | lógico | O aparelho tem o sensor e ele está medindo; falso, os valores ficam em zero. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_change` | a carga (`level`) ou o `charging` mudou | — |  |
 
 ## Em código
 
@@ -31,8 +41,10 @@ E o handler, um método do form (`self.Battery1` já é um `Battery`):
 ```rust
 impl FrmPrincipal {
     pub fn battery1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Battery1.interval(ui);
-        self.Battery1.set_interval(ui, atual + 10.0);
+        let level = self.Battery1.level(ui);
+        let charging = self.Battery1.charging(ui);
+        let available = self.Battery1.available(ui);
+        println!("level: {level}, charging: {charging}, available: {available}");
     }
 }
 ```

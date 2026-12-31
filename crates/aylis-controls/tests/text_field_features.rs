@@ -161,7 +161,7 @@ fn highlights_use_the_theme_style_and_highlight_words_mark_whole_words() {
     ui.set_focus(form);
     let yellow = ui.theme().color("warning").with_opacity(0.35);
     // Sem o estilo no tema: o amarelo de sempre, nas palavras inteiras.
-    ui.set_prop(memo, "highlight_words", "gato").unwrap();
+    ui.set_prop(memo, "highlight_words", r#"["gato"]"#).unwrap();
     let marks = paint(&mut ui, form).fills.iter().filter(|(_, c)| *c == yellow).count();
     assert_eq!(marks, 2, "\"gatoX\" não é a palavra inteira");
     // O `set_highlights` e a leitura pelo nome.

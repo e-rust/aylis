@@ -21,14 +21,23 @@ Abre o app por cima da tela bloqueada e acende a tela, tocando, como uma chamada
 | `call_style` | Estilo de chamada | lógico | Android 12+: a notificação no estilo de chamada, com os botões `answer` e `reject`/`decline` em destaque. |
 | `turn_screen_on` | Acender a tela | lógico | Acende a tela ao disparar. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `data` | texto | Os dados com que a ação rodou por último, em JSON. |
+| `running` | lógico | A ação espera a resposta (tocando). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_open` | — | — |  |
-| `on_button` | — | — |  |
-| `on_timeout` | — | — |  |
-| `on_error` | — | — |  |
+| `on_open` | o app abriu pela ação, com os dados | Ao abrir |  |
+| `on_button` | um botão da notificação foi tocado, com o id dele | — |  |
+| `on_timeout` | o `timeout` acabou sem resposta, com os dados | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -42,9 +51,8 @@ E o handler, um método do form (`self.WakeAppAction1` já é um `WakeAppAction`
 
 ```rust
 impl FrmPrincipal {
-    pub fn wake_app_action1_open(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WakeAppAction1.title(ui);
-        self.WakeAppAction1.set_title(ui, format!("{atual}!"));
+    pub fn wake_app_action1_open(&mut self, _ui: &mut Ui, _sender: crate::generated::WakeAppAction, valor: String) {
+        println!("{valor}");
     }
 }
 ```

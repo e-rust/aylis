@@ -24,8 +24,8 @@ E o handler, um método do form (`self.MlKitProvider1` já é um `MlKitProvider`
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.MlKitProvider1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("MlKitProvider1: on_show");
     }
 }
 ```

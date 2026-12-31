@@ -6,7 +6,7 @@ Os componentes da categoria Machine Learning leem códigos, acham rostos e objet
 
 | Componente | O que faz | ML Kit |
 |---|---|---|
-| `BarcodeScanner` | lê códigos de barras e QR Code numa imagem | Android e iPhone |
+| `BarcodeScanner` | lê códigos de barras e QR Code numa imagem | Android e iPhone; nos outros sistemas, em Rust |
 | `TextRecognizer` | lê o texto de uma imagem | Android e iPhone (`MlKitOcr`) |
 | `FaceDetector` | acha rostos, com olhos, boca, contorno e sorriso | Android e iPhone |
 | `ImageLabeler` | diz o que aparece na imagem | Android e iPhone |
@@ -59,6 +59,20 @@ pub fn trd_frase_translated(&mut self, _ui: &mut Ui, _sender: ComponentId, args:
 - `cancel` desiste de um pedido: nenhum evento dele chega mais.
 - As posições vêm em pixels da imagem lida.
 - O `Translator`, o `InkRecognizer` e o `EntityExtractor` baixam um modelo por língua no primeiro uso. `check_model`, `download_model`, `delete_model` e `models` cuidam deles, e o `on_progress` diz quanto já baixou.
+
+## Códigos de barras em qualquer sistema
+
+No Windows, no Linux, no macOS e no navegador, o `BarcodeScanner` lê com uma biblioteca em Rust, dentro do
+app. Não há nada a configurar. Para usar a mesma leitura no Android e no iPhone, sem o ML Kit, ponha um
+`RxingProvider` no form e ligue-o em `provider`. Vale para o app que não pode mandar medidas de uso ao
+Google.
+
+O ML Kit lê melhor o código torto, borrado ou com pouca luz. A leitura em Rust pede o código mais de frente
+e com foco.
+
+Diga em `formats` só os formatos que o app espera. Num quadro de 1280×720, procurar todos leva de 0,2 a
+0,4 segundo num computador; procurar só o QR Code ou só o EAN-13, cerca de 0,1 segundo. O leitor acrescenta
+1,4 MB ao app.
 
 ## Ao vivo, pela câmera
 

@@ -5,39 +5,13 @@
 
 use std::sync::Arc;
 
-use aylis_core::Component;
-use aylis_core::providers::{DocumentError, PageChar, PagedDocument, PagedDocumentProvider, PagedEvents, PagedOpener, PagedOptions, Provided, RasterPage};
+use aylis_core::providers::{DocumentError, PageChar, PagedDocument, PagedEvents, PagedOptions, RasterPage};
 #[cfg(not(target_arch = "wasm32"))]
 use aylis_core::providers::PagedEvent;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::{PixmapSettings, RenderCache, RenderSettings};
-
-/// O PDF pelo `hayro`, como componente: o provedor paginado padrão do `DocViewer` (sem
-/// provedor ligado, o visualizador já usa este).
-#[derive(Default)]
-pub struct HayroPdf;
-
-impl Component for HayroPdf {
-    fn class_name(&self) -> &'static str {
-        "HayroPdf"
-    }
-
-    fn provided(&self) -> Option<Provided<'_>> {
-        Some(Provided::PagedDocument(self))
-    }
-}
-
-impl PagedDocumentProvider for HayroPdf {
-    fn extensions(&self) -> Vec<String> {
-        vec!["pdf".into()]
-    }
-
-    fn opener(&self) -> PagedOpener {
-        Arc::new(open)
-    }
-}
 
 fn load(bytes: Arc<Vec<u8>>) -> Result<Pdf, DocumentError> {
     Pdf::new(bytes).map_err(|e| match e {
@@ -74,7 +48,7 @@ pub fn render_page(pdf: &Pdf, index: usize, scale: f32, max_pixels: f32) -> Opti
 
 /// Abre o PDF: lido e medido aqui (fora da thread da tela, quando o componente lê em segundo
 /// plano); a thread de rasterização usa o mesmo documento.
-fn open(bytes: Arc<Vec<u8>>, options: &PagedOptions, events: PagedEvents) -> Result<Box<dyn PagedDocument>, DocumentError> {
+pub(super) fn open(bytes: Arc<Vec<u8>>, options: &PagedOptions, events: PagedEvents) -> Result<Box<dyn PagedDocument>, DocumentError> {
     let pdf = Arc::new(load(bytes)?);
     let sizes = pdf.pages().iter().map(|p| p.render_dimensions()).collect();
     let max_pixels = options.max_pixels;

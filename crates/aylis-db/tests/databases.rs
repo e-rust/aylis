@@ -1,6 +1,6 @@
 //! A mesma bateria em cada banco: os valores, os erros, as transações, o pool e as triggers.
 
-#![cfg(all(feature = "postgres", feature = "mysql", feature = "sqlserver"))]
+#![cfg(all(feature = "postgres", feature = "mysql", feature = "sqlserver", feature = "firebird", feature = "oracle"))]
 
 mod support;
 
@@ -29,6 +29,8 @@ fn every_value_goes_and_comes_back() {
             "create table t_values (id int primary key, b boolean, i bigint, d decimal(38,10), f double precision, s text, x bytea, dt date, tm time(6), ts timestamp(6), j json)",
             "create table t_values (id int primary key, b boolean, i bigint, d decimal(38,10), f double, s longtext character set utf8mb4, x longblob, dt date, tm time(6), ts datetime(6), j json)",
             "create table t_values (id int primary key, b bit, i bigint, d decimal(38,10), f float, s nvarchar(max), x varbinary(max), dt date, tm time(6), ts datetime2(6), j nvarchar(max))",
+            "create table t_values (id int primary key, b boolean, i bigint, d decimal(38,10), f double precision, s blob sub_type text, x blob, dt date, tm time, ts timestamp, j blob sub_type text)",
+            "create table t_values (id int primary key, b boolean, i number(19), d number(38,10), f binary_double, s clob, x blob, dt date, tm interval day to second(6), ts timestamp(6), j clob)",
         ))
         .unwrap();
         let insert = "insert into t_values (id, b, i, d, f, s, x, dt, tm, ts, j) values (:id, :b, :i, :d, :f, :s, :x, :dt, :tm, :ts, :j)";
@@ -49,7 +51,8 @@ fn every_value_goes_and_comes_back() {
             assert_eq!(db.execute(insert, &[("id", id), ("b", b), ("i", i), ("d", d), ("f", f), ("s", s), ("x", x), ("dt", dt), ("tm", tm), ("ts", &ts), ("j", &j)]).unwrap(), 1);
             let r = db.first("select * from t_values where id = :id", &[("id", id)]).unwrap().unwrap();
             assert_eq!((r.get::<bool>("b").unwrap(), r.get::<i64>("i").unwrap(), r.get::<f64>("f").unwrap()), (*b, *i, *f), "{bank:?} {id}");
-            assert!(r.get::<String>("s").unwrap() == *s && r.get::<Vec<u8>>("x").unwrap() == *x, "{bank:?} {id}");
+            // No Oracle, o texto vazio é nulo, e os bytes vazios voltam nulos.
+            assert!(r.get::<Option<String>>("s").unwrap().unwrap_or_default() == *s && r.get::<Option<Vec<u8>>>("x").unwrap().unwrap_or_default() == *x, "{bank:?} {id}");
             assert_eq!((r.get::<Date>("dt").unwrap(), r.get::<Time>("tm").unwrap(), r.get::<DateTime>("ts").unwrap()), (*dt, *tm, ts), "{bank:?} {id}");
             assert_eq!(*r.value("b").unwrap(), DbValue::Bool(*b), "{bank:?}");
             let DbValue::Decimal(got) = r.value("d").unwrap() else { panic!("{bank:?}: {:?}", r.value("d")) };
@@ -61,6 +64,10 @@ fn every_value_goes_and_comes_back() {
             assert_eq!(back, j, "{bank:?}");
         }
         assert_eq!(db.value::<i64>("select count(*) from t_values", &[]).unwrap(), 4, "a tabela continua lá");
+
+        if bank == Oracle {
+            assert_eq!(db.value::<i64>("select dbms_lob.getlength(x) from t_values where id = 1", &[]).unwrap(), 0, "o que foi gravado é vazio, e não nulo");
+        }
 
         // Tudo nulo.
         let none: Option<i64> = None;
@@ -124,6 +131,25 @@ fn the_types_of_each_bank() {
             ("u", text("a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11")), ("m", dec("12.3000")), ("x", text("<a>1</a>")), ("v", text("é")), ("c", text("a  ")), ("h", DbValue::Time("10:20:30.5".into())), ("n", DbValue::Null),
         ],
     );
+    check(
+        Firebird,
+        "select cast(-1 as smallint) s, cast(0.1 as float) f, cast('x' as char(3)) c3, cast('é' as varchar(5)) v, cast(1234.5 as numeric(9,2)) n92, cast(12 as int128) i, cast('170141183460469231731687303715884105727' as int128) big, cast('1.10' as decfloat(34)) df,
+         timestamp '2026-12-16 10:20:30.1234' ts, timestamp '2026-12-16 10:20:30.5 -03:00' tz, time '10:20:30.0001' t, time '10:20:30 -03:00' ttz, date '2026-12-16' d, 1 = 1 ok, x'00ff' b, cast('txt' as blob sub_type text) bt, cast(x'01' as blob) bb, null nul, 1 \"Mista\" from rdb$database",
+        &[
+            ("s", int(-1)), ("f", DbValue::Float(0.1)), ("c3", text("x  ")), ("v", text("é")), ("n92", dec("1234.50")), ("i", int(12)), ("big", dec("170141183460469231731687303715884105727")), ("df", dec("1.10")),
+            ("ts", date("2026-12-16T10:20:30.1234")), ("tz", date("2026-12-16T13:20:30.5Z")), ("t", DbValue::Time("10:20:30.0001".into())), ("ttz", text("10:20:30-03:00")), ("d", DbValue::Date(Date::new(2026, 12, 16).unwrap())), ("ok", DbValue::Bool(true)),
+            ("b", DbValue::Bytes(vec![0, 255])), ("bt", text("txt")), ("bb", DbValue::Bytes(vec![1])), ("nul", DbValue::Null), ("Mista", int(1)),
+        ],
+    );
+    check(
+        Oracle,
+        "select cast(5 as number(3)) n3, cast(1234.5 as number(9,2)) n92, 1/4 q, 12345678901234567890123 big, cast(0.1 as binary_float) bf, cast(0.1 as binary_double) bd, cast(1.5 as float) f, cast('x' as char(3)) c3, n'é' nv, to_clob('longo') c, hextoraw('00ff') r, to_blob(hextoraw('01')) b,
+         to_date('2026-12-16T10:20:30') d, to_timestamp('2026-12-16T10:20:30.123456') ts, to_timestamp_tz('2026-12-16T10:20:30.5-03:00') tz, interval '-30:00:01' hour to second iv, interval '1-2' year to month ym, true ok, json_serialize(json('{\"a\":1}')) j, null nul, 1 \"Mista\" from dual",
+        &[
+            ("n3", int(5)), ("n92", dec("1234.50")), ("q", dec("0.25")), ("big", dec("12345678901234567890123")), ("bf", DbValue::Float(0.1)), ("bd", DbValue::Float(0.1)), ("f", DbValue::Float(1.5)), ("c3", text("x  ")), ("nv", text("é")), ("c", text("longo")), ("r", DbValue::Bytes(vec![0, 255])), ("b", DbValue::Bytes(vec![1])),
+            ("d", date("2026-12-16T10:20:30")), ("ts", date("2026-12-16T10:20:30.123456")), ("tz", date("2026-12-16T13:20:30.5Z")), ("iv", DbValue::Time("-30:00:01".into())), ("ym", text("+01-02")), ("ok", DbValue::Bool(true)), ("j", text("{\"a\":1}")), ("nul", DbValue::Null), ("Mista", int(1)),
+        ],
+    );
 }
 
 #[test]
@@ -172,7 +198,7 @@ fn a_parameter_of_another_type_is_converted() {
         assert_eq!(sum, 42, "{bank:?}");
         // O filtro opcional, com e sem valor.
         for (filter, count) in [(None, 1), (Some("7"), 1), (Some("8"), 0)] {
-            let n: i64 = db.value(bank.pick("select count(*) from t_convert where (:s::text is null or s = :s)", "select count(*) from t_convert where (:s is null or s = :s)", "select count(*) from t_convert where (:s is null or s = :s)"), &[("s", &filter)]).unwrap();
+            let n: i64 = db.value(bank.pick("select count(*) from t_convert where (:s::text is null or s = :s)", "select count(*) from t_convert where (:s is null or s = :s)", "select count(*) from t_convert where (:s is null or s = :s)", "select count(*) from t_convert where (:s is null or s = :s)", "select count(*) from t_convert where (:s is null or s = :s)"), &[("s", &filter)]).unwrap();
             assert_eq!(n, count, "{bank:?} {filter:?}");
         }
         db.script(&bank.drop_table("t_convert")).unwrap();
@@ -223,6 +249,8 @@ fn many_rows_one_at_a_time() {
             "select n from generate_series(1, 200000) n",
             "with recursive a(d) as (select 0 union all select d + 1 from a where d < 9) select 1 + a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d n from a, a b, a c, a e, a f union all select 100000 + 1 + a.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d n from a, a b, a c, a e, a f",
             "select top 200000 row_number() over (order by (select null)) n from sys.all_columns a cross join sys.all_columns b",
+            "with recursive a(d) as (select 0 from rdb$database union all select d + 1 from a where d < 9) select 1 + x.d + 10 * b.d + 100 * c.d + 1000 * e.d + 10000 * f.d + 100000 * g.d n from a x cross join a b cross join a c cross join a e cross join a f cross join a g where g.d < 2",
+            "select level n from dual connect by level <= 200000",
         );
         let (mut count, mut sum) = (0u64, 0i64);
         db.each(sql, &[], |r| {
@@ -239,14 +267,14 @@ fn many_rows_one_at_a_time() {
             Ok::<_, DbError>(seen < 10)
         })
         .unwrap();
-        assert_eq!((seen, db.value::<i64>("select 7", &[]).unwrap()), (10, 7), "{bank:?}");
+        assert_eq!((seen, db.value::<i64>(&bank.select("7"), &[]).unwrap()), (10, 7), "{bank:?}");
         // O erro de quem lê sai como está, e a conexão também continua boa.
         let e = db.each(sql, &[], |_| Err::<bool, _>(DbError::new(DbErrorKind::Other, "meu"))).unwrap_err();
-        assert_eq!((e.message.as_str(), db.value::<i64>("select 8", &[]).unwrap()), ("meu", 8), "{bank:?}");
+        assert_eq!((e.message.as_str(), db.value::<i64>(&bank.select("8"), &[]).unwrap()), ("meu", 8), "{bank:?}");
         // Ocupada lendo: diz o que fazer, e outra conexão serve.
         let mut inside = None;
-        db.each("select 1 a", &[], |_| {
-            inside = Some((db.query("select 2", &[]).unwrap_err().message, pool.connect()?.value::<i64>("select 3", &[])?));
+        db.each(&bank.select("1 a"), &[], |_| {
+            inside = Some((db.query(&bank.select("2"), &[]).unwrap_err().message, pool.connect()?.value::<i64>(&bank.select("3"), &[])?));
             Ok::<_, DbError>(true)
         })
         .unwrap();
@@ -265,7 +293,8 @@ fn each_error_has_its_kind() {
         for t in ["t_child", "t_parent"] {
             db.script(&bank.drop_table(t)).unwrap();
         }
-        db.script("create table t_parent (id int primary key, email varchar(30) not null unique, age int check (age >= 0))").unwrap();
+        // O `int` do Oracle tem 38 algarismos.
+        db.script(&format!("create table t_parent (id int primary key, email varchar(30) not null unique, age {} check (age >= 0))", if bank == Oracle { "number(9)" } else { "int" })).unwrap();
         db.script("create table t_child (id int primary key, parent int not null, foreign key (parent) references t_parent (id))").unwrap();
         db.execute("insert into t_parent values (1, 'ana@segredo.com', 20)", &[]).unwrap();
         db.execute("insert into t_child values (1, 1)", &[]).unwrap();
@@ -289,7 +318,7 @@ fn each_error_has_its_kind() {
             }
             assert_eq!(db.query(sql, &[]).unwrap_err().kind, kind, "{bank:?}");
             // A conexão continua boa.
-            assert_eq!(db.value::<i64>("select 1", &[]).unwrap(), 1, "{bank:?}");
+            assert_eq!(db.value::<i64>(&bank.select("1"), &[]).unwrap(), 1, "{bank:?}");
         }
         assert_eq!(db.value::<i64>("select count(*) from t_parent", &[]).unwrap(), 1, "{bank:?}");
         // Com o valor em parâmetro também.
@@ -312,7 +341,7 @@ fn an_error_in_the_middle_of_the_rows() {
         for s in ["1", "2", "x"] {
             db.execute("insert into t_mid values (:s)", &[("s", &s)]).unwrap();
         }
-        let result = db.query(bank.pick("select s::int from t_mid", "select json_extract(s, concat('$', if(s = 'x', '[', ''))) from t_mid", "select cast(s as int) n from t_mid"), &[]);
+        let result = db.query(bank.pick("select s::int from t_mid", "select json_extract(s, concat('$', if(s = 'x', '[', ''))) from t_mid", "select cast(s as int) n from t_mid", "select cast(s as int) n from t_mid", "select cast(s as int) n from t_mid"), &[]);
         // O MariaDB só avisa.
         assert!(result.is_err() || bank == MariaDb, "{bank:?}: {result:?}");
         assert_eq!(db.value::<i64>("select count(*) from t_mid", &[]).unwrap(), 3, "{bank:?}");
@@ -328,6 +357,8 @@ fn refusing_trigger(bank: Bank, table: &str) -> String {
         ),
         MySql | MariaDb => format!("create trigger {table}_tr before insert on {table} for each row begin if new.v < 0 then signal sqlstate '45000' set message_text = 'valor negativo'; end if; end"),
         SqlServer => format!("GO\ncreate trigger {table}_tr on {table} after insert as begin set nocount on; if exists (select 1 from inserted where v < 0) throw 50001, 'valor negativo', 1; end\nGO"),
+        Firebird => format!("recreate exception e_{table} 'outra'; create trigger {table}_tr for {table} before insert as begin if (new.v < 0) then exception e_{table} 'valor negativo'; end"),
+        Oracle => format!("create or replace trigger {table}_tr before insert on {table} for each row begin if :new.v < 0 then raise_application_error(-20001, 'valor negativo'); end if; end;"),
     }
 }
 
@@ -351,8 +382,8 @@ fn a_trigger_refuses_with_its_own_message() {
         });
         let rows: Vec<(i64,)> = db.query_as("select v from t_refuse order by v", &[]).unwrap();
         match bank {
-            // O MySQL desfaz só o comando, e a transação segue inteira.
-            MySql | MariaDb => assert!(result.is_ok() && rows == [(1,), (2,), (3,)], "{bank:?}: {result:?} {rows:?}"),
+            // Estes desfazem só o comando, e a transação segue inteira.
+            MySql | MariaDb | Firebird | Oracle => assert!(result.is_ok() && rows == [(1,), (2,), (3,)], "{bank:?}: {result:?} {rows:?}"),
             _ => assert!(result.unwrap_err().kind == DbErrorKind::Raised && rows == [(1,)], "{bank:?}: {rows:?}"),
         }
         db.script(&bank.drop_table("t_refuse")).unwrap();
@@ -426,7 +457,7 @@ fn what_a_script_leaves_open_does_not_stay() {
         let db = pool.connect().unwrap();
         db.script(&bank.drop_table("t_left")).unwrap();
         db.script("create table t_left (id int)").unwrap();
-        db.script(bank.pick("begin; insert into t_left values (1)", "start transaction; insert into t_left values (1)", "begin transaction; insert into t_left values (1)")).unwrap();
+        db.script(bank.pick("begin; insert into t_left values (1)", "start transaction; insert into t_left values (1)", "begin transaction; insert into t_left values (1)", "set transaction; insert into t_left values (1)", "set transaction read write; insert into t_left values (1)")).unwrap();
         drop(db);
         let db = pool.connect().unwrap();
         assert_eq!(count(&db, "t_left"), 0, "{bank:?}");
@@ -523,7 +554,7 @@ fn the_trigger_knows_who_is_calling() {
             c.session_variables = aylis_core::texts(["app.user=@user", "app.company=@user.company", "app.origin=api"]);
         });
         let db = pool.connect().unwrap();
-        for t in ["t_audit", "t_data"] {
+        for t in ["t_data", "t_audit"] {
             db.script(&bank.drop_table(t)).unwrap();
         }
         db.script("create table t_data (id int primary key, v int)").unwrap();
@@ -531,6 +562,8 @@ fn the_trigger_knows_who_is_calling() {
         db.script(match bank {
             Postgres => "create or replace function t_data_audit() returns trigger language plpgsql as $$ begin insert into t_audit values (new.id, current_setting('app.user', true), current_setting('app.company', true), current_setting('app.origin', true)); return new; end $$; create trigger t_data_tr after insert or update on t_data for each row execute function t_data_audit()",
             MySql | MariaDb => "create trigger t_data_tr after insert on t_data for each row insert into t_audit values (new.id, @`app.user`, @app.company, @app.origin)",
+            Firebird => "create trigger t_data_tr for t_data after insert or update as begin insert into t_audit values (new.id, rdb$get_context('USER_SESSION', 'app.user'), rdb$get_context('USER_SESSION', 'app.company'), rdb$get_context('USER_SESSION', 'app.origin')); end",
+            Oracle => "create or replace trigger t_data_tr after insert or update on t_data for each row begin insert into t_audit values (:new.id, aylis_session.get_value('app.user'), aylis_session.get_value('app.company'), aylis_session.get_value('app.origin')); end;",
             SqlServer => "GO\ncreate trigger t_data_tr on t_data after insert, update as insert into t_audit select id, cast(session_context(N'app.user') as varchar(100)), cast(session_context(N'app.company') as varchar(100)), cast(session_context(N'app.origin') as varchar(100)) from inserted\nGO",
         })
         .unwrap();
@@ -559,12 +592,13 @@ fn the_trigger_knows_who_is_calling() {
             }
         });
         let db = pool.connect().unwrap();
-        let rows: Vec<(i64, String, String, String)> = db.query_as("select data_id, who, company, origin from t_audit order by data_id", &[]).unwrap();
+        let rows: Vec<(i64, Option<String>, String, String)> = db.query_as("select data_id, who, company, origin from t_audit order by data_id", &[]).unwrap();
         assert_eq!(rows.len(), 240, "{bank:?}");
         for (id, who, company, origin) in rows {
             let i = id / 100;
             let expected = if i % 10 == 0 { String::new() } else { format!("pessoa'{i}") };
-            assert_eq!((who, company, origin.as_str()), (expected, format!("empresa {}", i % 3), "api"), "{bank:?}");
+            // Para o Oracle, o texto vazio é nulo.
+            assert_eq!((who.unwrap_or_default(), company, origin.as_str()), (expected, format!("empresa {}", i % 3), "api"), "{bank:?}");
         }
         drop(db);
 
@@ -575,13 +609,13 @@ fn the_trigger_knows_who_is_calling() {
         });
         let ana = |n: &str| (n == "user").then(|| "ana".to_string());
         let db = one.connect_as("", ana).unwrap();
-        db.execute(bank.pick("select set_config('app.user', 'outro', false)", "set @app.user = 'outro'", "exec sp_set_session_context N'app.user', N'outro'"), &[]).unwrap();
+        db.execute(bank.pick("select set_config('app.user', 'outro', false)", "set @app.user = 'outro'", "exec sp_set_session_context N'app.user', N'outro'", "select rdb$set_context('USER_SESSION', 'app.user', 'outro') from rdb$database", "begin aylis_session.set_value('app.user', 'outro'); end;"), &[]).unwrap();
         drop(db);
-        let read = bank.pick("select current_setting('app.user', true)", "select cast(@app.user as char)", "select cast(session_context(N'app.user') as varchar(100))");
+        let read = bank.pick("select current_setting('app.user', true)", "select cast(@app.user as char)", "select cast(session_context(N'app.user') as varchar(100))", "select rdb$get_context('USER_SESSION', 'app.user') from rdb$database", "select aylis_session.get_value('app.user') from dual");
         assert_eq!(one.connect_as("", ana).unwrap().value::<String>(read, &[]).unwrap(), "ana", "{bank:?}");
-        assert_eq!(one.connect().unwrap().value::<String>(read, &[]).unwrap(), "", "{bank:?}: sem ninguém");
+        assert_eq!(one.connect().unwrap().value::<Option<String>>(read, &[]).unwrap().unwrap_or_default(), "", "{bank:?}: sem ninguém");
         let db = one.connect().unwrap();
-        for t in ["t_audit", "t_data"] {
+        for t in ["t_data", "t_audit"] {
             db.script(&bank.drop_table(t)).unwrap();
         }
     });
@@ -604,7 +638,7 @@ fn the_pool_never_passes_its_size() {
                     for _ in 0..20 {
                         let db = pool.connect().unwrap();
                         most.fetch_max(now.fetch_add(1, SeqCst) + 1, SeqCst);
-                        assert_eq!(db.value::<i64>("select 1", &[]).unwrap(), 1);
+                        assert_eq!(db.value::<i64>(&bank.select("1"), &[]).unwrap(), 1);
                         now.fetch_sub(1, SeqCst);
                     }
                 });
@@ -683,7 +717,7 @@ fn the_idle_and_the_old_close() {
         });
         let db = pool.connect().unwrap();
         std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(db.value::<i64>("select 1", &[]).unwrap(), 1, "{bank:?}: em uso, não fecha");
+        assert_eq!(db.value::<i64>(&bank.select("1"), &[]).unwrap(), 1, "{bank:?}: em uso, não fecha");
         drop(db);
         assert_eq!(pool.stats().open, 0, "{bank:?}");
         drop(pool.connect().unwrap());
@@ -696,32 +730,37 @@ fn the_idle_and_the_old_close() {
 fn kill(bank: Bank, db: &aylis_db::Db, victim: i64) {
     let sql = match bank {
         Postgres => format!("select pg_terminate_backend({victim})"),
-        _ => format!("kill {victim}"),
+        MySql | MariaDb | SqlServer => format!("kill {victim}"),
+        Firebird => format!("delete from mon$attachments where mon$attachment_id = {victim}"),
+        // O número da conexão são dois, juntos no `KILL_ID`.
+        Oracle => format!("alter system kill session '{},{}' immediate", victim / 1_000_000, victim % 1_000_000),
     };
-    db.script(&sql).unwrap();
+    let done = db.script(&sql);
+    // O Oracle pode responder que ela vai cair daqui a pouco (ORA-00031).
+    assert!(done.is_ok() || bank == Oracle, "{bank:?}: {done:?}");
 }
 
 #[test]
 fn a_connection_that_fell_is_replaced() {
     each_bank(|bank, pool| {
-        let id = bank.pick("select pg_backend_pid()", "select connection_id()", "select cast(@@spid as int)");
+        let id = bank.pick("select pg_backend_pid()", "select connection_id()", "select cast(@@spid as int)", "select current_connection from rdb$database", "select sid * 1000000 + serial# from v$session where sid = sys_context('userenv', 'sid')");
         let killer = pool.connect().unwrap();
         // Caiu em uso: o erro diz que foi a conexão, e a próxima é nova.
         let db = pool.connect().unwrap();
         kill(bank, &killer, db.value(id, &[]).unwrap());
         std::thread::sleep(Duration::from_millis(300));
-        let e = db.query("select 1", &[]).unwrap_err();
+        let e = db.query(&bank.select("1"), &[]).unwrap_err();
         assert_eq!(e.kind, DbErrorKind::Connection, "{bank:?}: {e}");
         drop(db);
-        assert_eq!(pool.connect().unwrap().value::<i64>("select 2", &[]).unwrap(), 2, "{bank:?}");
+        assert_eq!(pool.connect().unwrap().value::<i64>(&bank.select("2"), &[]).unwrap(), 2, "{bank:?}");
         // Caiu no meio da transação: ela não segue numa conexão nova.
         let db = pool.connect().unwrap();
         let mut after = None;
         let r: Done = db.transaction(|db| {
             kill(bank, &killer, db.value(id, &[])?);
             std::thread::sleep(Duration::from_millis(300));
-            let _ = db.query("select 1", &[]);
-            after = Some(db.query("select 1", &[]).is_err());
+            let _ = db.query(&bank.select("1"), &[]);
+            after = Some(db.query(&bank.select("1"), &[]).is_err());
             Ok(())
         });
         assert!(r.unwrap_err().kind == DbErrorKind::Connection && after == Some(true), "{bank:?}");
@@ -732,7 +771,7 @@ fn a_connection_that_fell_is_replaced() {
         drop(db);
         kill(bank, &killer, victim);
         std::thread::sleep(Duration::from_millis(300));
-        let worked = (0..2).filter(|_| pool.connect().and_then(|db| db.value::<i64>("select 1", &[])).is_ok()).count();
+        let worked = (0..2).filter(|_| pool.connect().and_then(|db| db.value::<i64>(&bank.select("1"), &[])).is_ok()).count();
         assert!(worked >= 1, "{bank:?}");
         // Parada há mais tempo, é conferida antes: nem o primeiro uso falha.
         let db = pool.connect().unwrap();
@@ -740,7 +779,7 @@ fn a_connection_that_fell_is_replaced() {
         drop(db);
         kill(bank, &killer, victim);
         std::thread::sleep(Duration::from_millis(5300));
-        assert_eq!(pool.connect().unwrap().value::<i64>("select 3", &[]).unwrap(), 3, "{bank:?}");
+        assert_eq!(pool.connect().unwrap().value::<i64>(&bank.select("3"), &[]).unwrap(), 3, "{bank:?}");
     });
 }
 
@@ -791,7 +830,8 @@ fn a_slow_command_is_stopped() {
         drop(db);
         // Um comando que grava, parado, não termina depois.
         let db = pool.connect().unwrap();
-        let sql = bank.pick("update t_slow set v = 1 where id = 1 and pg_sleep(4) is not null", "update t_slow set v = sleep(4) + 1 where id = 1", "waitfor delay '00:00:04'; update t_slow set v = 1 where id = 1");
+        let heavy = format!("update t_slow set v = 1 where id = 1 and (select count(*) from {HEAVY}) > 0");
+        let sql = bank.pick("update t_slow set v = 1 where id = 1 and pg_sleep(4) is not null", "update t_slow set v = sleep(4) + 1 where id = 1", "waitfor delay '00:00:04'; update t_slow set v = 1 where id = 1", &heavy, "begin dbms_session.sleep(4); update t_slow set v = 1 where id = 1; end;");
         let r = db.transaction(|db| db.execute(sql, &[]));
         assert!(r.as_ref().is_err_and(|e| e.kind == DbErrorKind::Timeout), "{bank:?}: {r:?}");
         drop(db);
@@ -850,10 +890,10 @@ fn the_new_key_of_an_insert() {
     each_bank(|bank, pool| {
         let db = pool.connect().unwrap();
         db.script(&bank.drop_table("t_key")).unwrap();
-        db.script(bank.pick("create table t_key (id serial primary key, n varchar(10))", "create table t_key (id int auto_increment primary key, n varchar(10))", "create table t_key (id int identity primary key, n varchar(10))")).unwrap();
+        db.script(bank.pick("create table t_key (id serial primary key, n varchar(10))", "create table t_key (id int auto_increment primary key, n varchar(10))", "create table t_key (id int identity primary key, n varchar(10))", "create table t_key (id int generated by default as identity primary key, n varchar(10))", "create table t_key (id int generated by default as identity primary key, n varchar(10))")).unwrap();
         for expected in 1..=3 {
             let id: i64 = match bank {
-                Postgres | MariaDb => db.value("insert into t_key (n) values (:n) returning id", &[("n", &"a")]).unwrap(),
+                Postgres | MariaDb | Firebird | Oracle => db.value("insert into t_key (n) values (:n) returning id", &[("n", &"a")]).unwrap(),
                 SqlServer => db.value("insert into t_key (n) output inserted.id values (:n)", &[("n", &"a")]).unwrap(),
                 MySql => {
                     db.execute("insert into t_key (n) values (:n)", &[("n", &"a")]).unwrap();
@@ -887,14 +927,32 @@ fn procedures_and_temporary_tables() {
                 assert_eq!(db.value::<i64>("exec p_double :n", &[("n", &21)]).unwrap(), 42);
                 db.script("drop procedure p_double").unwrap();
             }
+            Firebird => {
+                db.script("create or alter procedure p_double (n int) returns (d int) as begin d = n * 2; suspend; d = 0; suspend; end").unwrap();
+                assert_eq!(db.value::<i64>("select d from p_double(:n)", &[("n", &21)]).unwrap(), 42);
+                assert_eq!(db.value::<i64>("execute procedure p_double(:n)", &[("n", &21)]).unwrap(), 42);
+                db.script("drop procedure p_double").unwrap();
+            }
+            Oracle => {
+                db.script("create or replace procedure p_double(n int) as c sys_refcursor; begin open c for select n * 2 as d from dual; dbms_sql.return_result(c); end;\n/\n").unwrap();
+                assert_eq!(db.value::<i64>("begin p_double(:n); end;", &[("n", &21)]).unwrap(), 42);
+                let e = db.script("create or replace procedure p_double as begin nada; end;").unwrap_err();
+                assert!(e.message.contains("P_DOUBLE") && e.message.contains("NADA"), "{e}");
+                db.script("drop procedure p_double").unwrap();
+            }
         }
-        assert_eq!(db.value::<i64>("select 5", &[]).unwrap(), 5, "{bank:?}");
-        let name = bank.pick("tmp_x", "tmp_x", "#tmp_x");
-        db.execute(&bank.pick("create temporary table X (id int)", "create temporary table X (id int)", "create table X (id int)").replace('X', name), &[]).unwrap();
-        assert_eq!(db.execute(&format!("insert into {name} values (1), (2)"), &[]).unwrap(), 2, "{bank:?}");
+        assert_eq!(db.value::<i64>(&bank.select("5"), &[]).unwrap(), 5, "{bank:?}");
+        let name = bank.pick("tmp_x", "tmp_x", "#tmp_x", "tmp_x", "tmp_x");
+        if matches!(bank, Firebird | Oracle) {
+            db.script(&bank.drop_table(name)).unwrap();
+        }
+        db.execute(&bank.pick("create temporary table X (id int)", "create temporary table X (id int)", "create table X (id int)", "create global temporary table X (id int) on commit preserve rows", "create global temporary table X (id int) on commit preserve rows").replace('X', name), &[]).unwrap();
+        let two = if bank == Firebird { "select 1 from rdb$database union all select 2 from rdb$database" } else { "values (1), (2)" };
+        assert_eq!(db.execute(&format!("insert into {name} {two}"), &[]).unwrap(), 2, "{bank:?}");
         assert_eq!(db.execute(&format!("insert into {name} values (:a)"), &[("a", &3)]).unwrap(), 1, "{bank:?}");
         assert_eq!(db.query(&format!("select * from {name}"), &[]).unwrap().len(), 3, "{bank:?}");
-        db.script(&format!("drop table {name}")).unwrap();
+        // O Oracle não apaga uma temporária com linhas da própria conexão.
+        db.script(&format!("{}drop table {name}", if bank == Oracle { "truncate table tmp_x; " } else { "" })).unwrap();
     });
 }
 
@@ -908,12 +966,12 @@ fn everything_that_ran_is_measured() {
         let pool = aylis_db::pool(&mut ui, id).unwrap();
         let db = pool.connect_as("GET /itens", |_| None).unwrap();
         for i in 0..3 {
-            db.query("select 1 as a  -- comentário\n where 1 = :i", &[("i", &i)]).unwrap();
+            db.query(&format!("{} where 1 = :i", bank.select("1 as a  -- comentário\n")), &[("i", &i)]).unwrap();
         }
         let _ = db.execute("selec 'segredo'", &[]);
         let all = pool.statements();
         let of = |sql: &str| all.iter().find(|s| s.sql == sql).unwrap_or_else(|| panic!("{bank:?}: {all:?}")).clone();
-        let good = of("select ? as a where ? = :i");
+        let good = of(&format!("{} where ? = :i", bank.select("? as a")));
         assert_eq!((good.count, good.rows, good.errors, good.source.as_str(), good.database.as_str()), (3, 1, 0, "GET /itens", "db"), "{bank:?}");
         assert!(good.total_ms > 0.0 && good.max_ms <= good.total_ms);
         assert_eq!((of("selec ?").errors, pool.statements_since_last().len(), pool.statements_since_last().len()), (1, 2, 0), "{bank:?}");
@@ -928,7 +986,7 @@ fn migrations_run_once() {
     each_bank(|bank, pool| {
         let clean = |pool: &aylis_db::DbPool| {
             let db = pool.connect().unwrap();
-            for t in ["aylis_migrations", "t_mig", "t_mig2"] {
+            for t in ["aylis_migrations", "aylis_migrations_lock", "t_mig", "t_mig2"] {
                 db.script(&bank.drop_table(t)).unwrap();
             }
         };
@@ -952,7 +1010,7 @@ fn migrations_run_once() {
         let bad = [all[0], all[1], all[2], all[3], ("0004_d.sql", "update t_mig set nome = 'novo'; insert into t_mig values (1, 'r')")];
         assert!(pool.migrate(&of(&bad)).unwrap_err().message.contains("0004_d"), "{bank:?}");
         let name: String = pool.connect().unwrap().value("select nome from t_mig", &[]).unwrap();
-        if matches!(bank, MySql | MariaDb) {
+        if matches!(bank, MySql | MariaDb | Firebird | Oracle) {
             assert!(pool.migrate(&of(&bad)).unwrap_err().message.contains("parou no meio"), "{bank:?}");
         } else {
             assert!(name != "novo" && pool.migrate(&of(&all)).unwrap().is_empty(), "{bank:?}: {name}");
@@ -964,23 +1022,33 @@ fn migrations_run_once() {
 #[test]
 fn the_encryption() {
     for bank in banks() {
+        // O TLS do Oracle fica noutra porta: o banco do teste só tem a comum.
         let of = |tls| open(bank, |c| c.tls = tls).connect();
         assert!(of(DbTls::Off).is_ok(), "{bank:?}");
         let secure = match bank {
             Postgres => "select ssl from pg_stat_ssl where pid = pg_backend_pid()",
             MySql | MariaDb => "select variable_value <> '' from information_schema.session_status where variable_name = 'Ssl_cipher'",
             SqlServer => "select cast(case encrypt_option when 'TRUE' then 1 else 0 end as bit) from sys.dm_exec_connections where session_id = @@spid",
+            Firebird => "select rdb$get_context('SYSTEM', 'WIRE_ENCRYPTED') = 'TRUE' from rdb$database",
+            Oracle => "select sys_context('userenv', 'network_protocol') = 'tcps'",
         };
         let secure = if bank == MySql { "select variable_value <> '' from performance_schema.session_status where variable_name = 'Ssl_cipher'" } else { secure };
         match of(DbTls::Require) {
             Ok(db) => assert!(db.value::<bool>(secure, &[]).unwrap(), "{bank:?}"),
             // O PostgreSQL do teste pode estar sem certificado: pedir criptografia não pode cair para sem.
-            Err(e) => assert!(bank == Postgres && e.kind == DbErrorKind::Connection, "{bank:?}: {e}"),
+            Err(e) => assert!(matches!(bank, Postgres | Oracle) && e.kind == DbErrorKind::Connection, "{bank:?}: {e}"),
+        }
+        if bank == Firebird {
+            // Sem certificados: a chave nasce da senha, e um `ca_file` não teria o que conferir.
+            assert!(of(DbTls::Verify).unwrap().value::<bool>(secure, &[]).unwrap());
+            let e = open(bank, |c| c.ca_file = "ca.pem".into()).connect().map(drop).unwrap_err();
+            assert!(e.kind == DbErrorKind::Connection && e.message.contains("ca_file"), "{e}");
+            continue;
         }
         let e = of(DbTls::Verify).map(drop).unwrap_err();
         assert_eq!(e.kind, DbErrorKind::Connection, "{bank:?}: o certificado de teste não é de ninguém conhecido");
         // Com o de quem assinou (`AYLIS_TEST_CA`, um PEM que vale para 127.0.0.1), confere.
-        if let Ok(ca) = std::env::var("AYLIS_TEST_CA") {
+        if let Some(ca) = std::env::var("AYLIS_TEST_CA").ok().filter(|_| bank != Oracle) {
             let with = |file: String| {
                 open(bank, |c| {
                     c.tls = DbTls::Verify;
@@ -991,5 +1059,59 @@ fn the_encryption() {
             assert!(with(ca.clone()).unwrap_or_else(|e| panic!("{bank:?}: {e}")).value::<bool>(secure, &[]).unwrap(), "{bank:?}");
             assert_eq!(with(format!("{ca}.nada")).map(drop).unwrap_err().kind, DbErrorKind::Connection, "{bank:?}");
         }
+    }
+}
+
+/// O que um app manda sem pensar no banco: a data de um JSON, em texto, e o `returning` de várias colunas.
+#[test]
+fn firebird_and_oracle_take_what_the_others_take() {
+    for bank in banks().into_iter().filter(|b| matches!(b, Firebird | Oracle)) {
+        let db = open(bank, |_| {}).connect().unwrap();
+        db.script(&bank.drop_table("t_same")).unwrap();
+        db.script(bank.pick("", "", "", "create table t_same (id int generated by default as identity primary key, nome varchar(4000), ativo boolean, quando timestamp, dia date, hora time, n numeric(9,2) default 3, foto blob)", "create table t_same (id int generated by default as identity primary key, nome varchar2(4000), ativo number(1), quando timestamp, dia date, hora interval day to second, n number(9,2) default 3, foto blob not null)")).unwrap();
+        let long = "ç".repeat(2000);
+        let row = db
+            .first("insert into t_same (nome, ativo, quando, dia, hora, foto) values (:nome, :ativo, :quando, :dia, :hora, :foto) returning id, nome, quando, n, foto", &[("nome", &long), ("ativo", &true), ("quando", &"2026-12-16T10:20:30.5"), ("dia", &"2026-12-16"), ("hora", &DbValue::Time("10:20:30.123456".into())), ("foto", &vec![1u8; 5000])])
+            .unwrap()
+            .unwrap();
+        assert_eq!((row.columns().join(","), row.get::<i64>("id").unwrap(), row.get::<String>("nome").unwrap() == long), ("id,nome,quando,n,foto".into(), 1, true), "{bank:?}");
+        assert_eq!((row.value("id"), row.value("quando"), row.value("n")), (Some(&DbValue::Int(1)), Some(&DbValue::DateTime("2026-12-16T10:20:30.5".into())), Some(&DbValue::Decimal("3.00".into()))), "{bank:?}");
+        assert_eq!(row.get::<Vec<u8>>("foto").unwrap(), vec![1u8; 5000]);
+        let hour: DbValue = db.value("select hora from t_same", &[]).unwrap();
+        assert_eq!(hour, DbValue::Time(bank.pick("", "", "", "10:20:30.1234", "10:20:30.123456").into()), "{bank:?}");
+        for (field, value) in [("quando", "2026-12-16T10:20:30.500"), ("quando", "2026-12-16 10:20:30.5"), ("dia", "2026-12-16")] {
+            // O Oracle só lê o formato com o T, que é o do JSON.
+            if bank == Oracle && value.contains(' ') {
+                continue;
+            }
+            assert_eq!(db.value::<i64>(&format!("select count(*) from t_same where {field} = :v"), &[("v", &value)]).unwrap(), 1, "{bank:?} {field} {value}");
+        }
+        assert_eq!(db.query("update t_same set n = :n where ativo = :a returning n", &[("n", &DbValue::Decimal("7.5".into())), ("a", &true)]).unwrap()[0].value("n"), Some(&DbValue::Decimal("7.50".into())), "{bank:?}");
+        assert!(db.query("delete from t_same where id = 99 returning id", &[]).unwrap().is_empty(), "{bank:?}");
+        // Muitos comandos diferentes numa conexão só: os cursores fecham.
+        for i in 0..700 {
+            db.execute(&format!("update t_same set n = {i} where id = :id"), &[("id", &1)]).unwrap();
+        }
+        let e = db.execute("insert into t_same (nome, foto) values (:nome, :foto)", &[("nome", &"x".repeat(4001)), ("foto", &vec![1u8])]).unwrap_err();
+        assert_eq!(e.kind, DbErrorKind::Constraint, "{bank:?}: {e}");
+        db.script(&bank.drop_table("t_same")).unwrap();
+    }
+}
+
+/// Um servidor que aceita a ligação e nunca responde não prende quem conecta.
+#[test]
+fn a_server_that_never_answers() {
+    let mute = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    for bank in banks().into_iter().filter(|b| matches!(b, Firebird | Oracle)) {
+        let scheme = bank.pick("", "", "", "firebird", "oracle");
+        // SAFETY: o nome é lido só por este teste.
+        unsafe { std::env::set_var("AYLIS_TEST_MUTE", format!("{scheme}://a:b@127.0.0.1:{}/x", mute.local_addr().unwrap().port())) };
+        let began = Instant::now();
+        let pool = open(bank, |c| {
+            c.url_env = "AYLIS_TEST_MUTE".into();
+            c.connect_timeout = 1500;
+        });
+        let e = pool.connect().map(drop).unwrap_err();
+        assert!(e.kind == DbErrorKind::Connection && began.elapsed() < Duration::from_secs(8), "{bank:?}: {e} {:?}", began.elapsed());
     }
 }

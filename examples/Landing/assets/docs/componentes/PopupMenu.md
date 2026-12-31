@@ -76,7 +76,7 @@ Só as comuns.
 |---|---|---|---|
 | `on_popup` | — | — |  |
 | `on_item_click` | — | — |  |
-| `on_close` | o form fechou | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
 
 ## Em código
 
@@ -90,8 +90,8 @@ E o handler, um método do form (`self.PopupMenu1` já é um `PopupMenu`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn popup_menu1_popup(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.PopupMenu1;
+    pub fn popup_menu1_popup(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("PopupMenu1: on_popup");
     }
 }
 ```

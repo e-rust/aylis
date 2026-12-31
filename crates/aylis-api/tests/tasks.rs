@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aylis_api::{ApiContext, ApiError, ApiServer, register_task, set_state};
-use aylis_core::{PropValue, Ui};
+use aylis_core::Ui;
 use serde_json::{Value, json};
 use support::{new_ui, start};
 
@@ -119,7 +119,7 @@ fn refresh_reads_the_tasks_again_and_a_wrong_one_does_not_start() {
     ui.set_prop(api, "active", false).unwrap();
     ui.set_prop(tsk, "enabled", true).unwrap();
     ui.set_prop(tsk, "every", 0).unwrap();
-    ui.set_prop(tsk, "at", PropValue::String("3h".into())).unwrap();
+    ui.set_prop(tsk, "at", vec!["3h".to_string()]).unwrap();
     let error = start(&mut ui).unwrap_err();
     assert!(error.contains("dm.tskContar") && error.contains("3h"), "{error}");
 }

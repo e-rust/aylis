@@ -11,8 +11,8 @@ use aylis_core::{Align, ComponentId, PropValue, Ui};
 use aylis_project::Project;
 use aylis_tools::github_ci;
 
-use crate::app::Ids;
-use crate::dialogs::{self, combo, field};
+use crate::app::{Ids, refresh};
+use crate::dialogs::{self, combo, edit, field, text_of};
 use crate::state::Shared;
 use crate::widgets::{bar, caption, label, muted, tool};
 
@@ -73,9 +73,9 @@ fn open_url(ui: &mut Ui, error: ComponentId, url: &str) {
     }
 }
 
-pub fn open(ui: &mut Ui, state: &Shared, _ids: &Ids) {
+pub fn open(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let Some(project) = state.borrow().project.clone() else { return };
-    let d = dialogs::new_dialog(ui, "iPhone (GitHub)", 760.0, 900.0);
+    let d = dialogs::new_dialog(ui, "iPhone (GitHub)", 760.0, 1080.0);
     let error = d.error;
     let body = d.body;
 
@@ -289,6 +289,39 @@ pub fn open(ui: &mut Ui, state: &Shared, _ids: &Ids) {
         });
     }
 
-    // Nada a aplicar no OK: cada botão já faz o que diz.
-    dialogs::run(ui, d, |_| Ok(()), |_| {});
+    caption(ui, body, "SENHAS GUARDADAS");
+    let line = field(ui, body, "Domínios associados");
+    let domains = edit(ui, line, &project.publish.ios.associated_domains.join("; "));
+    let _ = ui.set_prop(domains, "placeholder", "webcredentials:empresa.com");
+    let l = label(ui, body, "O site do login: com ele, o iPhone oferece guardar a senha. O perfil precisa da capacidade Associated Domains, e o site, do arquivo apple-app-site-association.", Align::Top, 40.0);
+    let _ = ui.set_prop(l, "wrap", true);
+    muted(ui, l);
+
+    caption(ui, body, "REDE LOCAL");
+    let line = field(ui, body, "Texto da permissão");
+    let network = edit(ui, line, &project.publish.ios.local_network_usage);
+    let _ = ui.set_prop(network, "placeholder", "por que o app procura aparelhos na rede; vazio: o texto da Apple");
+
+    // O resto da tela já fez o que cada botão diz: no OK, só os domínios e o texto da rede.
+    let saved = project.publish.ios.clone();
+    let read = move |ui: &Ui| {
+        let associated_domains = text_of(ui, domains).split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+        let ios = aylis_project::IosOptions { associated_domains, local_network_usage: text_of(ui, network).trim().to_string(), ..saved.clone() };
+        ios.domains().map(|_| ios)
+    };
+    let (state, ids) = (state.clone(), *ids);
+    let check = read.clone();
+    dialogs::run(ui, d, move |ui| check(ui).map(|_| ()), move |ui| {
+        let Ok(ios) = read(ui) else { return };
+        let mut st = state.borrow_mut();
+        let Some(mut p) = st.project.clone().filter(|p| p.publish.ios != ios) else { return };
+        p.publish.ios = ios;
+        st.status = match p.save() {
+            Ok(()) => "Opções do iPhone salvas".into(),
+            Err(e) => format!("⚠ {e}"),
+        };
+        st.project = Some(p);
+        drop(st);
+        refresh(ui, &state, &ids);
+    });
 }

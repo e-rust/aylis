@@ -116,9 +116,8 @@ E o handler, um método do form (`self.Button1` já é um `Button`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn button1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Button1.text(ui);
-        self.Button1.set_text(ui, format!("{atual}!"));
+    pub fn button1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Button, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

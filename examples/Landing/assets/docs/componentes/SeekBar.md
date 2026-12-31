@@ -29,7 +29,7 @@ Barra de reprodução de mídia: posição, trecho já carregado (`buffered`), m
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
-| `on_seek` | — | — |  |
+| `on_seek` | o usuário soltou o arraste ou andou pelo teclado, com os segundos escolhidos: busque no player aqui | — |  |
 
 ## Em código
 
@@ -43,9 +43,8 @@ E o handler, um método do form (`self.SeekBar1` já é um `SeekBar`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn seek_bar1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SeekBar1.position(ui);
-        self.SeekBar1.set_position(ui, atual + 10.0);
+    pub fn seek_bar1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::SeekBar, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

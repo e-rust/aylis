@@ -91,9 +91,8 @@ E o handler, um método do form (`self.Clipboard1` já é um `Clipboard`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Clipboard1.tag(ui);
-        self.Clipboard1.set_tag(ui, atual + 1);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Clipboard1: on_show");
     }
 }
 ```

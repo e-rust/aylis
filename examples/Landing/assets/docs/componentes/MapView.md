@@ -13,6 +13,7 @@ Mapa interativo de blocos (como os mapas da web): arrastar, aproximar com a roda
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `dark_filter` | Filtro escuro | lógico | No tema escuro, os blocos invertidos com as cores de volta (desligado: como o servidor manda). |
+| `offline_notice` | Aviso de sem conexão | lógico | Avisa por cima do mapa quando os blocos não chegam (sem internet, o servidor fora do ar); some quando um deles chega. |
 
 ### Comportamento
 
@@ -36,7 +37,7 @@ Mapa interativo de blocos (como os mapas da web): arrastar, aproximar com a roda
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_move` | — | — |  |
+| `on_move` | — | Ao mover |  |
 | `on_map_click` | — | — |  |
 | `on_marker_drag` | — | — |  |
 | `on_marker_move` | — | — |  |
@@ -53,9 +54,8 @@ E o handler, um método do form (`self.MapView1` já é um `MapView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn map_view1_move(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.MapView1.latitude(ui);
-        self.MapView1.set_latitude(ui, atual + 10.0);
+    pub fn map_view1_move(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("MapView1: on_move");
     }
 }
 ```

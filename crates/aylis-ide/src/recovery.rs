@@ -89,6 +89,7 @@ pub fn snapshot(state: &Shared) {
         let st = state.borrow();
         (0..st.tab_count())
             .filter_map(|i| st.tab(i))
+            .chain(st.parked_docs())
             .filter(|d| d.modified)
             .filter_map(|d| Some(Saved { path: d.path.clone(), form: d.form_name(), layout: d.to_json().ok()? }))
             .collect::<Vec<_>>()

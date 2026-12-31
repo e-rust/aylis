@@ -35,6 +35,14 @@ Navegador embutido. `url` abre um endereço; sem ele, `html` mostra o texto dado
 | `url` | Endereço (URL) | texto | O endereço aberto (`https://...`); vazio: mostra o `html`. |
 | `html` | Conteúdo (HTML) | texto | O HTML mostrado quando não há `url`. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `message_url` | texto | A URL de quem mandou a última mensagem (vale dentro do `on_message`). |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -58,9 +66,8 @@ E o handler, um método do form (`self.WebView1` já é um `WebView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn web_view1_load(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.WebView1.url(ui);
-        self.WebView1.set_url(ui, format!("{atual}!"));
+    pub fn web_view1_load(&mut self, _ui: &mut Ui, _sender: crate::generated::WebView, valor: String) {
+        println!("{valor}");
     }
 }
 ```

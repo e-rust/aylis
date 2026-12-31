@@ -236,7 +236,7 @@ A base para decidir onde entra uma melhoria (aprovada em 15/11):
   configuradas (a pasta `pacotes`, as pastas e os espelhos das Opções) e, por último, a URL
   oficial do fabricante, ligada por padrão (`package_official = off` no `tools.json` desliga,
   para a empresa que só aceita as origens dela); o espelho do Aylis
-  (`settings::AYLIS_MIRROR`) só para o que o Aylis monta e não tem fabricante.
+  (`settings::AYLIS_MIRROR`) é só a reserva do que o Aylis monta, que vem da release no GitHub.
 - **Projeto de fora é não confiável até o usuário dizer:** no modo restrito, sem compilar,
   executar, servidor de linguagem nem publicar. O MCP não confirma confiança.
 - **Dados sensíveis:**

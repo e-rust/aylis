@@ -20,8 +20,8 @@ E o handler, um método do form (`self.SymphoniaTagsProvider1` já é um `Sympho
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.SymphoniaTagsProvider1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SymphoniaTagsProvider1: on_show");
     }
 }
 ```

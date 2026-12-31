@@ -49,7 +49,7 @@ E o handler, um método do form (`self.LevelMeter1` já é um `LevelMeter`):
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.LevelMeter1.value(ui);
-        self.LevelMeter1.set_value(ui, atual + 10.0);
+        self.LevelMeter1.set_value(ui, atual + 1.0);
     }
 }
 ```

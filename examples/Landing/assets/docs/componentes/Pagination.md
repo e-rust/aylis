@@ -85,6 +85,7 @@ impl FrmPaginationPages {
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `total_visible` | Páginas visíveis | inteiro | Quantos botões de página aparecem no máximo (no mínimo 5); o resto vira "…". |
+| `hover_highlight` | Destacar sob o mouse | lógico | Destaca o botão sob o mouse. Desligado (o padrão), só o cursor muda. |
 
 ### Dados
 
@@ -111,9 +112,8 @@ E o handler, um método do form (`self.Pagination1` já é um `Pagination`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn pagination1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Pagination1.page(ui);
-        self.Pagination1.set_page(ui, atual + 1);
+    pub fn pagination1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Pagination, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

@@ -16,6 +16,7 @@ use aylis_core::{
     PointF, PointerButton, PointerEvent, PointerKind, PropValue, RectF, Stroke, TextAlign, TextStyle, Trimming, Ui, WheelEvent, properties,
 };
 
+use aylis_core::bidi::{self, BidiLine, CharBox};
 use aylis_core::messages::t;
 
 use crate::leaf_control;
@@ -276,6 +277,34 @@ impl Doc {
         self.fmts.drain(a..b);
     }
 
+    /// O trecho de `a` a `b` como um documento. O pedaço de uma linha só não leva o formato do
+    /// parágrafo (copiar uma palavra de um título não copia o título).
+    fn slice(&self, a: usize, b: usize) -> Doc {
+        let (first, last) = (self.line_of(a), self.line_of(b));
+        let whole = first != last || self.line_range(a) == (a, b);
+        let blocks = if whole { self.blocks[first..=last].to_vec() } else { vec![Block::default()] };
+        Doc { chars: self.chars[a..b].to_vec(), fmts: self.fmts[a..b].to_vec(), blocks }
+    }
+
+    /// Põe `other` em `at`: a primeira linha continua a de `at` (e fica com o formato do
+    /// colado se estava vazia), as outras entram como são.
+    fn insert_doc(&mut self, at: usize, other: &Doc) {
+        let at = at.min(self.len());
+        let line = self.line_of(at);
+        let (start, end) = self.line_range(at);
+        let before = self.blocks[line];
+        if start == end || (at == start && other.blocks.len() > 1) {
+            self.blocks[line] = other.blocks[0];
+        }
+        self.blocks.splice(line + 1..line + 1, other.blocks[1..].iter().copied());
+        // O que sobrou da linha desce para depois de uma linha vazia: fica com o formato dele.
+        if at < end && other.chars.last() == Some(&'\n') {
+            self.blocks[line + other.blocks.len() - 1] = before;
+        }
+        self.chars.splice(at..at, other.chars.iter().copied());
+        self.fmts.splice(at..at, other.fmts.iter().cloned());
+    }
+
     // -----------------------------------------------------------------------
     // HTML
 
@@ -359,7 +388,16 @@ impl Doc {
     /// gerar: `<strong>`, `<em>`, `<div>`, `<br>`, entidades). O resto das marcas é ignorado
     /// e o texto dentro delas fica.
     fn from_html(html: &str) -> Doc {
-        let mut reader = HtmlReader::default();
+        Self::read_html(html, HtmlReader::default())
+    }
+
+    /// O HTML copiado de outro programa: só o trecho copiado, sem o que não é texto, e com o
+    /// negrito, o itálico e os riscos dados por `style`.
+    fn from_pasted_html(html: &str) -> Doc {
+        Self::read_html(&pasted_fragment(html), HtmlReader { styled: true, ..Default::default() })
+    }
+
+    fn read_html(html: &str, mut reader: HtmlReader) -> Doc {
         let mut rest = html;
         while !rest.is_empty() {
             if let Some(after) = rest.strip_prefix('<') {
@@ -378,6 +416,38 @@ impl Doc {
         }
         reader.doc
     }
+}
+
+/// O trecho copiado de um HTML da área de transferência: entre as marcas `StartFragment` e
+/// `EndFragment`, sem os comentários e sem o miolo do que não aparece na página.
+fn pasted_fragment(html: &str) -> String {
+    const START: &str = "<!--StartFragment-->";
+    let from = html.find(START).map_or(0, |p| p + START.len());
+    let to = html[from..].find("<!--EndFragment-->").map_or(html.len(), |p| from + p);
+    let mut out = without(&html[from..to], "<!--", "-->");
+    for tag in ["head", "style", "script", "title"] {
+        out = without(&out, &format!("<{tag}"), &format!("</{tag}>"));
+    }
+    out
+}
+
+/// `html` sem os trechos de `open` a `close` (sem diferença de maiúsculas); o que não fecha vai
+/// até o fim. A marca precisa acabar ali: `<head` não é o começo de `<header>`.
+fn without(html: &str, open: &str, close: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let (mut at, mut from) = (0, 0);
+    while let Some(p) = lower[from..].find(open).map(|p| p + from) {
+        from = p + open.len();
+        if open != "<!--" && lower[from..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-') {
+            continue;
+        }
+        out.push_str(&html[at..p]);
+        at = lower[from..].find(close).map_or(html.len(), |e| from + e + close.len());
+        from = at;
+    }
+    out.push_str(&html[at..]);
+    out
 }
 
 fn escape(s: &str, attribute: bool) -> String {
@@ -487,9 +557,46 @@ struct HtmlReader {
     used: bool,
     /// Um parágrafo acabou de fechar: o próximo texto abre outro.
     closed: bool,
+    /// Lê também o formato dado por `style` (o HTML colado de outro programa).
+    styled: bool,
+    /// O que cada `<b>` e cada `<span>` aberto somou (negrito, itálico, sublinhado, riscado).
+    spans: Vec<[bool; 4]>,
+}
+
+/// O negrito, o itálico, o sublinhado e o riscado de um `style`.
+fn style_marks(attrs: &str) -> [bool; 4] {
+    let mut marks = [false; 4];
+    let style = attribute(attrs, "style").unwrap_or_default().to_ascii_lowercase();
+    for rule in style.split(';') {
+        let Some((name, value)) = rule.split_once(':') else { continue };
+        let value = value.trim();
+        match name.trim() {
+            "font-weight" => marks[0] = value.starts_with("bold") || value.parse::<u32>().is_ok_and(|w| w >= 600),
+            "font-style" => marks[1] = value == "italic",
+            "text-decoration" | "text-decoration-line" => {
+                marks[2] |= value.contains("underline");
+                marks[3] |= value.contains("line-through");
+            }
+            _ => {}
+        }
+    }
+    marks
 }
 
 impl HtmlReader {
+    /// Abre ou fecha uma marca que muda o formato pelo `style`.
+    fn span(&mut self, closing: bool, marks: [bool; 4]) {
+        let marks = if closing { self.spans.pop().unwrap_or_default() } else { marks };
+        if !closing {
+            self.spans.push(marks);
+        }
+        for (on, count) in marks.into_iter().zip([&mut self.bold, &mut self.italic, &mut self.underline, &mut self.strike]) {
+            if on {
+                *count = if closing { count.saturating_sub(1) } else { *count + 1 };
+            }
+        }
+    }
+
     fn format(&self) -> Format {
         Format {
             bold: self.bold > 0,
@@ -545,6 +652,12 @@ impl HtmlReader {
         let attrs = &body[name.len()..];
         let count = |n: &mut u32| if closing { *n = n.saturating_sub(1) } else { *n += 1 };
         match name.as_str() {
+            "span" if self.styled => self.span(closing, style_marks(attrs)),
+            // Há quem embrulhe tudo num `<b style="font-weight:normal">`, que não é negrito.
+            "b" | "strong" if self.styled => {
+                let normal = attribute(attrs, "style").is_some_and(|s| s.to_ascii_lowercase().replace(' ', "").contains("font-weight:normal"));
+                self.span(closing, [!normal, false, false, false]);
+            }
             "b" | "strong" => count(&mut self.bold),
             "i" | "em" => count(&mut self.italic),
             "u" | "ins" => count(&mut self.underline),
@@ -628,6 +741,102 @@ struct VisualLine {
     /// A linha de base, a partir do topo da linha: letras de tamanhos diferentes se
     /// apoiam nela.
     baseline: f32,
+    /// A linha com hebraico ou árabe, na ordem da tela (`None` no texto comum).
+    bidi: Option<BidiRow>,
+}
+
+/// Uma linha que mistura as direções do texto: os trechos já na ordem da tela e onde fica cada
+/// caractere, a partir da esquerda do texto (como o `xs`).
+struct BidiRow {
+    line: BidiLine,
+    pieces: Vec<BidiPiece>,
+}
+
+/// Um trecho de um formato só e de uma direção só.
+struct BidiPiece {
+    /// O primeiro caractere dele no documento (o formato vem dali).
+    start: usize,
+    /// O texto como é desenhado: o da direita para a esquerda vai entre marcas de direção, para
+    /// o espaço e a pontuação das pontas saírem do lado certo.
+    text: String,
+    x: f32,
+    width: f32,
+}
+
+/// Como o layout pergunta ao serviço de texto onde fica cada letra (o `Ui::bidi_line`).
+type AskBidi<'a> = &'a dyn Fn(&str, &TextStyle) -> Option<Rc<BidiLine>>;
+
+/// Os caracteres `a..b` do documento (uma linha da tela, de `room` de largura) na ordem da tela.
+/// `widths` são as larguras deles, `gaps` os espaços que o justificado alarga, até `body_end`.
+/// `None` sem hebraico nem árabe, ou sem quem diga o lugar das letras.
+#[allow(clippy::too_many_arguments)]
+fn bidi_row(doc: &Doc, base: &TextStyle, block: Block, (a, b): (usize, usize), widths: &[f32], room: f32, body_end: usize, gaps: usize, ask: AskBidi<'_>) -> Option<BidiRow> {
+    if !doc.chars[a..b].iter().any(|&c| bidi::is_rtl_char(c)) {
+        return None;
+    }
+    let levels = bidi::levels(&doc.text(a, b));
+    let justify = gaps > 0;
+    let mut pieces: Vec<BidiPiece> = Vec::new();
+    let mut piece_levels = Vec::new();
+    // As caixas de cada trecho, a partir da esquerda dele.
+    let mut inside: Vec<Vec<(std::ops::Range<usize>, CharBox)>> = Vec::new();
+    let mut i = a;
+    while i < b {
+        let level = levels[i - a];
+        let mut j = i + 1;
+        while j < b && levels[j - a] == level && doc.fmts[j] == doc.fmts[i] && !(justify && doc.chars[j - 1] == ' ') {
+            j += 1;
+        }
+        let mut text = doc.text(i, j);
+        let mut boxes = Vec::new();
+        let width;
+        if level % 2 == 1 {
+            text = format!("\u{200F}{text}\u{200F}");
+            let line = ask(&text, &char_style(base, block, &doc.fmts[i]))?;
+            width = line.width();
+            // Sem as duas marcas, e na conta da linha.
+            let count = j - i;
+            boxes.extend(line.boxes().filter(|(r, _)| r.start >= 1 && r.end <= count + 1).map(|(r, at)| (r.start - 1 + i - a..r.end - 1 + i - a, at)));
+        } else {
+            let mut x = 0.0;
+            for k in i..j {
+                let right = x + widths[k - a];
+                boxes.push((k - a..k - a + 1, CharBox { left: x, right, rtl: false }));
+                x = right;
+            }
+            width = x;
+        }
+        pieces.push(BidiPiece { start: i, text, x: 0.0, width });
+        piece_levels.push(level);
+        inside.push(boxes);
+        i = j;
+    }
+    let total: f32 = pieces.iter().map(|p| p.width).sum();
+    let tail: f32 = widths[body_end - a..].iter().sum();
+    let extra = if justify { ((room - (total - tail)) / gaps as f32).max(0.0) } else { 0.0 };
+    let mut x = match block.align {
+        TextAlign::Leading | TextAlign::Justify => 0.0,
+        TextAlign::Center => ((room - total) / 2.0).max(0.0),
+        TextAlign::Trailing => (room - total).max(0.0),
+    };
+    for k in bidi::visual_order(&piece_levels) {
+        let rtl = piece_levels[k] % 2 == 1;
+        let last = pieces.get(k + 1).map_or(b, |p| p.start) - 1;
+        // O justificado alarga o espaço, que fica na ponta em que o trecho termina.
+        let more = if last < body_end && doc.chars[last] == ' ' { extra } else { 0.0 };
+        let at = if rtl { x + more } else { x };
+        pieces[k].x = at;
+        for (_, c) in &mut inside[k] {
+            c.left += at;
+            c.right += at;
+        }
+        if let Some((_, c)) = inside[k].last_mut().filter(|_| more > 0.0) {
+            if rtl { c.left -= more } else { c.right += more }
+        }
+        x += pieces[k].width + more;
+    }
+    let (ranges, boxes): (Vec<_>, Vec<_>) = inside.into_iter().flatten().unzip();
+    Some(BidiRow { line: BidiLine::new(&ranges, &boxes)?, pieces })
 }
 
 /// A faixa de um trecho de letra `size` apoiado na linha de base `baseline` (o texto vai
@@ -666,7 +875,7 @@ fn char_size(base: &TextStyle, block: Block, fmt: &Format) -> f32 {
 
 /// Quebra os parágrafos na largura `width` (nas palavras; palavra maior que a linha, no
 /// caractere).
-fn layout(doc: &Doc, width: f32, base: &TextStyle, measure: &mut dyn FnMut(&str, &TextStyle) -> f32) -> Layout {
+fn layout(doc: &Doc, width: f32, base: &TextStyle, measure: &mut dyn FnMut(&str, &TextStyle) -> f32, ask: AskBidi<'_>) -> Layout {
     let mut widths_cache: HashMap<(char, u32, bool, bool), f32> = HashMap::new();
     let mut out = Vec::new();
     let mut y = 0.0;
@@ -736,6 +945,15 @@ fn layout(doc: &Doc, width: f32, base: &TextStyle, measure: &mut dyn FnMut(&str,
                 }
                 xs.push(x);
             }
+            let widened = if extra > 0.0 { gaps } else { 0 };
+            let mut bidi = bidi_row(doc, base, block, (start + ra, start + rb), &widths[ra..rb], room, start + body_end, widened, ask);
+            if let Some(row) = &mut bidi {
+                row.line.shift(indent);
+                for piece in &mut row.pieces {
+                    piece.x += indent;
+                }
+                xs = (0..=rb - ra).map(|i| row.line.x_of(i)).collect();
+            }
             let marker = match block.kind {
                 BlockKind::Bullet if k == 0 => Some("•".to_string()),
                 BlockKind::Numbered if k == 0 => Some(format!("{number}.")),
@@ -746,7 +964,7 @@ fn layout(doc: &Doc, width: f32, base: &TextStyle, measure: &mut dyn FnMut(&str,
             let tallest = (start + ra..start + rb).map(|i| char_size(base, block, &doc.fmts[i])).fold(block_size, f32::max);
             let height = (tallest * 1.5).round().max(10.0);
             let baseline = height / 2.0 + 0.3 * tallest;
-            out.push(VisualLine { line: n, start: start + ra, end: start + rb, y, height, xs, marker, baseline });
+            out.push(VisualLine { line: n, start: start + ra, end: start + rb, y, height, xs, marker, baseline, bidi });
             y += height;
         }
     }
@@ -776,7 +994,9 @@ type Snapshot = (Doc, usize, usize);
 /// - `on_change` a cada mudança, com o `html`.
 ///
 /// Teclado: Ctrl+B/I/U (negrito, itálico, sublinhado), Ctrl+Z/Ctrl+Y (desfazer, refazer),
-/// Ctrl+A/C/X/V (o colado entra como texto puro), setas, Home/End (com Ctrl, do texto todo).
+/// Ctrl+A/C/X/V (o copiado leva o formato; o colado entra como texto puro, ou com o formato
+/// com `rich_paste` ligado, e aí o Ctrl+Shift+V cola sem ele), setas, Home/End (com Ctrl, do
+/// texto todo).
 /// Sem seleção, o negrito (e os outros) vale para o que for digitado em seguida. O link pede
 /// o endereço num campo em cima da barra (Enter grava, Esc desiste); num link, o botão tira
 /// o link.
@@ -798,6 +1018,9 @@ pub struct RichEditor {
     /// O menu de texto (Recortar, Copiar, Colar, Selecionar tudo) no botão direito e no
     /// toque longo, quando nem o editor nem um pai tem `popup_menu`. Ligado por padrão.
     pub text_menu: bool,
+    /// Colar com o formato do que foi copiado (negrito, títulos, listas, links); o
+    /// Ctrl+Shift+V cola só o texto. Desligado (o padrão): sempre só o texto.
+    pub rich_paste: bool,
     /// O `PopupMenu` do menu de texto (filho do editor, refeito a cada abertura).
     menu: Option<ComponentId>,
     /// O menu de texto está aberto: a seleção fica à vista e as alças também.
@@ -858,6 +1081,7 @@ impl Default for RichEditor {
             placeholder: "Digite aqui…".into(),
             read_only: false,
             text_menu: true,
+            rich_paste: false,
             menu: None,
             menu_open: false,
             touch_select: false,
@@ -1208,6 +1432,23 @@ impl RichEditor {
         true
     }
 
+    /// Troca a seleção pelo HTML copiado. `false` se ele não tem texto (aí cola-se o texto).
+    fn insert_html(&mut self, html: &str) -> bool {
+        let pasted = Doc::from_pasted_html(html);
+        if self.read_only || pasted.len() == 0 {
+            return false;
+        }
+        let (a, b) = self.selection();
+        self.snapshot(false);
+        self.doc.remove(a, b);
+        self.doc.insert_doc(a, &pasted);
+        self.caret = a + pasted.len();
+        self.anchor = self.caret;
+        self.typing = None;
+        self.commit();
+        true
+    }
+
     /// Enter: um parágrafo novo. Depois de um título vem um parágrafo comum; num item de
     /// lista vazio, sai da lista.
     fn new_paragraph(&mut self) -> bool {
@@ -1399,14 +1640,14 @@ impl RichEditor {
         RectF::new(0.0, 0.0, b.width, b.height)
     }
 
-    fn layout_with(&self, width: f32, base: &TextStyle, measure: &mut dyn FnMut(&str, &TextStyle) -> f32) -> Rc<Layout> {
+    fn layout_with(&self, width: f32, base: &TextStyle, measure: &mut dyn FnMut(&str, &TextStyle) -> f32, ask: AskBidi<'_>) -> Rc<Layout> {
         let key = (self.version, width.to_bits(), base.font.size.to_bits());
         if let Some((v, w, s, l)) = &*self.cached.borrow() {
             if (*v, *w, *s) == key {
                 return l.clone();
             }
         }
-        let l = Rc::new(layout(&self.doc, width, base, measure));
+        let l = Rc::new(layout(&self.doc, width, base, measure, ask));
         *self.cached.borrow_mut() = Some((key.0, key.1, key.2, l.clone()));
         l
     }
@@ -1415,7 +1656,7 @@ impl RichEditor {
     fn layout_ui(&self, ui: &Ui) -> Rc<Layout> {
         let content = self.content_rect(self.local_rect());
         let base = self.text_style.borrow().clone();
-        self.layout_with(content.width, &base, &mut |t, s| ui.measure_text(t, s).width)
+        self.layout_with(content.width, &base, &mut |t, s| ui.measure_text(t, s).width, &|t, s| ui.bidi_line(t, s, 0))
     }
 
     /// O último lugar do cursor numa linha da tela (numa quebra automática, antes do espaço
@@ -1426,6 +1667,9 @@ impl RichEditor {
 
     fn index_in_line(&self, l: &VisualLine, x: f32) -> usize {
         let last = self.line_last(l) - l.start;
+        if let Some(row) = &l.bidi {
+            return l.start + row.line.index_at(x).min(last);
+        }
         (0..=last).min_by(|&p, &q| (l.xs[p] - x).abs().total_cmp(&(l.xs[q] - x).abs())).map_or(l.start, |k| l.start + k)
     }
 
@@ -1440,6 +1684,33 @@ impl RichEditor {
 
     fn caret_x(l: &VisualLine, index: usize) -> f32 {
         l.xs[index.saturating_sub(l.start).min(l.xs.len() - 1)]
+    }
+
+    /// Para onde a seta leva o cursor numa linha com hebraico ou árabe: para o lado dela na tela,
+    /// que no texto pode ser para trás; na ponta, para a linha vizinha. `None`: a linha comum, em
+    /// que a direita é sempre a frente.
+    fn bidi_arrow(&self, ui: &Ui, right: bool, word: bool, extend: bool) -> Option<usize> {
+        let layout = self.layout_ui(ui);
+        let l = &layout.lines[visual_line_of(&layout, self.caret)];
+        let line = &l.bidi.as_ref()?.line;
+        if self.caret != self.anchor && !extend {
+            // A ponta da seleção que está do lado da seta (em linhas diferentes, a do texto).
+            let (a, b) = self.selection();
+            if a < l.start || b > l.end {
+                return None;
+            }
+            return Some(if (line.x_of(a - l.start) <= line.x_of(b - l.start)) == right { b } else { a });
+        }
+        let at = self.caret - l.start;
+        if word {
+            return line.rtl_at(at).then(|| if right { self.prev_word(self.caret) } else { self.next_word(self.caret) });
+        }
+        Some(match line.step(at, right) {
+            bidi::Step::To(index) => l.start + index,
+            bidi::Step::Before if l.start > 0 => self.grapheme_prev(l.start),
+            bidi::Step::After if l.end < self.doc.len() => l.end + usize::from(self.doc.chars[l.end] == '\n'),
+            _ => self.caret,
+        })
     }
 
     /// Sobe ou desce uma linha da tela, mantendo a posição horizontal.
@@ -1614,8 +1885,8 @@ impl RichEditor {
     fn copy(&self, ctx: &mut EventCtx<'_>) {
         let (a, b) = self.selection();
         if a < b {
-            let text = self.doc.text(a, b);
-            aylis_core::clipboard::set_text(ctx.ui, &text);
+            let content = aylis_core::clipboard::ClipboardContent::text(self.doc.text(a, b)).with_html(self.doc.slice(a, b).to_html());
+            aylis_core::clipboard::set(ctx.ui, content);
         }
     }
 
@@ -1694,7 +1965,21 @@ impl RichEditor {
     }
 }
 
+/// O cursor de texto: a janela do IME e o menu de contexto pela tecla Menu ficam junto dele.
+impl aylis_core::TextCaret for RichEditor {
+    fn caret_rect(&self, ui: &Ui) -> Option<RectF> {
+        let content = self.content_rect(self.local_rect());
+        let layout = self.layout_ui(ui);
+        let l = &layout.lines[visual_line_of(&layout, self.caret)];
+        Some(RectF::new(content.x + Self::caret_x(l, self.caret), content.y + l.y - self.scroll.get(), 1.0, l.height))
+    }
+}
+
 impl Component for RichEditor {
+    fn text_caret(&self) -> Option<&dyn aylis_core::TextCaret> {
+        Some(self)
+    }
+
     /// Rola só na vertical (o fim da rolagem estica só em cima e embaixo).
     fn scroll_axes(&self) -> (bool, bool) {
         (false, true)
@@ -1737,7 +2022,8 @@ impl Component for RichEditor {
         toolbar: Vec<String> => "Appearance",
         placeholder: String => "Appearance",
         read_only: bool => "Behavior",
-        text_menu: bool => "Behavior";
+        text_menu: bool => "Behavior",
+        rich_paste: bool => "Behavior";
         events: on_change: String;
         on_set: after_set
     }
@@ -1762,7 +2048,9 @@ impl Component for RichEditor {
         match event.key {
             Key::Left => {
                 let (a, _) = self.selection();
-                let to = if self.caret != self.anchor && !shift {
+                let to = if let Some(to) = self.bidi_arrow(ctx.ui, false, ctrl, shift) {
+                    to
+                } else if self.caret != self.anchor && !shift {
                     a
                 } else if ctrl {
                     self.prev_word(self.caret)
@@ -1773,7 +2061,9 @@ impl Component for RichEditor {
             }
             Key::Right => {
                 let (_, b) = self.selection();
-                let to = if self.caret != self.anchor && !shift {
+                let to = if let Some(to) = self.bidi_arrow(ctx.ui, true, ctrl, shift) {
+                    to
+                } else if self.caret != self.anchor && !shift {
                     b
                 } else if ctrl {
                     self.next_word(self.caret)
@@ -1799,8 +2089,10 @@ impl Component for RichEditor {
                 changed = self.delete_selection();
             }
             Key::Char('v') if ctrl => {
-                let pasted = aylis_core::clipboard::text(ctx.ui);
-                if let Some(text) = pasted {
+                let html = if self.rich_paste && !shift { aylis_core::clipboard::html(ctx.ui) } else { None };
+                if html.is_some_and(|h| self.insert_html(&h)) {
+                    changed = true;
+                } else if let Some(text) = aylis_core::clipboard::text(ctx.ui) {
                     self.merging = false;
                     changed = self.insert(&text);
                     self.merging = false;
@@ -2022,7 +2314,7 @@ impl Component for RichEditor {
 
         // O texto.
         let content = self.content_rect(r);
-        let layout = self.layout_with(content.width, &base, &mut |t, st| canvas.measure_text(t, st).width);
+        let layout = self.layout_with(content.width, &base, &mut |t, st| canvas.measure_text(t, st).width, &|t, st| ctx.ui.bidi_line(t, st, 0));
         let focused = ctx.state.focused;
         let current = visual_line_of(&layout, self.caret);
         let cl = &layout.lines[current];
@@ -2057,13 +2349,24 @@ impl Component for RichEditor {
             let block = self.doc.blocks[l.line];
             // A seleção (a quebra de parágrafo selecionada vira um pedacinho depois do fim).
             if sa < sb && sb > l.start && sa <= l.end {
-                let x1 = Self::caret_x(l, sa.max(l.start));
-                let mut x2 = Self::caret_x(l, sb.min(l.end));
+                let mut spans = match &l.bidi {
+                    // Pode ficar em mais de um lugar da linha.
+                    Some(row) => row.line.spans(sa.max(l.start) - l.start, sb.min(l.end) - l.start),
+                    None => vec![(Self::caret_x(l, sa.max(l.start)), Self::caret_x(l, sb.min(l.end)))],
+                };
                 if sb > l.end && l.end < self.doc.len() && self.doc.chars[l.end] == '\n' {
-                    x2 += 6.0;
+                    match (&l.bidi, spans.last_mut()) {
+                        (None, Some(last)) => last.1 += 6.0,
+                        (row, _) => {
+                            let end = row.as_ref().map_or(0.0, |r| r.line.width());
+                            spans.push((end, end + 6.0));
+                        }
+                    }
                 }
-                if x2 > x1 {
-                    canvas.fill_rect(RectF::new(content.x + x1, y, x2 - x1, l.height), 0.0, &Brush::Solid(selection));
+                for (x1, x2) in spans {
+                    if x2 > x1 {
+                        canvas.fill_rect(RectF::new(content.x + x1, y, x2 - x1, l.height), 0.0, &Brush::Solid(selection));
+                    }
                 }
             }
             if let Some(marker) = &l.marker {
@@ -2075,6 +2378,18 @@ impl Component for RichEditor {
             // Justificado, cada palavra sai no lugar dela: o trecho também para depois de
             // cada espaço.
             let justify = block.align == TextAlign::Justify;
+            if let Some(row) = &l.bidi {
+                for piece in &row.pieces {
+                    let f = &self.doc.fmts[piece.start];
+                    let mut style = char_style(&base, block, f);
+                    if f.link.is_some() {
+                        style.color = accent;
+                    }
+                    let (top, h) = run_band(l.baseline, style.font.size);
+                    canvas.draw_text(&piece.text, RectF::new(content.x + piece.x, y + top, piece.width + 4.0, h), &style);
+                }
+                continue;
+            }
             let mut i = l.start;
             while i < l.end {
                 let f = &self.doc.fmts[i];

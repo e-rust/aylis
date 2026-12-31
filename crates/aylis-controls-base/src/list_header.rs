@@ -8,10 +8,13 @@
 //! clicar num título com `sortable` troca a ordem e avisa o `on_sort` (o app ordena os próprios
 //! dados: a lista não tem dados para ordenar). Sem linha à vista, os títulos ficam lado a lado
 //! com as larguras dadas.
+//!
+//! Com uma coluna que ordena, o cabeçalho entra na ordem do Tab: ←/→ e Home/End passam pelos
+//! títulos que ordenam, e Enter ou Espaço ordena.
 
 use std::cell::Cell;
 
-use aylis_core::{Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, PaintCtx, PointerEvent, PropKind, PropValue, RectF, Stroke, TextAlign, Ui, properties};
+use aylis_core::{Brush, Canvas, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PointerEvent, PropKind, PropValue, RectF, Stroke, TextAlign, Ui, properties};
 
 use crate::VirtualList;
 use crate::leaf_control;
@@ -65,6 +68,8 @@ pub struct ListHeader {
     drag: Option<(usize, f32, f32)>,
     /// O mouse andou desde o apertar (não é clique).
     moved: Cell<bool>,
+    /// A coluna do teclado (o anel do foco fica nela).
+    focus: usize,
     /// O cursor do form: o de redimensionar na divisa, o declarado no resto.
     cursor: crate::basic::DeclaredCursor,
 }
@@ -73,7 +78,7 @@ impl Default for ListHeader {
     fn default() -> Self {
         let mut base = ControlBase::new(320.0, 32.0);
         base.set_cursor(CursorShape::Default);
-        Self { base, list: None, columns: String::new(), sort_part: String::new(), sort_descending: false, drag: None, moved: Cell::new(false), cursor: crate::basic::DeclaredCursor::new(CursorShape::Default) }
+        Self { base, list: None, columns: String::new(), sort_part: String::new(), sort_descending: false, drag: None, moved: Cell::new(false), focus: 0, cursor: crate::basic::DeclaredCursor::new(CursorShape::Default) }
     }
 }
 
@@ -126,6 +131,24 @@ impl ListHeader {
         }
     }
 
+    /// A coluna do teclado: a escolhida pelas setas ou, se ela não ordena, a primeira que ordena.
+    fn focus_column(&self, cols: &[HeaderColumn]) -> Option<usize> {
+        cols.get(self.focus).filter(|c| c.sortable).map(|_| self.focus).or_else(|| cols.iter().position(|c| c.sortable))
+    }
+
+    /// Ordena pela coluna `i` (a mesma inverte; outra começa crescente). Devolve se ela ordena.
+    fn sort_by(&mut self, ctx: &mut EventCtx<'_>, i: usize) -> bool {
+        let cols = self.parsed();
+        let Some(c) = cols.get(i).filter(|c| c.sortable) else { return false };
+        let part = c.part.trim().to_string();
+        self.focus = i;
+        self.sort_descending = self.sort_part == part && !self.sort_descending;
+        self.sort_part = part.clone();
+        ctx.repaint();
+        ctx.fire("on_sort", EventArgs::Text(part));
+        true
+    }
+
     /// A coluna cuja divisa (a borda direita) está em `x`.
     fn grip_at(&self, spans: &[(f32, f32)], cols: &[HeaderColumn], x: f32) -> Option<usize> {
         spans.iter().zip(cols).position(|((left, width), c)| c.resizable && (x - (left + width)).abs() <= GRIP)
@@ -152,6 +175,11 @@ impl Component for ListHeader {
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if name == "columns" {
+            // Sem coluna que ordena não há o que fazer pelo teclado: o Tab passa direto.
+            let sortable = self.parsed().iter().any(|c| c.sortable);
+            self.base.set_can_focus(sortable);
+        }
         if matches!(name, "list" | "columns") {
             let id = ctx.id;
             ctx.ui.poster().post_to(id, move |ui| ListHeader::apply_widths(ui, id));
@@ -202,14 +230,33 @@ impl Component for ListHeader {
         // O clique num título que ordena: a mesma coluna inverte; outra começa crescente.
         let spans = self.spans(ctx.ui, ctx.id);
         let Some(i) = spans.iter().position(|(left, width)| event.position.x >= *left && event.position.x < left + width) else { return };
-        if !cols[i].sortable {
-            return;
-        }
-        let part = cols[i].part.trim().to_string();
-        self.sort_descending = self.sort_part == part && !self.sort_descending;
-        self.sort_part = part.clone();
+        self.sort_by(ctx, i);
+    }
+
+    fn captures_key(&self, event: &KeyEvent) -> bool {
+        event.key == Key::Enter
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let cols = self.parsed();
+        let Some(current) = self.focus_column(&cols) else { return };
+        let sortable: Vec<usize> = (0..cols.len()).filter(|&i| cols[i].sortable).collect();
+        let to = match event.key {
+            Key::Left => sortable.iter().rev().find(|&&i| i < current),
+            Key::Right => sortable.iter().find(|&&i| i > current),
+            Key::Home => sortable.first(),
+            Key::End => sortable.last(),
+            Key::Enter | Key::Space => {
+                if !event.repeat {
+                    self.sort_by(ctx, current);
+                }
+                None
+            }
+            _ => return,
+        };
+        self.focus = to.copied().unwrap_or(current);
         ctx.repaint();
-        ctx.fire("on_sort", EventArgs::Text(part));
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -224,8 +271,12 @@ impl Component for ListHeader {
         style.color = ctx.colors.text.unwrap_or_else(|| ctx.theme.color("text_muted"));
         style.v_align = TextAlign::Center;
         let cols = self.parsed();
-        for ((left, width), c) in self.spans(ctx.ui, ctx.id).into_iter().zip(&cols) {
+        let focus = if ctx.state.focused { self.focus_column(&cols) } else { None };
+        for (i, ((left, width), c)) in self.spans(ctx.ui, ctx.id).into_iter().zip(&cols).enumerate() {
             let cell = RectF::new(r.x + left, r.y, width.max(0.0), r.height);
+            if focus == Some(i) {
+                canvas.stroke_rect(cell.inflate(-1.0), 4.0, &Stroke::new(ctx.theme.color("primary"), 2.0));
+            }
             let mut s = style.clone();
             s.h_align = match c.align.trim() {
                 "center" => TextAlign::Center,
@@ -267,13 +318,6 @@ impl aylis_core::AccessibleItems for ListHeader {
     }
 
     fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: aylis_core::automation::ItemAction) -> bool {
-        let cols = self.parsed();
-        let Some(c) = cols.get(index).filter(|c| c.sortable) else { return false };
-        let part = c.part.trim().to_string();
-        self.sort_descending = self.sort_part == part && !self.sort_descending;
-        self.sort_part = part.clone();
-        ctx.repaint();
-        ctx.fire("on_sort", EventArgs::Text(part));
-        true
+        self.sort_by(ctx, index)
     }
 }

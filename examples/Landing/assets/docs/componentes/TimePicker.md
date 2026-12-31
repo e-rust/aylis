@@ -38,9 +38,8 @@ E o handler, um método do form (`self.TimePicker1` já é um `TimePicker`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn time_picker1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TimePicker1.minutes_mode(ui);
-        self.TimePicker1.set_minutes_mode(ui, !atual);
+    pub fn time_picker1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TimePicker1: on_change");
     }
 }
 ```

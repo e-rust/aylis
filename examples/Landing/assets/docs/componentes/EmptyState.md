@@ -36,8 +36,8 @@ E o handler, um método do form (`self.EmptyState1` já é um `EmptyState`):
 ```rust
 impl FrmPrincipal {
     pub fn empty_state1_action(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EmptyState1.title(ui);
-        self.EmptyState1.set_title(ui, format!("{atual}!"));
+        let atual = self.EmptyState1.text(ui);
+        self.EmptyState1.set_text(ui, format!("{atual}!"));
     }
 }
 ```

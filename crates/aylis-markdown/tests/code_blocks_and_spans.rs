@@ -239,7 +239,7 @@ fn the_app_draws_inside_a_virtual_list_row() {
     let md = ui.add(Markdown::new(DIAGRAM), template);
     ui.set_name(md, "mdMensagem").unwrap();
     ui.control_mut(md).unwrap().set_align(Align::Top).set_auto_size(true);
-    ui.set_prop(md, "code_renderers", "mermaid").unwrap();
+    ui.set_prop(md, "code_renderers", vec!["mermaid".to_string()]).unwrap();
     let diagram = ui.add(Panel::new(100.0, 120.0), md);
     ui.set_name(diagram, "pnlDiagrama").unwrap();
     ui.set_prop(list, "item_height", 300.0).unwrap();
@@ -359,7 +359,7 @@ fn mentions_take_the_theme_style_and_fire_their_own_event() {
     let form = ui.add_root(Form::new("md", 500.0, 700.0));
     let md = ui.add(Markdown::new(text), form);
     ui.control_mut(md).unwrap().set_rect(0.0, 0.0, 480.0, 600.0);
-    ui.set_prop(md, "spans", "mention").unwrap();
+    ui.set_prop(md, "spans", vec!["mention".to_string()]).unwrap();
     ui.layout();
     paint(&mut ui, &renderer, form);
     let spans = record(&mut ui, md, "on_span_click");
@@ -459,7 +459,7 @@ fn the_blocks_drawn_by_the_app_get_the_band_and_the_code_toggle() {
     ui.control_mut(md).unwrap().set_rect(0.0, 0.0, 480.0, 600.0);
     let blocks = record(&mut ui, md, "on_code_block");
     let diagram = ui.add(Panel::new(100.0, 150.0), md);
-    ui.set_prop(md, "code_renderers", "mermaid").unwrap();
+    ui.set_prop(md, "code_renderers", vec!["mermaid".to_string()]).unwrap();
     ui.layout();
     paint(&mut ui, &renderer, form);
     ui.layout();
@@ -516,7 +516,7 @@ fn the_csv_preview_finds_the_separator() {
 #[test]
 fn a_mention_inside_a_markdown_preview_is_a_plain_link() {
     let text = "Fora [Ana](mention:42).\n\n```md\nDentro [Bia](mention:7).\n```";
-    let (mut ui, _renderer, form, md) = markdown(text, &[("code_previews", true.into()), ("spans", "mention".into())]);
+    let (mut ui, _renderer, form, md) = markdown(text, &[("code_previews", true.into()), ("spans", vec!["mention".to_string()].into())]);
     let spans = record(&mut ui, md, "on_span_click");
     let links = record(&mut ui, md, "on_link");
     let layout = layout_of(&ui, md);

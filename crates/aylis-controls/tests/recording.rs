@@ -125,6 +125,9 @@ fn analytics_sums_usage_between_sessions() {
     }
     let saved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(saved["sessions"], 2);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let files = std::fs::read_dir(&dir).unwrap().count();
+    assert_eq!(files, 1, "o arquivo temporário da troca não sobra");
     assert_eq!(saved["last_errors"].as_array().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

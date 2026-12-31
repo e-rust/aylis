@@ -19,12 +19,12 @@ Resume um artigo ou uma conversa em um a três tópicos (inglês, japonês e cor
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_text` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_text` | o resumo ficou pronto | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -38,9 +38,8 @@ E o handler, um método do form (`self.TextSummarizer1` já é um `TextSummarize
 
 ```rust
 impl FrmPrincipal {
-    pub fn text_summarizer1_text(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TextSummarizer1.language(ui);
-        self.TextSummarizer1.set_language(ui, format!("{atual}!"));
+    pub fn text_summarizer1_text(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("TextSummarizer1: on_text");
     }
 }
 ```

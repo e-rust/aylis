@@ -47,7 +47,7 @@ fn the_watcher_sees_a_program_open_and_close() {
     }
     let (mut command, name) = short_program();
     ui.set_prop(id, "interval", 100i64).unwrap();
-    ui.set_prop(id, "names", name.to_lowercase()).unwrap();
+    ui.set_prop(id, "names", vec![name.to_lowercase()]).unwrap();
     assert!(ui.get::<ProcessWatcher>(id).unwrap().active());
     // A primeira volta da thread guarda os que já rodavam.
     std::thread::sleep(Duration::from_millis(300));

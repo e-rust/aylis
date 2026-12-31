@@ -101,7 +101,7 @@ pub(crate) fn handler_signature(events: &[(String, String)]) -> Option<HandlerSi
 /// `every_event_record_resolves_in_rust` confere contra o prelude. O `ProcessInfo` também volta
 /// num método (o `ProcessWatcher.list`), que gera o registro tipado com o mesmo nome: no prelude,
 /// os dois colidiriam.
-const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 6] = ["AudioLevel", "BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint", "ProcessInfo"];
+const EVENT_RECORDS_OUTSIDE_PRELUDE: [&str; 7] = ["AudioLevel", "BluetoothDevice", "ChartClick", "MapMarkerMove", "MapPoint", "ProcessInfo", "Trade"];
 
 /// O tipo do que o evento leva, em Rust (`None`: o evento não leva nada).
 fn rust_event_ty(arg: &EventKind) -> Option<String> {

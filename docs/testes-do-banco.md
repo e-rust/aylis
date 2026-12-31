@@ -10,6 +10,8 @@ temporário.
 | `AYLIS_TEST_MYSQL` | MySQL |
 | `AYLIS_TEST_MARIADB` | MariaDB |
 | `AYLIS_TEST_SQLSERVER` | SQL Server |
+| `AYLIS_TEST_FIREBIRD` | Firebird 4 ou mais novo |
+| `AYLIS_TEST_ORACLE` | Oracle 23ai ou mais novo (os testes usam o `boolean`). Pede o Instant Client no `PATH` |
 | `AYLIS_TEST_CA` | O certificado (PEM) de quem assinou o dos bancos, para o teste do TLS. Opcional |
 
 ## Subir os quatro no Docker
@@ -35,6 +37,36 @@ $env:AYLIS_TEST_MARIADB = 'mariadb://root:Aylis_test_1%21@127.0.0.1:13307/aylis'
 $env:AYLIS_TEST_SQLSERVER = 'sqlserver://sa:Aylis_test_1%21@127.0.0.1:11433/aylis'
 ```
 
+## O Firebird e o Oracle
+
+O Oracle grátis (`gvenzl/oracle-free:slim`, ~850 MB) leva um ou dois minutos para subir na primeira vez. O
+usuário cria tabelas, triggers e o pacote `aylis_session`; o `alter system` e o `v_$session` são só para o
+teste que derruba uma conexão.
+
+```powershell
+docker run -d --name aylis-test-oracle -p 127.0.0.1:1521:1521 -e ORACLE_PASSWORD=$senha -e APP_USER=aylis -e APP_USER_PASSWORD=$senha gvenzl/oracle-free:slim
+$grants = @'
+alter session set container = FREEPDB1;
+grant create procedure, create trigger, create sequence, alter system to aylis;
+grant select on v_$session to aylis;
+grant execute on dbms_session to aylis;
+'@
+$grants | docker exec -i aylis-test-oracle sqlplus -s / as sysdba
+$env:AYLIS_TEST_ORACLE = 'oracle://aylis:Aylis_test_1%21@127.0.0.1:1521/FREEPDB1'
+```
+
+O **Instant Client** (o Basic Light basta) vem da página da Oracle: extraia numa pasta e ponha-a no `PATH`.
+
+O Firebird roda sem instalar, pelo `.zip` oficial. Numa pasta só dele, com `RemoteBindAddress = 127.0.0.1` no
+`firebird.conf`:
+
+```powershell
+.\isql.exe -user SYSDBA employee      # create user SYSDBA password '...'; commit; quit;
+.\isql.exe -user SYSDBA               # create database 'C:\temp\aylis.fdb' default character set utf8; quit;
+.\firebird.exe -a
+$env:AYLIS_TEST_FIREBIRD = 'firebird://SYSDBA:<senha>@127.0.0.1:3050/C:/temp/aylis.fdb'
+```
+
 ## Rodar
 
 Um por vez: alguns testes derrubam conexões e esgotam o pool de propósito.
@@ -47,5 +79,7 @@ cargo test -p aylis-api --features openid --lib --test database --test tables --
 ## Apagar
 
 ```powershell
-docker rm -f aylis-test-pg aylis-test-mysql aylis-test-mariadb aylis-test-mssql
+docker rm -f aylis-test-pg aylis-test-mysql aylis-test-mariadb aylis-test-mssql aylis-test-oracle
 ```
+
+O Firebird para no menu do ícone dele; depois, apague a pasta e o arquivo do banco.

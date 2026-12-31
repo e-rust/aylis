@@ -19,12 +19,12 @@ Traduz a fala no aparelho enquanto ela acontece e, com `speak`, fala a traduçã
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_speech` | — | — |  |
-| `on_partial` | — | — |  |
-| `on_level` | — | — |  |
-| `on_model` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_speech` | a frase inteira foi reconhecida e traduzida | — |  |
+| `on_partial` | um pedaço da resposta chegou, antes do fim | — |  |
+| `on_level` | o volume do som ouvido mudou | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -38,9 +38,8 @@ E o handler, um método do form (`self.SpeechTranslator1` já é um `SpeechTrans
 
 ```rust
 impl FrmPrincipal {
-    pub fn speech_translator1_speech(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SpeechTranslator1.source_language(ui);
-        self.SpeechTranslator1.set_source_language(ui, format!("{atual}!"));
+    pub fn speech_translator1_speech(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SpeechTranslator1: on_speech");
     }
 }
 ```

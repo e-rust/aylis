@@ -99,9 +99,8 @@ E o handler, um método do form (`self.SegmentedControl1` já é um `SegmentedCo
 
 ```rust
 impl FrmPrincipal {
-    pub fn segmented_control1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SegmentedControl1.item_index(ui);
-        self.SegmentedControl1.set_item_index(ui, atual + 1);
+    pub fn segmented_control1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::SegmentedControl, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

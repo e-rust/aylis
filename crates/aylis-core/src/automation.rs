@@ -23,6 +23,8 @@ pub enum ItemRole {
     TreeItem,
     /// Opção de um grupo de rádio.
     Radio,
+    /// Uma opção de marcar (várias podem estar marcadas).
+    CheckBox,
     /// Botão desenhado (o mês anterior de um calendário).
     Button,
 }

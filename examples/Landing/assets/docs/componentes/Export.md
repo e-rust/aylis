@@ -28,9 +28,8 @@ E o handler, um método do form (`self.Export1` já é um `Export`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Export1.sheet_name(ui);
-        self.Export1.set_sheet_name(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Export1: on_show");
     }
 }
 ```

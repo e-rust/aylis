@@ -21,23 +21,26 @@ Anima uma propriedade de cor.
 | `looping` | Repetindo | lógico | Repete sem parar até ser desligada. |
 | `enabled` | Habilitado | lógico | Desligada, o gatilho não a dispara, e a que está rodando (a `looping` também) para onde está. |
 
+## Eventos
+
+| Evento | Quando | No Object Inspector | Pergunta |
+|---|---|---|---|
+| `on_finish` | a animação chegou ao fim, com a cor final já valendo (não na `looping`, na parada nem na volta do gatilho) | Ao terminar |  |
+
 ## Em código
 
 No form, o `ColorAnimation1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "ColorAnimation", "name": "ColorAnimation1" }
+{ "class": "ColorAnimation", "name": "ColorAnimation1", "on_finish": "color_animation1_finish" }
 ```
 
 E o handler, um método do form (`self.ColorAnimation1` já é um `ColorAnimation`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ColorAnimation1.property(ui);
-        self.ColorAnimation1.set_property(ui, format!("{atual}!"));
+    pub fn color_animation1_finish(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ColorAnimation1: on_finish");
     }
 }
 ```
-
-(Sem eventos próprios: o exemplo usa o `on_show` do form.)

@@ -2,7 +2,7 @@
 
 ![Rating](img/Rating.png)
 
-Avaliação em estrelas (o `v-rating`): `value` de 0 a `max`, com meia estrela (`half`). Mostra a prévia ao passar o mouse; `read_only` só mostra.
+Avaliação em estrelas (o `v-rating`): `value` de 0 a `max`, com meia estrela (`half`). Mostra a prévia ao passar o mouse, com o `on_hover` trazendo a nota dela (0 quando o mouse sai: o rótulo "Ótimo" ao lado das estrelas); `read_only` só mostra.
 
 **Paleta:** Standard · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -96,6 +96,7 @@ impl FrmRatingFeedback {
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
+| `on_hover` | — | Ao passar o mouse |  |
 
 ## Em código
 
@@ -109,9 +110,8 @@ E o handler, um método do form (`self.Rating1` já é um `Rating`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn rating1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Rating1.value(ui);
-        self.Rating1.set_value(ui, atual + 10.0);
+    pub fn rating1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Rating, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

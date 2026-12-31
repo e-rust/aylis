@@ -1,6 +1,7 @@
 //! Componentes de sistema com tela: OpenDialog/SaveDialog, MessageDialog/MessageDlg e Toast (os
 //! que não usam tela, como o Timer, estão no `aylis-controls-system`).
 
+use aylis_core::messages::t;
 use aylis_core::platform::{FileDialogOptions, NotificationPriority};
 use aylis_core::PropEnum;
 use aylis_core::{
@@ -99,11 +100,65 @@ impl PropEnum for DialogKind {
 }
 
 
-/// Diálogo de salvar arquivo do sistema. Igual ao [`OpenDialog`].
+/// Diálogo de salvar arquivo do sistema. Igual ao [`OpenDialog`], com a extensão que entra quando
+/// quem salva não digita uma (`default_ext`). O sistema confirma antes de sobrescrever; quando a
+/// extensão entra depois dele, quem confirma é o Aylis (e o Não volta ao diálogo).
 #[derive(Default)]
 pub struct SaveDialog {
     pub dialog: OpenDialog,
+    /// A extensão do arquivo digitado sem uma, com ou sem o ponto (`pdf`); vazia: o nome fica como
+    /// foi digitado.
+    pub default_ext: String,
 }
+
+/// `path` com a extensão `ext`, se o nome não tem uma (`relatorio` vira `relatorio.pdf`).
+fn with_default_ext(path: &str, ext: &str) -> Option<String> {
+    let ext = ext.trim().trim_start_matches('*').trim_start_matches('.');
+    if ext.is_empty() || path.is_empty() || std::path::Path::new(path).extension().is_some_and(|e| !e.is_empty()) {
+        return None;
+    }
+    Some(format!("{}.{ext}", path.trim_end_matches('.')))
+}
+
+/// O caminho escolhido para salvar, com a extensão padrão. No celular e no navegador ele não é um
+/// arquivo do disco (um `content://`): lá a extensão vai no nome sugerido.
+fn save_chosen(ui: &mut Ui, id: ComponentId, path: String) {
+    let ext = ui.get::<SaveDialog>(id).map(|d| d.default_ext.clone()).unwrap_or_default();
+    let disk = !cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios"));
+    let Some(full) = with_default_ext(&path, &ext).filter(|_| disk) else { return dialog_selected(ui, id, vec![path]) };
+    if !std::path::Path::new(&full).exists() {
+        return dialog_selected(ui, id, vec![full]);
+    }
+    // O sistema perguntou pelo nome sem a extensão: este arquivo ele não viu.
+    let name = std::path::Path::new(&full).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let text = t("O arquivo {} já existe. Substituir?").replacen("{}", &name, 1);
+    message_dlg(ui, &text, DlgKind::Confirmation, &[ModalResult::Yes, ModalResult::No], move |ui, answer| {
+        if answer == ModalResult::Yes {
+            dialog_selected(ui, id, vec![full]);
+        } else {
+            let _ = ui.set_prop(id, "file_name", full);
+            OpenDialog::execute(ui, id);
+        }
+    });
+}
+
+fn dialog_selected(ui: &mut Ui, id: ComponentId, paths: Vec<String>) {
+    // O `file_name` é o primeiro; todos vão no `on_select`, como lista.
+    let _ = ui.set_prop(id, "file_name", paths[0].clone());
+    ui.fire(id, "on_select", &EventArgs::List(paths));
+}
+
+/// O `execute` pelo nome: o componente está fora do `Ui` durante o método, então abre em seguida.
+fn invoke_execute(ctx: &mut EventCtx<'_>, class: &str, method: &str, execute: fn(&mut Ui, ComponentId)) -> Result<aylis_core::PropValue, String> {
+    if method != "execute" {
+        return Err(format!("{class} não tem o método '{method}'"));
+    }
+    let id = ctx.id;
+    ctx.ui.poster().post_to(id, move |ui| execute(ui, id));
+    Ok(aylis_core::PropValue::Null)
+}
+
+const EXECUTE: &[aylis_core::MethodInfo] = &[aylis_core::MethodInfo::new("execute", &[], None)];
 
 fn run_file_dialog(ui: &mut Ui, id: ComponentId, options: FileDialogOptions) {
     let poster = ui.poster();
@@ -111,10 +166,10 @@ fn run_file_dialog(ui: &mut Ui, id: ComponentId, options: FileDialogOptions) {
         poster.post(move |ui| {
             if paths.is_empty() {
                 ui.fire(id, "on_cancel", &EventArgs::None);
+            } else if ui.get::<SaveDialog>(id).is_some() {
+                save_chosen(ui, id, paths.into_iter().next().unwrap_or_default());
             } else {
-                // O `file_name` é o primeiro; todos vão no `on_select`, como lista.
-                let _ = ui.set_prop(id, "file_name", paths[0].clone());
-                ui.fire(id, "on_select", &EventArgs::List(paths));
+                dialog_selected(ui, id, paths);
             }
         });
     });
@@ -142,7 +197,11 @@ impl OpenDialog {
     pub fn execute(ui: &mut Ui, id: ComponentId) {
         // O SaveDialog primeiro: o `get::<OpenDialog>` também acha o de dentro dele.
         let options = if let Some(d) = ui.get::<SaveDialog>(id) {
-            d.dialog.options(true)
+            let mut options = d.dialog.options(true);
+            if let Some(name) = with_default_ext(&options.file_name, &d.default_ext) {
+                options.file_name = name;
+            }
+            options
         } else if let Some(d) = ui.get::<OpenDialog>(id) {
             d.options(false)
         } else {
@@ -168,6 +227,14 @@ impl Component for OpenDialog {
         kind: DialogKind => "Behavior";
         events: on_select: Vec<String>, on_cancel: ()
     }
+
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        EXECUTE
+    }
+
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        invoke_execute(ctx, "OpenDialog", method, OpenDialog::execute)
+    }
 }
 
 impl SaveDialog {
@@ -179,6 +246,14 @@ impl SaveDialog {
 impl Component for SaveDialog {
     fn class_name(&self) -> &'static str {
         "SaveDialog"
+    }
+
+    properties! {
+        default_ext: String => "Behavior"
+    }
+
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        EXECUTE
     }
 
     fn inner(&self) -> Option<&dyn Component> {
@@ -355,6 +430,16 @@ impl Component for MessageDialog {
         show_icon: bool => "Appearance",
         danger: bool => "Appearance";
         events: on_close: aylis_core::ModalResult
+    }
+
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        EXECUTE
+    }
+
+    fn invoke(&mut self, ctx: &mut EventCtx<'_>, method: &str, _args: &[aylis_core::PropValue]) -> Result<aylis_core::PropValue, String> {
+        invoke_execute(ctx, "MessageDialog", method, |ui, id| {
+            MessageDialog::execute(ui, id);
+        })
     }
 }
 

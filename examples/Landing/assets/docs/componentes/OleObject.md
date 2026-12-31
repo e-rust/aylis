@@ -14,6 +14,14 @@ Comanda um programa instalado pela automação OLE (Excel, Word, Outlook), por c
 | `use_running` | Usar o já aberto | lógico | Usa o programa já aberto (só cria se não houver). |
 | `call_timeout` | Tempo limite da chamada | inteiro | Milissegundos para esperar cada resposta do programa (um diálogo aberto nele o prende). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `opened` | lógico | O objeto está criado e aceita comandos. |
+
 ## Em código
 
 No form, o `OleObject1` com o evento ligado (no Object Inspector, na aba Eventos):
@@ -27,8 +35,8 @@ E o handler, um método do form (`self.OleObject1` já é um `OleObject`):
 ```rust
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.OleObject1.prog_id(ui);
-        self.OleObject1.set_prog_id(ui, format!("{atual}!"));
+        let opened = self.OleObject1.opened(ui);
+        println!("opened: {opened}");
     }
 }
 ```

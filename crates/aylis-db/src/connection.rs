@@ -48,7 +48,7 @@ impl Db {
         Self { pool, source, conn: RefCell::new(Some(conn)), depth: Cell::new(0), lost: RefCell::default(), conflict: Cell::new(false), dirty: Cell::new(false), quiet: Cell::new(false) }
     }
 
-    /// O banco: `postgres`, `mysql`, `sqlserver` ou `sqlite`.
+    /// O banco: `postgres`, `mysql`, `sqlserver`, `firebird`, `oracle` ou `sqlite`.
     pub fn dialect(&self) -> &'static str {
         self.pool.dialect()
     }
@@ -155,7 +155,7 @@ impl Db {
     }
 
     /// Vários comandos num texto só, sem parâmetros (criar tabelas, um script de atualização). No SQL
-    /// Server, o `GO` sozinho na linha separa os lotes.
+    /// Server, o `GO` sozinho na linha separa os lotes; no Oracle, a `/`; no Firebird vale o `SET TERM`.
     pub fn script(&self, sql: &str) -> Result<(), DbError> {
         self.dirty.set(true);
         self.timed(sql, |conn| conn.raw.script(sql).map(|()| 0)).map(|_| ())

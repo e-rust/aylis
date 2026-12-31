@@ -13,6 +13,7 @@ Imagem de um campo: campo `blob` com os bytes da imagem (PNG, JPEG...) ou campo 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `image` | Imagem | texto | Caminho do arquivo, relativo à pasta do projeto (só os do projeto; um do disco, pelo `ImageView::set_image_file`). |
+| `fallback_image` | Imagem reserva | texto | A imagem do app mostrada quando não há `image` ou quando ela não abre (a silhueta de quem não tem foto); vazio: nada aparece. |
 | `fit` | Ajuste | um de: `contain`, `cover`, `stretch`, `center`, `original` | Como a imagem ocupa o controle: `contain` (inteira, mantendo a proporção), `cover` (cobre, cortando as bordas), `stretch` (estica), `center` ou `original` (tamanho real). |
 | `radius` | Raio dos cantos | número | Arredonda os cantos (recorta a imagem). |
 | `animate` | Animar | lógico | Toca o GIF e o WebP animados (desligado: o primeiro quadro). |
@@ -22,6 +23,7 @@ Imagem de um campo: campo `blob` com os bytes da imagem (PNG, JPEG...) ou campo 
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
+| `editable` | Editável | lógico | Deixa a pessoa trocar a imagem de um campo `blob` (colar, soltar um arquivo, escolher ou tirar). |
 | `zoomable` | Ampliar com pinça | lógico | A pinça amplia e o dedo arrasta a imagem ampliada. |
 | `wheel_zoom` | Zoom pela roda | lógico | Com `zoomable`: a roda do mouse amplia em volta do ponteiro sem o Ctrl (o que está em volta não rola com o mouse em cima da imagem). |
 | `drag_pan` | Arrastar para mover | lógico | Com `zoomable`: o botão esquerdo do mouse arrasta a imagem ampliada, e dois cliques voltam à imagem inteira. |
@@ -39,6 +41,8 @@ Imagem de um campo: campo `blob` com os bytes da imagem (PNG, JPEG...) ou campo 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
+| `on_image_change` | — | Ao trocar a imagem |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 | `on_transform` | — | — |  |
 
 ## Em código
@@ -46,16 +50,15 @@ Imagem de um campo: campo `blob` com os bytes da imagem (PNG, JPEG...) ou campo 
 No form, o `DBImage1` com o evento ligado (no Object Inspector, na aba Eventos):
 
 ```json
-{ "class": "DBImage", "name": "DBImage1", "on_transform": "db_image1_transform" }
+{ "class": "DBImage", "name": "DBImage1", "on_image_change": "db_image1_image_change" }
 ```
 
 E o handler, um método do form (`self.DBImage1` já é um `DBImage`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn db_image1_transform(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DBImage1.data_field(ui);
-        self.DBImage1.set_data_field(ui, format!("{atual}!"));
+    pub fn db_image1_image_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("DBImage1: on_image_change");
     }
 }
 ```

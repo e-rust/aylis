@@ -154,9 +154,8 @@ E o handler, um método do form (`self.Field1` já é um `Field`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn field1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Field1.field_name(ui);
-        self.Field1.set_field_name(ui, format!("{atual}!"));
+    pub fn field1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Field1: on_change");
     }
 }
 ```

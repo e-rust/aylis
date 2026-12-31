@@ -32,9 +32,8 @@ E o handler, um método do form (`self.ActivityIndicator1` já é um `ActivityIn
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ActivityIndicator1.active(ui);
-        self.ActivityIndicator1.set_active(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ActivityIndicator1: on_show");
     }
 }
 ```

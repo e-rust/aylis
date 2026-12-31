@@ -541,7 +541,7 @@ fn arg<'a>(args: &'a Value, key: &str) -> &'a str {
 /// O arquivo de código: um caminho, ou o nome de um form do projeto (vazio: o form aberto).
 fn code_file(state: &Shared, file: &str) -> Result<std::path::PathBuf, String> {
     let path = std::path::PathBuf::from(file);
-    if !file.is_empty() && path.is_file() {
+    if path.is_absolute() && path.is_file() {
         return Ok(path);
     }
     let st = state.borrow();
@@ -1157,8 +1157,13 @@ fn run_tool_on(ui: &mut Ui, state: &Shared, ids: &Ids, name: &str, args: &Value)
             // Fora do modo ao vivo, o aberto é o form do agente (`live` diz qual vale).
             let open = json!({ "form": st.doc.form_name(), "file": st.doc.path.as_ref().map(|p| p.display().to_string()), "modified": st.doc.modified, "live": st.mcp_live });
             let Some(p) = &st.project else { return Ok(json!({ "project": null, "open": open })) };
+            let group = st.group.as_ref().map(|g| json!({ "file": g.path.display().to_string(), "projects": g.projects }));
             let forms = project_tools::forms(p);
-            Ok(json!({ "project": p.name, "dir": p.dir().display().to_string(), "forms": forms, "open": open }))
+            let mut info = json!({ "project": p.name, "dir": p.dir().display().to_string(), "forms": forms, "open": open });
+            if let Some(group) = group {
+                info["group"] = group;
+            }
+            Ok(info)
         }
         "open_form" => {
             let form = arg(args, "name").to_string();
@@ -1688,7 +1693,7 @@ pub fn output_json(st: &crate::state::State, args: &Value) -> Result<Value, Stri
 /// Compilar, executar, publicar e testar num projeto em modo restrito: o erro, para o agente
 /// dizer ao usuário (a confiança é só dele, pelo diálogo da IDE; o MCP não confirma).
 pub(crate) fn restricted(state: &Shared) -> Result<(), String> {
-    if state.borrow().restricted {
+    if !crate::trust::granted(state) {
         return Err(aylis_tools::trust::RESTRICTED.into());
     }
     Ok(())

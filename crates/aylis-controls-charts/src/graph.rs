@@ -8,6 +8,8 @@
 //! - clicar seleciona nó (`on_node_click`) ou cabo (`on_cable_click`); Delete apaga o cabo
 //!   selecionado (`on_cable_delete`) ou o nó selecionado com os cabos dele (`on_node_delete`,
 //!   que pergunta antes: o `ui.refuse` no handler deixa o nó).
+//! - Ctrl+Z desfaz e Ctrl+Y (ou Ctrl+Shift+Z) refaz o que o usuário mudou; as setas movem o nó
+//!   selecionado (Shift: mais longe), `+` e `-` mudam o zoom e Esc desiste do arrasto.
 //! - com `snap`, o nó desliza de ponto em ponto da grade (`glide_duration_ms` e a curva
 //!   `glide_easing`, que pode ser uma `cubic-bezier` com os pontos de controle);
 //! - áreas ([`GraphZone`]): o nó com [`GraphNode::zones`] só fica dentro delas; solto fora,
@@ -35,6 +37,8 @@ use aylis_core::{
 use serde_json::{Value, json};
 
 use crate::leaf_control;
+
+mod history;
 
 /// O registro de um nó (o `nodes` do [`NodeGraph`]). `x` e `y` em unidades do mundo (antes do
 /// zoom); sem `width`, 300. `source`: só a porta de saída (um microfone); `sink`: só a de
@@ -483,7 +487,8 @@ pub enum GraphSelection {
 enum Drag {
     None,
     Pan { start: PointF, origin: PointF },
-    Node { id: String, grab: PointF, moved: bool },
+    /// `start`: onde o nó estava (o Esc e o desfazer o levam de volta).
+    Node { id: String, grab: PointF, moved: bool, start: PointF },
     Wire { from: String, at: PointF },
 }
 
@@ -543,6 +548,7 @@ pub struct NodeGraph {
     /// A vista já foi enquadrada uma vez com conteúdo: daí em diante, mudar de tamanho (um
     /// painel abrindo do lado) mantém o `pan` e o `zoom`.
     fitted: bool,
+    history: history::History,
 }
 
 impl Default for NodeGraph {
@@ -568,6 +574,7 @@ impl Default for NodeGraph {
             glides: RefCell::new(HashMap::new()),
             user_view: false,
             fitted: false,
+            history: history::History::default(),
         }
     }
 }
@@ -800,6 +807,9 @@ impl NodeGraph {
     /// Depois de trocar uma lista inteira (a propriedade, o `clear`): a seleção e o que guardava
     /// índices ou ids dos itens de antes saem.
     fn after_set(&mut self, name: &str) {
+        if matches!(name, "nodes" | "cables") {
+            self.history.clear();
+        }
         match name {
             "nodes" => {
                 if let GraphSelection::Node(id) = &self.selection {
@@ -1014,6 +1024,41 @@ impl NodeGraph {
             .map(|n| n.id.clone())
     }
 
+    /// As setas no nó selecionado: uma célula da grade (com `snap`) ou 1 unidade; com Shift, cinco
+    /// células ou 10 unidades. Fora das áreas dele, para no lugar válido mais perto. `false` sem
+    /// um nó selecionado (a seta segue para quem está em volta).
+    fn nudge(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) -> bool {
+        let GraphSelection::Node(id) = self.selection.clone() else { return false };
+        let Some(from) = self.node(&id).map(|n| n.position) else { return false };
+        if self.drag != Drag::None {
+            return true;
+        }
+        let step = match (self.snap, event.modifiers.shift) {
+            (true, false) => GRID,
+            (true, true) => GRID * 5.0,
+            (false, false) => 1.0,
+            (false, true) => 10.0,
+        };
+        let (dx, dy) = match event.key {
+            Key::Left => (-step, 0.0),
+            Key::Right => (step, 0.0),
+            Key::Up => (0.0, -step),
+            _ => (0.0, step),
+        };
+        let at = PointF::new(from.x + dx, from.y + dy);
+        let to = self.valid_position(&id, if self.snap { snap_to_grid(at) } else { at });
+        if to == from {
+            return true;
+        }
+        if let Some(n) = self.node_mut(&id) {
+            n.position = to;
+        }
+        self.glide(&id, from, to);
+        self.history.moved(&id, from, true);
+        ctx.fire("on_node_moved", EventArgs::Text(id));
+        true
+    }
+
     fn accent(&self, ctx: &PaintCtx<'_>, node: &GraphNode) -> Color {
         node.color.unwrap_or_else(|| ctx.theme.color("primary"))
     }
@@ -1030,7 +1075,7 @@ impl Component for NodeGraph {
         show_grid: bool => "Appearance",
         glide_duration_ms: f64 => "Animation",
         glide_easing: Easing => "Animation";
-        events: on_node_click: String, on_node_moved: String, on_cable_click: String, on_cable_delete: String, on_node_delete: String, on_connect: String, on_pane_click: ();
+        events: on_node_click: String, on_node_moved: String, on_cable_click: String, on_cable_delete: String, on_node_delete: String, on_node_restore: String, on_connect: String, on_pane_click: ();
         on_set: after_set
     }
 
@@ -1052,6 +1097,11 @@ impl Component for NodeGraph {
             MethodInfo::new("zone", &[String], Some(Record(&GRAPH_ZONE))).params(&["id"]),
             MethodInfo::new("clear", &[], None),
             MethodInfo::new("fit", &[], None),
+            MethodInfo::new("undo", &[], Some(Bool)),
+            MethodInfo::new("redo", &[], Some(Bool)),
+            MethodInfo::new("can_undo", &[], Some(Bool)),
+            MethodInfo::new("can_redo", &[], Some(Bool)),
+            MethodInfo::new("clear_undo", &[], None),
         ];
         METHODS
     }
@@ -1134,6 +1184,14 @@ impl Component for NodeGraph {
                 self.fit();
                 PropValue::Null
             }
+            "undo" => PropValue::Bool(self.undo(ctx)),
+            "redo" => PropValue::Bool(self.redo(ctx)),
+            "can_undo" => return Ok(PropValue::Bool(self.can_undo())),
+            "can_redo" => return Ok(PropValue::Bool(self.can_redo())),
+            "clear_undo" => {
+                self.clear_undo();
+                return Ok(PropValue::Null);
+            }
             _ => return Err(format!("NodeGraph não tem o método '{method}'")),
         };
         ctx.repaint();
@@ -1182,7 +1240,7 @@ impl Component for NodeGraph {
             } else if let Some(i) = self.node_at(w) {
                 let n = &self.nodes[i];
                 let id = n.id.clone();
-                self.drag = Drag::Node { id: id.clone(), grab: PointF::new(w.x - n.position.x, w.y - n.position.y), moved: false };
+                self.drag = Drag::Node { id: id.clone(), grab: PointF::new(w.x - n.position.x, w.y - n.position.y), moved: false, start: n.position };
                 // O nó escolhido fica por cima.
                 let node = self.nodes.remove(i);
                 self.nodes.push(node);
@@ -1219,7 +1277,7 @@ impl Component for NodeGraph {
                 self.pan = PointF::new(origin.x + p.x - start.x, origin.y + p.y - start.y);
                 self.user_view = true;
             }
-            Drag::Node { id, grab, moved } => {
+            Drag::Node { id, grab, moved, .. } => {
                 *moved = true;
                 let (id, grab) = (id.clone(), *grab);
                 // A posição vem do ponto agarrado (a inicial mais o deslocamento do mouse), e
@@ -1248,7 +1306,7 @@ impl Component for NodeGraph {
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let w = self.to_world(event.position);
         match std::mem::replace(&mut self.drag, Drag::None) {
-            Drag::Node { id, moved: true, .. } => {
+            Drag::Node { id, moved: true, start, .. } => {
                 let snap = self.snap;
                 if let Some(from) = self.node(&id).map(|n| n.position) {
                     let snapped = if snap { snap_to_grid(from) } else { from };
@@ -1258,6 +1316,9 @@ impl Component for NodeGraph {
                         n.position = to;
                     }
                     self.glide(&id, from, to);
+                    if to != start {
+                        self.history.moved(&id, start, false);
+                    }
                 }
                 ctx.fire("on_node_moved", EventArgs::Text(id));
             }
@@ -1266,6 +1327,7 @@ impl Component for NodeGraph {
                     let id = self.new_cable_id();
                     self.cables.push(GraphCable::new(id.clone(), from, to));
                     self.selection = GraphSelection::Cable(id.clone());
+                    self.history.connected(&id);
                     ctx.fire("on_connect", EventArgs::Text(id));
                 }
             }
@@ -1293,39 +1355,53 @@ impl Component for NodeGraph {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
-        if matches!(event.key, Key::Delete | Key::Backspace) {
-            match self.selection.clone() {
-                GraphSelection::Cable(id) => {
-                    self.disconnect(&id);
-                    ctx.fire("on_cable_delete", EventArgs::Text(id));
+        let m = event.modifiers;
+        match event.key {
+            Key::Delete | Key::Backspace => match self.selection.clone() {
+                GraphSelection::Cable(id) => self.delete_cable(ctx, id),
+                GraphSelection::Node(id) => self.delete_node(ctx, &id),
+                GraphSelection::None => return,
+            },
+            Key::Char('z' | 'Z') if m.ctrl && !m.alt => {
+                if m.shift {
+                    self.redo(ctx);
+                } else {
+                    self.undo(ctx);
                 }
-                // O nó sai com os cabos dele; o `on_node_delete` pergunta antes, e o
-                // `ui.refuse` no handler deixa o nó.
-                GraphSelection::Node(id) => {
-                    use aylis_core::question::{Answer, Asked};
-                    match ctx.ui.ask(ctx.id, "on_node_delete", &EventArgs::Text(id.clone())) {
-                        Asked::Answered(Answer::Refused(_)) => {}
-                        Asked::Answered(_) => self.remove_node(&id),
-                        // O handler adiou a resposta: o nó sai se ele aceitar.
-                        Asked::Deferred(token) => {
-                            let graph = ctx.id;
-                            ctx.ui.on_answer(token, move |ui, answer| {
-                                if matches!(answer, Answer::Refused(_)) {
-                                    return;
-                                }
-                                if let Some(g) = ui.get_mut::<NodeGraph>(graph) {
-                                    g.remove_node(&id);
-                                }
-                                ui.invalidate();
-                            });
+            }
+            Key::Char('y' | 'Y') if m.ctrl && !m.alt => {
+                self.redo(ctx);
+            }
+            // Desiste do arrasto: o nó volta para onde estava e o cabo some, sem avisar o app.
+            Key::Escape => match std::mem::replace(&mut self.drag, Drag::None) {
+                Drag::Node { id, start, .. } => {
+                    if let Some(from) = self.node(&id).map(|n| n.position) {
+                        if let Some(n) = self.node_mut(&id) {
+                            n.position = start;
                         }
+                        self.glide(&id, from, start);
                     }
                 }
-                GraphSelection::None => return,
+                Drag::Wire { .. } => {}
+                other => {
+                    self.drag = other;
+                    return;
+                }
+            },
+            Key::Left | Key::Right | Key::Up | Key::Down if !m.ctrl && !m.alt => {
+                if !self.nudge(ctx, event) {
+                    return;
+                }
             }
-            ctx.repaint();
-            ctx.set_handled();
+            Key::Char(c @ ('+' | '=' | '-' | '_')) if !m.alt => {
+                let b = self.base.bounds();
+                self.zoom_at(if matches!(c, '+' | '=') { 1.2 } else { 1.0 / 1.2 }, PointF::new(b.width / 2.0, b.height / 2.0));
+                self.user_view = true;
+            }
+            _ => return,
         }
+        ctx.repaint();
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {

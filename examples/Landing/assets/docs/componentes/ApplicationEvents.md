@@ -48,7 +48,7 @@ Os eventos da aplicação inteira, num componente não visual de qualquer form: 
 | `on_appearance_change` | — | — |  |
 | `on_do_not_disturb_change` | — | — |  |
 | `on_network_change` | — | — |  |
-| `on_zoom_change` | — | — |  |
+| `on_zoom_change` | — | Ao mudar o zoom |  |
 | `on_devices_change` | — | — |  |
 | `on_session_ending` | — | — | sim (recusar com a exceção) |
 | `on_session_end` | — | — |  |
@@ -70,9 +70,8 @@ E o handler, um método do form (`self.ApplicationEvents1` já é um `Applicatio
 
 ```rust
 impl FrmPrincipal {
-    pub fn application_events1_key_down(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ApplicationEvents1.tag(ui);
-        self.ApplicationEvents1.set_tag(ui, atual + 1);
+    pub fn application_events1_key_down(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ApplicationEvents1: on_key_down");
     }
 }
 ```

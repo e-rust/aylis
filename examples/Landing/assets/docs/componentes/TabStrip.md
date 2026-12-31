@@ -116,14 +116,22 @@ impl FrmTabStripDocuments {
 | `show_list` | Lista das abas | lógico | O ▾ na ponta da faixa, com a lista de todas as abas (escolher uma vai até ela). |
 | `tab_menu` | Menu da aba | lógico | O menu do botão direito numa aba: Fechar, Fechar as outras, as da direita e as da esquerda (só com `closable`; o `popup_menu` do app vence). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `tabs` | lista de `TabStripItem` | As abas em JSON: o título, o ícone, a dica e se há alteração sem salvar. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
 | `on_change` | o valor mudou (pelo usuário ou pelo código) | — |  |
-| `on_close` | o form fechou | — |  |
+| `on_close` | o form fechou | Ao fechar |  |
 | `on_add` | — | — |  |
-| `on_reorder` | — | — |  |
+| `on_reorder` | — | Ao reordenar |  |
 | `on_tear_off` | — | — |  |
 | `on_tab_drop` | — | — |  |
 | `on_new_window` | — | — |  |
@@ -140,9 +148,8 @@ E o handler, um método do form (`self.TabStrip1` já é um `TabStrip`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn tab_strip1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.TabStrip1.tab_index(ui);
-        self.TabStrip1.set_tab_index(ui, atual + 1);
+    pub fn tab_strip1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::TabStrip, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

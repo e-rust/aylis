@@ -18,6 +18,14 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// O tamanho em pixels de um arquivo de imagem, pelo cabeçalho (sem decodificar). `None` se os
+/// bytes não são de um formato que o Aylis lê ou se a imagem passa dos limites.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    aylis_core::image::checked_size(width, height).ok()?;
+    Some((width, height))
+}
+
 /// Uma [`Image`] num PNG comprimido: a de pixels (uma captura, um quadro) ou a de um arquivo de
 /// outro formato (JPEG, BMP, GIF), decodificada. O arquivo que já é PNG volta como está. `None`
 /// se não decodifica.

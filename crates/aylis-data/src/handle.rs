@@ -1675,10 +1675,22 @@ impl DataSet<'_> {
     /// Grava a edição ou inclusão (como `Post`). Antes, os controles gravam o texto
     /// pendente; depois, valida `required` e chama `before_post`. No modo `on_post`,
     /// envia o delta ao backend em seguida.
+    ///
+    /// A recusa de um campo (o `required`, a validação) aparece também no `error` dos controles
+    /// ligados a ele, até o campo mudar, o registro ser gravado ou a edição ser cancelada.
     pub fn post(&mut self) -> DataResult {
         if !self.state().is_editing() {
             return Ok(());
         }
+        crate::binding::clear_errors(self.ui, self.id, None);
+        let result = self.try_post();
+        if let Err(DataError { field: Some(field), message, .. }) = &result {
+            crate::binding::show_error(self.ui, self.id, field, message);
+        }
+        result
+    }
+
+    fn try_post(&mut self) -> DataResult {
         self.notify(DataEvent::UpdateData);
         // Texto digitado ainda no `on_set_text` do backend: grava quando a resposta chegar.
         let cds = self.cds_mut()?;
@@ -1721,6 +1733,11 @@ impl DataSet<'_> {
                     if row.status == RowStatus::Unmodified {
                         row.original = Some(Box::new(current));
                         row.status = RowStatus::Modified;
+                    } else if !cds.applying && row.original.as_deref() == Some(&values) {
+                        // Voltou ao que veio do backend: não há mais o que gravar. (Com um
+                        // envio no ar, o backend está recebendo o valor de antes.)
+                        row.original = None;
+                        row.status = RowStatus::Unmodified;
                     }
                     row.data = RowData::Owned(Box::new(values));
                     row.error = None;
@@ -1762,6 +1779,7 @@ impl DataSet<'_> {
         cds.field_errors.clear();
         cds.awaiting_text.clear();
         cds.post_deferred = false;
+        crate::binding::clear_errors(self.ui, self.id, None);
         self.state_changed();
         self.notify(DataEvent::DataSetChanged);
         Ok(())
@@ -1891,6 +1909,7 @@ impl DataSet<'_> {
         }
         // Valor novo: o erro do anterior não vale mais (a validação remota responde de novo).
         cds.field_errors.retain(|(f, _)| !f.eq_ignore_ascii_case(&name));
+        crate::binding::clear_errors(self.ui, self.id, Some(&name));
         self.notify(DataEvent::RecordChanged(Some(name.clone())));
         self.ui.fire(field_id, "on_change", &EventArgs::Text(text.clone()));
         if let Some(token) = validating {

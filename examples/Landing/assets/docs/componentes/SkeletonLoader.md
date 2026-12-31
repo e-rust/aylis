@@ -27,9 +27,8 @@ E o handler, um método do form (`self.SkeletonLoader1` já é um `SkeletonLoade
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.SkeletonLoader1.animated(ui);
-        self.SkeletonLoader1.set_animated(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("SkeletonLoader1: on_show");
     }
 }
 ```

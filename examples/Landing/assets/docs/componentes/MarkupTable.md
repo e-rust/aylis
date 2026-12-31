@@ -35,9 +35,8 @@ E o handler, um método do form (`self.MarkupTable1` já é um `MarkupTable`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.MarkupTable1.dense(ui);
-        self.MarkupTable1.set_dense(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("MarkupTable1: on_show");
     }
 }
 ```

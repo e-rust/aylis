@@ -597,8 +597,17 @@ pub fn structure(ui: &mut Ui, state: &Shared, ids: &Ids) {
 
 /// O gerenciador de projeto: os forms, quem é o principal e quem nasce no início.
 pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
-    let project = state.borrow().project.clone();
-    let Some(project) = project else {
+    let (project, group) = {
+        let st = state.borrow();
+        (st.project.clone(), st.group.clone())
+    };
+    // O título do painel (o primeiro rótulo ao lado da árvore).
+    let title = if group.is_some() { "GRUPO DE PROJETOS" } else { "PROJETO" };
+    let header = ui.parent(ids.project).and_then(|p| ui.children(p).iter().copied().find(|&c| ui.get::<Label>(c).is_some()));
+    if let Some(header) = header.filter(|&h| PANEL_TITLE.with(|t| t.replace(Some((h, title)))) != Some((h, title))) {
+        let _ = ui.set_prop(header, "text", ui.tr(title));
+    }
+    if project.is_none() && group.is_none() {
         clear(ui, ids.project);
         // A lite do navegador: o form fica guardado no navegador e sai em ZIP.
         if !crate::lite::can(crate::lite::Capability::Disk) {
@@ -641,7 +650,7 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
             }
         }
         return;
-    };
+    }
     // O item atual: no código, o fonte da aba ativa (o de um form conta como o form); senão o
     // form no designer.
     let current = {
@@ -649,7 +658,7 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let file = st.code_view.then(|| crate::codewindow::active_location(ui).map(|(f, _)| f)).flatten();
         match file {
             Some(f) => {
-                let form = project.forms.iter().find(|e| crate::debugger::norm(&aylis_project::codegen::entry_source(&project, e)) == f);
+                let form = project.as_ref().and_then(|p| p.forms.iter().find(|e| crate::debugger::norm(&aylis_project::codegen::entry_source(p, e)) == f));
                 match form {
                     Some(e) => format!("form:{}", e.name),
                     None => format!("file:{}", f.display()),
@@ -658,17 +667,21 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
             None => format!("form:{}", st.doc.form_name()),
         }
     };
-    let scan = project_scan(ui, state, ids, &project);
-    let build = |st: &crate::state::State| {
-        project_nodes(&project, &scan, &current, &st.project_tree_open)
+    let (nodes, selected) = match (&group, &project) {
+        (Some(group), _) => group_nodes(ui, state, ids, group, &current),
+        (None, Some(project)) => {
+            let scan = project_scan(ui, state, ids, project);
+            project_nodes(project, &scan, &current, &state.borrow().project_tree_open)
+        }
+        (None, None) => return,
     };
-    let (nodes, selected) = build(&state.borrow());
     // A árvore começa fechada e fica como o usuário deixar (guardada por projeto; I10 do
     // Tabernáculo): o item atual não abre as pastas sozinho.
     if state.borrow().project_tree_current != current {
         state.borrow_mut().project_tree_current = current.clone();
     }
-    let title_text = project.name.clone();
+    // No grupo, os nomes estão na própria árvore.
+    let title_text = project.as_ref().filter(|_| group.is_none()).map(|p| p.name.clone()).unwrap_or_default();
     // A árvore já está lá com os mesmos nós: só marca o form aberto (refazer perderia a
     // rolagem e piscaria a cada mudança no form).
     let existing = ui.children(ids.project).iter().copied().find(|&c| ui.get::<TreeView>(c).is_some());
@@ -684,6 +697,7 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
     clear(ui, ids.project);
     let title = label(ui, ids.project, &title_text, Align::Top, 26.0);
     let _ = ui.set_prop(title, "font_size", 14);
+    let _ = ui.set_prop(title, "visible", group.is_none());
     let tree = ui.add(TreeView::default(), ids.project);
     ui.control_mut(tree).unwrap().set_align(Align::Client);
     let _ = ui.set_prop(tree, "hint", "★ principal   ● criado no início   ⛁ DataModule   (botão direito: opções)");
@@ -699,7 +713,8 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let (state, ids) = (state.clone(), *ids);
         ui.on(tree, "on_change", move |ui, sender, _| {
             let data = ui.get::<TreeView>(sender).and_then(|t| t.selected()).map(|n| n.data.clone()).unwrap_or_default();
-            if !data.starts_with("file:") && open_project_node(ui, &state, &data) {
+            let leaf = split_node(&data).1;
+            if !leaf.starts_with("file:") && !leaf.starts_with("project:") && open_project_node(ui, &state, &ids, &data) {
                 refresh(ui, &state, &ids);
             }
         });
@@ -708,7 +723,7 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let (state, ids) = (state.clone(), *ids);
         ui.on(tree, "on_dbl_click", move |ui, sender, _| {
             let data = ui.get::<TreeView>(sender).and_then(|t| t.selected()).map(|n| n.data.clone()).unwrap_or_default();
-            if open_project_node(ui, &state, &data) {
+            if open_project_node(ui, &state, &ids, &data) {
                 refresh(ui, &state, &ids);
             }
         });
@@ -722,17 +737,41 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
             }
             let data = ui.get::<TreeView>(sender).and_then(|t| t.selected()).map(|n| n.data.clone()).unwrap_or_default();
             // Só o fonte: no form e na pasta, o Enter segue para a árvore (abre e fecha).
-            if data.starts_with("file:") && open_project_node(ui, &state, &data) {
+            if split_node(&data).1.starts_with("file:") && open_project_node(ui, &state, &ids, &data) {
                 refresh(ui, &state, &ids);
             }
         });
     }
     // Abrir e fechar pastas fica guardado (o painel é refeito a cada mudança).
     for (event, open) in [("on_expand", true), ("on_collapse", false)] {
-        let state = state.clone();
+        let (state, ids) = (state.clone(), *ids);
         ui.on(tree, event, move |ui, sender, _| {
             let Some(t) = ui.get::<TreeView>(sender) else { return };
             let Some(key) = t.last_toggled().and_then(|p| t.node(&p).map(|n| n.data.clone())) else { return };
+            let set = |list: &mut std::collections::HashSet<String>, key: &str| if open { list.insert(key.to_string()) } else { list.remove(key) };
+            // O grupo e os projetos dele: o que ainda não foi lido é lido ao abrir.
+            if key == "group:" || key.starts_with("project:") {
+                set(&mut state.borrow_mut().group_open, &key);
+                if let Some(path) = key.strip_prefix("project:").filter(|_| open) {
+                    crate::group::load(&state, std::path::Path::new(path));
+                }
+                {
+                    let st = state.borrow();
+                    if let Some(g) = &st.group {
+                        crate::actions::remember_project_tree(&g.path, &st.group_open);
+                    }
+                }
+                self::project(ui, &state, &ids);
+                return;
+            }
+            if let (Some(owner), leaf) = split_node(&key) {
+                let mut st = state.borrow_mut();
+                if let Some(p) = st.parked.iter_mut().find(|p| p.project.path == owner) {
+                    set(&mut p.tree_open, leaf);
+                    crate::actions::remember_project_tree(&p.project.path, &p.tree_open);
+                }
+                return;
+            }
             let mut st = state.borrow_mut();
             if open {
                 st.project_tree_open.insert(key);
@@ -744,15 +783,27 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
             }
         });
     }
-    // O menu de contexto age sobre o form do clique direito.
+    // O menu de contexto age sobre o form do clique direito; no grupo, o nó dele e o de cada
+    // projeto têm o próprio.
     let menu = ui.add(PopupMenu::default(), ids.project);
     ui.control_mut(tree).unwrap().set_popup_menu(Some(menu));
+    let group_menus = group.is_some().then(|| group_menus(ui, state, ids));
     {
         let state = state.clone();
         ui.on(tree, "on_pointer_down", move |ui, sender, _| {
-            let form = ui.get::<TreeView>(sender).and_then(|t| t.context_node()).and_then(|n| n.data.strip_prefix("form:").map(str::to_string));
-            if form.is_some() {
-                state.borrow_mut().context_form = form;
+            let Some(data) = ui.get::<TreeView>(sender).and_then(|t| t.context_node()).map(|n| n.data.clone()) else { return };
+            let (owner, leaf) = split_node(&data);
+            let mut st = state.borrow_mut();
+            st.context_project = owner.map(std::path::Path::to_path_buf).or_else(|| leaf.strip_prefix("project:").map(Into::into));
+            if let Some(form) = leaf.strip_prefix("form:") {
+                st.context_form = Some(form.to_string());
+            }
+            drop(st);
+            if let Some((group_menu, project_menu)) = group_menus {
+                let shown = if data == "group:" { group_menu } else if leaf.starts_with("project:") { project_menu } else { menu };
+                if let Some(c) = ui.control_mut(sender) {
+                    c.set_popup_menu(Some(shown));
+                }
             }
         });
     }
@@ -773,7 +824,13 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
         let item = ui.add(MenuItem::new(text), menu);
         let (state, ids) = (state.clone(), *ids);
         ui.on_click(item, move |ui, _| {
-            let form = state.borrow().context_form.clone();
+            let (form, owner) = {
+                let st = state.borrow();
+                (st.context_form.clone(), st.context_project.clone())
+            };
+            if owner.is_some_and(|p| !crate::group::activate(ui, &state, &ids, &p)) {
+                return refresh(ui, &state, &ids);
+            }
             if let Some(form) = form {
                 action(ui, &state, &ids, &form);
             }
@@ -782,9 +839,153 @@ pub fn project(ui: &mut Ui, state: &Shared, ids: &Ids) {
     }
 }
 
+thread_local! {
+    /// O rótulo do título do painel e o texto que ele mostra.
+    static PANEL_TITLE: std::cell::Cell<Option<(ComponentId, &'static str)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Separa, no nó da árvore, o projeto do grupo que não é o ativo e o resto. Nos do ativo (e sem grupo)
+/// só há o resto.
+fn split_node(data: &str) -> (Option<&std::path::Path>, &str) {
+    match data.strip_prefix("in:").and_then(|d| d.split_once('\n')) {
+        Some((project, rest)) => (Some(std::path::Path::new(project)), rest),
+        None => (None, data),
+    }
+}
+
+/// A árvore com o nível do grupo: o grupo, os projetos na ordem dele e, em cada um, o que o painel mostra
+/// de um projeto. O ativo vai em negrito.
+fn group_nodes(ui: &Ui, state: &Shared, ids: &Ids, group: &aylis_project::group::ProjectGroup, current: &str) -> (Vec<TreeNode>, Option<Vec<usize>>) {
+    fn mark(nodes: &mut [TreeNode], prefix: &str) {
+        for n in nodes {
+            n.data.insert_str(0, prefix);
+            mark(&mut n.children, prefix);
+        }
+    }
+    let mut root = TreeNode::new(group.name()).with_icon("copy");
+    root.data = "group:".into();
+    root.bold = true;
+    let mut selected = None;
+    let st = state.borrow();
+    root.expanded = st.group_open.contains("group:");
+    for (i, path) in group.projects.iter().enumerate() {
+        let known = crate::debugger::norm(path);
+        let active = st.project.as_ref().filter(|p| p.path == known);
+        let parked = st.parked.iter().find(|p| p.project.path == known);
+        let name = active.or(parked.map(|p| &p.project)).map(|p| p.name.clone());
+        let mut node = TreeNode::new(name.unwrap_or_else(|| path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())).with_icon("window");
+        node.data = crate::group::project_key(path);
+        node.bold = active.is_some();
+        node.expanded = st.group_open.contains(&node.data);
+        if active.is_some() {
+            selected = Some(vec![0, i]);
+        }
+        // Recolhido, só a seta: o projeto não é lido.
+        node.children = match (active, parked) {
+            _ if !node.expanded => vec![TreeNode::new("…")],
+            (Some(project), _) => {
+                let (nodes, path) = project_nodes(project, &project_scan(ui, state, ids, project), current, &st.project_tree_open);
+                selected = Some([0, i].into_iter().chain(path.into_iter().flatten()).collect());
+                nodes
+            }
+            (None, Some(p)) => {
+                let (mut nodes, _) = project_nodes(&p.project, &project_scan(ui, state, ids, &p.project), "", &p.tree_open);
+                mark(&mut nodes, &format!("in:{}\n", p.project.path.display()));
+                nodes
+            }
+            (None, None) => {
+                node.expanded = false;
+                vec![TreeNode::new("…")]
+            }
+        };
+        root.children.push(node);
+    }
+    if !root.expanded {
+        selected = Some(vec![0]);
+    }
+    (vec![root], selected)
+}
+
+/// Os menus de contexto do grupo e de um projeto dele.
+fn group_menus(ui: &mut Ui, state: &Shared, ids: &Ids) -> (ComponentId, ComponentId) {
+    type Action = fn(&mut Ui, &Shared, &Ids);
+    let group: [(&str, Action); 11] = [
+        ("Adicionar projeto existente…", crate::group::add_dialog),
+        ("Adicionar projeto novo…", crate::group::add_new),
+        ("-", |_, _, _| {}),
+        ("Compilar todos", |ui, s, _| crate::group::build_all(ui, s, false)),
+        ("Verificar todos", |ui, s, _| crate::group::build_all(ui, s, true)),
+        ("-", |_, _, _| {}),
+        ("Salvar grupo", |_, s, _| crate::group::save(s)),
+        ("Salvar grupo como…", |_, s, i| crate::group::save_as(s, i)),
+        ("Renomear…", crate::group::rename_dialog),
+        ("-", |_, _, _| {}),
+        ("Fechar grupo", |ui, s, _| {
+            actions::close_project(ui, s);
+        }),
+    ];
+    type ProjectAction = fn(&mut Ui, &Shared, &Ids, &std::path::Path);
+    /// A ação do menu do projeto ativo, depois de este ficar ativo.
+    fn with_active(ui: &mut Ui, state: &Shared, ids: &Ids, project: &std::path::Path, action: Action) {
+        if crate::group::activate(ui, state, ids, project) {
+            action(ui, state, ids);
+        }
+    }
+    let project: [(&str, ProjectAction); 12] = [
+        ("Tornar ativo", |ui, s, i, p| with_active(ui, s, i, p, |_, _, _| {})),
+        ("-", |_, _, _, _| {}),
+        ("Executar", |ui, s, i, p| with_active(ui, s, i, p, |ui, s, _| crate::debugger::run(ui, s))),
+        ("Compilar", |ui, s, i, p| {
+            with_active(ui, s, i, p, |ui, s, _| {
+                crate::codewindow::save_all(ui);
+                crate::jobs::build(s, false);
+            })
+        }),
+        ("Publicar…", |ui, s, i, p| with_active(ui, s, i, p, crate::tooldialogs::publish)),
+        ("-", |_, _, _, _| {}),
+        ("Opções do projeto…", |ui, s, i, p| with_active(ui, s, i, p, crate::projectsettings::open)),
+        ("-", |_, _, _, _| {}),
+        ("Subir", |_, s, _, p| crate::group::shift(s, p, -1)),
+        ("Descer", |_, s, _, p| crate::group::shift(s, p, 1)),
+        ("-", |_, _, _, _| {}),
+        ("Tirar do grupo", crate::group::remove),
+    ];
+    let menus = (ui.add(PopupMenu::default(), ids.project), ui.add(PopupMenu::default(), ids.project));
+    for (text, action) in group {
+        let item = ui.add(MenuItem::new(text), menus.0);
+        let (state, ids) = (state.clone(), *ids);
+        ui.on_click(item, move |ui, _| {
+            action(ui, &state, &ids);
+            refresh(ui, &state, &ids);
+        });
+    }
+    for (text, action) in project {
+        let item = ui.add(MenuItem::new(text), menus.1);
+        let (state, ids) = (state.clone(), *ids);
+        ui.on_click(item, move |ui, _| {
+            let project = state.borrow().context_project.clone();
+            if let Some(project) = project {
+                action(ui, &state, &ids, &project);
+            }
+            refresh(ui, &state, &ids);
+        });
+    }
+    menus
+}
+
 /// Abre o que um nó da árvore do projeto aponta: o form no designer (a variante, na aba dela) ou
 /// o fonte no editor de código. Devolve se o nó abre algo (as pastas não).
-pub fn open_project_node(ui: &mut Ui, state: &Shared, data: &str) -> bool {
+pub fn open_project_node(ui: &mut Ui, state: &Shared, ids: &Ids, data: &str) -> bool {
+    let (owner, data) = split_node(data);
+    // Uma pasta de outro projeto do grupo não abre nada, e não troca o ativo.
+    if data.starts_with("dir:") {
+        return false;
+    }
+    if let Some(project) = owner.or_else(|| data.strip_prefix("project:").map(std::path::Path::new)) {
+        if !crate::group::activate(ui, state, ids, project) || owner.is_none() {
+            return true;
+        }
+    }
     if let Some(form) = data.strip_prefix("form:") {
         actions::open_project_form(state, form);
     } else if let Some((form, variant)) = data.strip_prefix("variant:").and_then(|v| v.split_once('|')) {
@@ -865,9 +1066,10 @@ fn markdown_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 thread_local! {
-    /// A última leitura, por projeto (o `.aylisproj`), e se há outra em andamento.
-    static SCAN: std::cell::RefCell<Option<(std::path::PathBuf, ProjectScan)>> = const { std::cell::RefCell::new(None) };
-    static SCANNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A última leitura de cada projeto à vista (o `.aylisproj`), e os que têm outra em andamento. Sem
+    /// grupo, só o aberto.
+    static SCAN: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, ProjectScan>> = std::cell::RefCell::default();
+    static SCANNING: std::cell::RefCell<std::collections::HashSet<std::path::PathBuf>> = std::cell::RefCell::default();
     /// Quem redesenha o painel quando uma leitura em segundo plano traz novidade.
     static PANEL: std::cell::RefCell<Option<(Shared, Ids)>> = const { std::cell::RefCell::new(None) };
 }
@@ -877,32 +1079,37 @@ thread_local! {
 /// mudou (um form novo, um fonte criado fora da IDE).
 fn project_scan(ui: &Ui, state: &Shared, ids: &Ids, project: &aylis_project::Project) -> ProjectScan {
     let key = project.path.clone();
-    let cached = SCAN.with(|s| s.borrow().as_ref().filter(|(p, _)| *p == key).map(|(_, scan)| scan.clone()));
+    let cached = SCAN.with(|s| s.borrow().get(&key).cloned());
     let Some(cached) = cached else {
         let fresh = ProjectScan::read(project);
-        SCAN.with(|s| *s.borrow_mut() = Some((key, fresh.clone())));
+        SCAN.with(|s| {
+            let mut s = s.borrow_mut();
+            if state.borrow().group.is_none() {
+                s.clear();
+            }
+            s.insert(key, fresh.clone());
+        });
         return fresh;
     };
     // No navegador o "disco" é a memória: ler de novo não custa.
     if !crate::lite::can(crate::lite::Capability::Disk) {
         let fresh = ProjectScan::read(project);
-        SCAN.with(|s| *s.borrow_mut() = Some((key, fresh.clone())));
+        SCAN.with(|s| s.borrow_mut().insert(key, fresh.clone()));
         return fresh;
     }
     PANEL.with(|p| *p.borrow_mut() = Some((state.clone(), *ids)));
-    if !SCANNING.with(|s| s.replace(true)) {
+    if SCANNING.with(|s| s.borrow_mut().insert(key)) {
         let (project, poster) = (project.clone(), ui.poster());
         std::thread::spawn(move || {
             let fresh = ProjectScan::read(&project);
             poster.post(move |ui| {
-                SCANNING.with(|s| s.set(false));
-                let changed = SCAN.with(|s| {
-                    let mut s = s.borrow_mut();
-                    let changed = s.as_ref().is_some_and(|(p, old)| *p == project.path && *old != fresh);
-                    if changed {
-                        *s = Some((project.path.clone(), fresh));
+                SCANNING.with(|s| s.borrow_mut().remove(&project.path));
+                let changed = SCAN.with(|s| match s.borrow_mut().get_mut(&project.path) {
+                    Some(old) if *old != fresh => {
+                        *old = fresh;
+                        true
                     }
-                    changed
+                    _ => false,
                 });
                 if changed {
                     if let Some((state, ids)) = PANEL.with(|p| p.borrow().clone()) {
@@ -1089,6 +1296,8 @@ fn same_item(a: &str, b: &str) -> bool {
 #[derive(Clone)]
 enum TabKind {
     Form(usize),
+    /// Um form de outro projeto do grupo: o `.aylisproj` e a posição nas abas dele.
+    Parked(std::path::PathBuf, usize),
     Code(std::path::PathBuf),
     /// A aba fixa "Rotas da API" do projeto de API, sempre a primeira.
     Routes,
@@ -1096,10 +1305,11 @@ enum TabKind {
 
 impl TabKind {
     /// O que identifica a aba entre uma atualização e outra (para guardar a ordem que o
-    /// usuário arrastou): o form pelo nome, o código pelo caminho.
-    fn key(&self, name: &str) -> String {
+    /// usuário arrastou): o form pelo nome (no grupo, com o projeto: a aba fica no lugar quando outro vira
+    /// o ativo), o código pelo caminho.
+    fn key(&self, name: &str, project: &str) -> String {
         match self {
-            TabKind::Form(_) => format!("form:{name}"),
+            TabKind::Form(_) | TabKind::Parked(..) => format!("form:{name}@{project}"),
             TabKind::Code(file) => format!("code:{}", file.display()),
             TabKind::Routes => "routes".to_string(),
         }
@@ -1109,6 +1319,8 @@ impl TabKind {
 thread_local! {
     /// O que é cada aba da faixa agora, na ordem dela (os handlers da faixa leem daqui).
     static KINDS: std::cell::RefCell<Vec<TabKind>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// A chave de cada uma ([`TabKind::key`]).
+    static KEYS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     /// A ordem que o usuário deixou arrastando (as chaves de [`TabKind::key`]); as abas
     /// novas vão para o fim.
     static ORDER: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
@@ -1123,22 +1335,39 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
     let strip = strip_of(ui, state, ids);
     let code_tabs = crate::codewindow::embedded_tabs(ui);
     let code_active = crate::codewindow::embedded_active(ui);
-    let mut tabs: Vec<(String, bool, bool, TabKind, String)> = Vec::new();
+    // O título, se tem alteração, se é a ativa, o que é, a dica, a chave e o projeto (no grupo).
+    let mut tabs: Vec<(String, bool, bool, TabKind, String, String, String)> = Vec::new();
     let api = crate::apiview::is_api_project(state);
     let routes_view = api && state.borrow().routes_view;
     {
         let st = state.borrow();
         let code_view = st.code_view && !code_tabs.is_empty();
         let count = if st.no_form { 0 } else { st.tab_count() };
-        let mut form_files = Vec::new();
+        let grouped = st.group.is_some();
+        let active_project = st.project.as_ref().filter(|_| grouped).map(|p| p.name.clone()).unwrap_or_default();
+        let mut form_files = std::collections::HashSet::new();
         for i in 0..count {
             let Some(d) = st.tab(i) else { continue };
             let file = actions::code_file_of(&st, d).map(|f| crate::debugger::norm(&f));
             let code_modified = file.as_ref().is_some_and(|f| code_tabs.iter().any(|(t, m)| t == f && *m));
             let active = !routes_view && if code_view { file.is_some() && file == code_active } else { i == st.active };
             let hint = file.as_ref().map(|f| f.display().to_string()).unwrap_or_default();
-            tabs.push((d.form_name(), d.modified || code_modified, active, TabKind::Form(i), hint));
+            let (name, kind) = (d.form_name(), TabKind::Form(i));
+            let key = kind.key(&name, &active_project);
+            tabs.push((name, d.modified || code_modified, active, kind, hint, key, active_project.clone()));
             form_files.extend(file);
+        }
+        // Os forms abertos dos outros projetos do grupo.
+        for p in &st.parked {
+            for (i, d) in p.desk.iter().flat_map(|d| d.docs()) {
+                let file = aylis_project::codegen::form_source(&p.project, &d.form_name()).map(|f| crate::debugger::norm(&f));
+                let code_modified = file.as_ref().is_some_and(|f| code_tabs.iter().any(|(t, m)| t == f && *m));
+                let hint = d.path.as_ref().map(|f| f.display().to_string()).unwrap_or_default();
+                let (name, kind) = (d.form_name(), TabKind::Parked(p.project.path.clone(), i));
+                let key = kind.key(&name, &p.project.name);
+                tabs.push((name, d.modified || code_modified, false, kind, hint, key, p.project.name.clone()));
+                form_files.extend(file);
+            }
         }
         for (file, modified) in &code_tabs {
             if form_files.contains(file) {
@@ -1146,7 +1375,10 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
             }
             let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
             let active = !routes_view && code_view && code_active.as_ref() == Some(file);
-            tabs.push((name, *modified, active, TabKind::Code(file.clone()), file.display().to_string()));
+            let owner = st.group_owner(file).and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned())).unwrap_or_default();
+            let kind = TabKind::Code(file.clone());
+            let key = kind.key(&name, "");
+            tabs.push((name, *modified, active, kind, file.display().to_string(), key, owner));
         }
     }
     // A ordem arrastada pelo usuário vale; o que não está nela fica no fim, na ordem natural.
@@ -1155,7 +1387,7 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
     ORDER.with(|order| {
         let order = order.borrow();
         let position: std::collections::HashMap<&str, usize> = order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
-        tabs.sort_by_cached_key(|(name, _, _, kind, _)| position.get(kind.key(name).as_str()).copied().unwrap_or(usize::MAX));
+        tabs.sort_by_cached_key(|t| position.get(t.5.as_str()).copied().unwrap_or(usize::MAX));
     });
     // O projeto de API: a tela das rotas numa aba fixa, a primeira (pedido do autor em 18/12).
     if api {
@@ -1168,19 +1400,20 @@ pub fn tabs(ui: &mut Ui, state: &Shared, ids: &Ids) {
             crate::apiview::show_tab(ui, state, ids);
         }
         let hint = ui.tr("As rotas, os módulos, a documentação e as estatísticas da API");
-        tabs.insert(0, (ui.tr("Rotas da API"), false, routes_view, TabKind::Routes, hint));
+        tabs.insert(0, (ui.tr("Rotas da API"), false, routes_view, TabKind::Routes, hint, TabKind::Routes.key("", ""), String::new()));
     }
     let index = tabs.iter().position(|t| t.2).unwrap_or_else(|| ui.get::<TabStrip>(strip).map_or(0, |s| s.tab_index.max(0) as usize));
     let list = tabs
         .iter()
-        .map(|(name, modified, _, kind, hint)| {
+        .map(|(name, modified, _, kind, hint, _, detail)| {
             let pinned = matches!(kind, TabKind::Routes);
             let icon = if pinned { "plug" } else { "" };
-            Tab { title: name.clone(), hint: hint.clone(), modified: *modified, pinned, icon: icon.to_string(), ..Default::default() }
+            Tab { title: name.clone(), hint: hint.clone(), modified: *modified, pinned, icon: icon.to_string(), detail: detail.clone(), ..Default::default() }
         })
         .collect();
     KINDS.with(|k| *k.borrow_mut() = tabs.iter().map(|t| t.3.clone()).collect());
-    let keys: Vec<String> = tabs.iter().map(|(name, _, _, kind, _)| kind.key(name)).collect();
+    let keys: Vec<String> = tabs.into_iter().map(|t| t.5).collect();
+    KEYS.with(|k| k.replace(keys.clone()));
     ORDER.with(|order| {
         let mut order = order.borrow_mut();
         let current: std::collections::HashSet<&String> = keys.iter().collect();
@@ -1222,11 +1455,18 @@ fn strip_of(ui: &mut Ui, state: &Shared, ids: &Ids) -> ComponentId {
     let (state2, ids2) = (state.clone(), *ids);
     ui.on(strip, "on_change", move |ui, _, args| {
         let Some(kind) = kind_at(args) else { return };
+        let code_view = state2.borrow().code_view && crate::codewindow::embedded_has_tabs(ui);
+        // De outro projeto do grupo: ele fica ativo, e a aba passa a ser uma das dele.
+        let kind = match kind {
+            TabKind::Parked(project, i) if crate::group::activate(ui, &state2, &ids2, &project) => TabKind::Form(i),
+            other => other,
+        };
         state2.borrow_mut().routes_view = matches!(kind, TabKind::Routes);
         match &kind {
+            // Não deu para trocar de projeto: o motivo está na barra de status.
+            TabKind::Parked(..) => {}
             TabKind::Routes => crate::apiview::show_tab(ui, &state2, &ids2),
             TabKind::Form(i) => {
-                let code_view = state2.borrow().code_view && crate::codewindow::embedded_has_tabs(ui);
                 state2.borrow_mut().switch_to(*i);
                 // No código, a aba do form mostra o código dele (sem arquivo ainda: o form).
                 if code_view {
@@ -1269,24 +1509,27 @@ fn strip_of(ui: &mut Ui, state: &Shared, ids: &Ids) -> ComponentId {
                 }
             }
             TabKind::Code(file) => crate::codewindow::close_embedded(ui, file),
+            TabKind::Parked(project, i) => crate::group::close_tab(ui, &state3, &ids3, project, *i),
             // Fixa: não fecha.
             TabKind::Routes => {}
         }
         refresh(ui, &state3, &ids3);
     });
     // Arrastou: a ordem nova fica guardada (a faixa já trocou as abas de lugar).
-    ui.on(strip, "on_reorder", move |ui, sender, args| {
+    ui.on(strip, "on_reorder", move |_, _, args| {
         let Some(moved) = <aylis_controls::TabMove as aylis_core::EventValue>::from_args(args) else { return };
         let (Ok(from), Ok(to)) = (usize::try_from(moved.from), usize::try_from(moved.to)) else { return };
-        let titles: Vec<String> = ui.get::<TabStrip>(sender).map(|s| s.tabs().iter().map(|t| t.title.clone()).collect()).unwrap_or_default();
-        KINDS.with(|k| {
-            let mut kinds = k.borrow_mut();
-            if from < kinds.len() && to < kinds.len() {
-                let kind = kinds.remove(from);
-                kinds.insert(to, kind);
+        fn shift<T>(list: &mut Vec<T>, from: usize, to: usize) {
+            if from < list.len() && to < list.len() {
+                let item = list.remove(from);
+                list.insert(to, item);
             }
-            let keys: Vec<String> = kinds.iter().zip(&titles).map(|(kind, name)| kind.key(name)).collect();
-            ORDER.with(|order| *order.borrow_mut() = keys);
+        }
+        KINDS.with(|k| shift(&mut k.borrow_mut(), from, to));
+        KEYS.with(|k| {
+            let mut keys = k.borrow_mut();
+            shift(&mut keys, from, to);
+            ORDER.with(|order| order.borrow_mut().clone_from(&keys));
         });
     });
     // A aba de código puxada para fora vai para a janela de código (como "Abrir em outra

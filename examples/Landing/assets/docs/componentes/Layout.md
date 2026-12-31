@@ -36,9 +36,8 @@ E o handler, um método do form (`self.Layout1` já é um `Layout`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Layout1.allowed_chars(ui);
-        self.Layout1.set_allowed_chars(ui, format!("{atual}!"));
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Layout1: on_show");
     }
 }
 ```

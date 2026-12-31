@@ -121,7 +121,7 @@ pub fn build(ui: &mut Ui, state: &Shared, parent: ComponentId, final_ids: &Rc<On
 /// mudanças) e enquanto o "Novo form solto" não foi pedido.
 pub fn visible(state: &Shared) -> bool {
     let st = state.borrow();
-    st.home && st.project.is_none() && st.tab_count() <= 1 && st.doc.path.is_none() && !st.doc.modified
+    st.home && st.project.is_none() && st.group.is_none() && st.tab_count() <= 1 && st.doc.path.is_none() && !st.doc.modified
 }
 
 /// O centro da IDE: a tela inicial, o designer (com as abas dos forms) ou o código embutido
@@ -185,7 +185,13 @@ pub fn sync(ui: &mut Ui, state: &Shared, ids: &Ids) {
 /// Um recente na lista: o nome e, embaixo, o que é e onde está.
 fn item(path: &Path) -> ListItem {
     let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-    let kind = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("aylisproj")) { "Projeto" } else { "Form" };
+    let kind = if aylis_project::group::is_group(path) {
+        "Grupo de projetos"
+    } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("aylisproj")) {
+        "Projeto"
+    } else {
+        "Form"
+    };
     ListItem::new(name, format!("{kind} · {}", folder(path).display()))
 }
 

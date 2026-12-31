@@ -416,7 +416,7 @@ fn avatar_group_initials_match_avatar() {
         place(&mut ui, a, 0.0, 0.0, 40.0, 40.0);
         let g = ui.add(AvatarGroup::default(), f);
         place(&mut ui, g, 0.0, 100.0, 200.0, 40.0);
-        ui.set_prop(g, "names", name).unwrap();
+        ui.set_prop(g, "names", vec![name.to_string()]).unwrap();
         let expected = ui.get::<Avatar>(a).unwrap().initials();
         let p = paint(&mut ui, f);
         assert!(p.text(&expected).map(|r| r.y).is_some(), "{name}: o Avatar mostra {expected}");
@@ -454,7 +454,7 @@ fn avatar_group_items_bring_initials_colors_and_hints() {
     assert_eq!(hint_at(&mut ui, 30.0), "");
     ui.set_prop(g, "show_hints", true).unwrap();
     // Sem itens, o `names` volta, e o grupo não pede o mouse.
-    ui.set_prop(g, "names", "Xu Yi").unwrap();
+    ui.set_prop(g, "names", r#"["Xu Yi"]"#).unwrap();
     assert!(paint(&mut ui, f).text("XY").is_none(), "com itens, o `names` não vale");
     ui.set_prop(g, "items", "").unwrap();
     assert!(paint(&mut ui, f).text("XY").is_some());

@@ -20,8 +20,8 @@ E o handler, um método do form (`self.XlsxProvider1` já é um `XlsxProvider`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let _ = &self.XlsxProvider1;
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("XlsxProvider1: on_show");
     }
 }
 ```

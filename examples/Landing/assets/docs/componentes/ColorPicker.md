@@ -97,9 +97,8 @@ E o handler, um método do form (`self.ColorPicker1` já é um `ColorPicker`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn color_picker1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ColorPicker1.alpha(ui);
-        self.ColorPicker1.set_alpha(ui, !atual);
+    pub fn color_picker1_change(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ColorPicker1: on_change");
     }
 }
 ```

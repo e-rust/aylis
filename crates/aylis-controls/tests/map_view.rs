@@ -173,3 +173,39 @@ fn a_draggable_marker_moves_instead_of_the_map() {
     ui.pointer_up(form, press(80.0, 60.0));
     assert_ne!(ui.get::<MapView>(map).unwrap().longitude, -46.6333);
 }
+
+/// Uma rede que pode cair: `None` falha tudo; `Some(parte)` falha só os endereços com ela.
+struct FlakyTiles(Arc<Mutex<Option<&'static str>>>);
+
+impl HttpService for FlakyTiles {
+    fn get(&mut self, url: &str, done: Box<dyn FnOnce(Result<Vec<u8>, String>) + Send>) {
+        let fails = self.0.lock().unwrap().is_none_or(|part| url.contains(part));
+        done(if fails { Err("sem rede".into()) } else { Ok(vec![0x89, b'P', b'N', b'G']) });
+    }
+}
+
+#[test]
+fn the_offline_notice_shows_only_when_no_tile_arrives() {
+    let shown = |ops: &[Op]| ops.iter().any(|op| matches!(op, Op::Text { text, .. } if *text == messages::t("Sem conexão com o servidor do mapa")));
+    let (mut ui, _, map, _) = map_ui();
+    let net = Arc::new(Mutex::new(None));
+    ui.services_mut().http = Some(Box::new(FlakyTiles(net.clone())));
+    // Um lugar que nenhum outro teste pede (o cache é da thread, mas a intenção fica clara).
+    ui.set_prop(map, "latitude", 40.0).unwrap();
+    paint(&mut ui, map);
+    assert!(!shown(&paint(&mut ui, map)), "nasce desligado");
+    ui.set_prop(map, "offline_notice", true).unwrap();
+    assert!(shown(&paint(&mut ui, map)));
+    // A rede volta: o próximo gesto pede de novo e o aviso some.
+    *net.lock().unwrap() = Some("nenhum");
+    ui.set_focus(map);
+    ui.key_down(map, KeyEvent { key: Key::Right, ..Default::default() });
+    paint(&mut ui, map);
+    assert!(!shown(&paint(&mut ui, map)));
+    // Só um bloco que falta no servidor não é falta de conexão.
+    ui.set_prop(map, "zoom", 5.0).unwrap();
+    *net.lock().unwrap() = Some("/11.png");
+    paint(&mut ui, map);
+    paint(&mut ui, map);
+    assert!(!shown(&paint(&mut ui, map)));
+}

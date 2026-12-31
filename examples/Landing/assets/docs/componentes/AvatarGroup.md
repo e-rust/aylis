@@ -40,9 +40,8 @@ E o handler, um método do form (`self.AvatarGroup1` já é um `AvatarGroup`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.AvatarGroup1.max(ui);
-        self.AvatarGroup1.set_max(ui, atual + 1);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("AvatarGroup1: on_show");
     }
 }
 ```

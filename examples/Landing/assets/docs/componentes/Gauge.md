@@ -38,7 +38,7 @@ E o handler, um método do form (`self.Gauge1` já é um `Gauge`):
 impl FrmPrincipal {
     pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
         let atual = self.Gauge1.value(ui);
-        self.Gauge1.set_value(ui, atual + 10.0);
+        self.Gauge1.set_value(ui, atual + 1.0);
     }
 }
 ```

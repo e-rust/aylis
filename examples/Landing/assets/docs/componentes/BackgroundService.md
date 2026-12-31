@@ -21,9 +21,9 @@ O serviço em segundo plano: a lógica sem tela do projeto (`src/background.rs`,
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_message` | — | — |  |
-| `on_error` | — | — |  |
-| `on_timeout` | — | — |  |
+| `on_message` | a lógica sem tela mandou uma mensagem (guardada enquanto a tela estava fechada) | — |  |
+| `on_error` | o sistema não deixou o serviço subir, com o motivo: o `active` já desligou | Ao falhar |  |
+| `on_timeout` | o sistema encerrou o serviço pelo tempo do tipo dele: o `active` já desligou | — |  |
 
 ## Em código
 
@@ -37,9 +37,8 @@ E o handler, um método do form (`self.BackgroundService1` já é um `Background
 
 ```rust
 impl FrmPrincipal {
-    pub fn background_service1_message(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.BackgroundService1.active(ui);
-        self.BackgroundService1.set_active(ui, !atual);
+    pub fn background_service1_message(&mut self, _ui: &mut Ui, _sender: crate::generated::BackgroundService, valor: String) {
+        println!("{valor}");
     }
 }
 ```

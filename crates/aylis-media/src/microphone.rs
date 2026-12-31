@@ -395,7 +395,7 @@ impl Component for Microphone {
         let level = self.input.borrow().as_ref().map_or(0.0, AudioInput::level);
         // Escala logarítmica: a fala comum fica no meio da barra.
         let shown = if level <= 0.0 { 0.0 } else { (1.0 + (level.max(0.001).log10() / 3.0)).clamp(0.0, 1.0) };
-        let color = if shown > 0.9 { theme.color("danger") } else if shown > 0.7 { Color::rgb(0xF5, 0x9E, 0x0B) } else { theme.color("success") };
+        let color = if shown > 0.9 { theme.color("danger") } else if shown > 0.7 { theme.color_if_any("level_warning").unwrap_or(Color::rgb(0xF5, 0x9E, 0x0B)) } else { theme.color("success") };
         if shown > 0.0 {
             canvas.fill_rect(RectF::new(r.x, r.y, r.width * shown, r.height), r.height / 2.0, &Brush::Solid(color));
         }

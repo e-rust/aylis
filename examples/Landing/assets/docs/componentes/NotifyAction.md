@@ -1,6 +1,6 @@
 # NotifyAction
 
-Uma notificação montada com os dados: `execute(dados)` mostra `title`, `text` e `image` (modelos: `{chave}` vira o valor nos dados; a imagem é um asset, um arquivo ou, no Android, um endereço `https`), no canal e com a prioridade escolhidos, e os botões (`buttons`, a lista de `{"id", "text"}` em JSON; os de `open_buttons` abrem o app, `*`: todos). Eventos: `on_click` (o toque no corpo, com os dados) e `on_button` (o id do botão). `stop()` tira a notificação.
+Uma notificação montada com os dados: `execute(dados)` mostra `title`, `text` e `image` (modelos: `{chave}` vira o valor nos dados; a imagem é um asset, um arquivo ou, no Android, um endereço `https`), no canal e com a prioridade escolhidos, e os botões (`buttons`, a lista de `{"id", "text"}` em JSON; os de `open_buttons` abrem o app, `*`: todos). Eventos: `on_click` (o toque no corpo, com os dados), `on_button` (o id do botão) e `on_error` (os dados não são um objeto JSON: a notificação sai com os `{chave}` vazios). `stop()` tira a notificação.
 
 **Paleta:** Device · **componente não visual**
 
@@ -23,13 +23,22 @@ Uma notificação montada com os dados: `execute(dados)` mostra `title`, `text` 
 | `conversation_title` | Título da conversa | texto | O título da conversa em grupo (um modelo); vazio: a conversa com uma pessoa. |
 | `shortcut_id` | Id do atalho | texto | O id do atalho da conversa (um modelo: `chat-{chat_id}`); vazio: sem atalho. Com ele e as `messages`, a notificação entra na seção de conversas do Android 11+. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `data` | texto | Os dados com que a ação rodou por último, em JSON. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_click` | o clique (ou Enter e Espaço com o foco) | — |  |
-| `on_button` | — | — |  |
-| `on_reply` | — | — |  |
+| `on_click` | a notificação foi tocada, com os dados | — |  |
+| `on_button` | um botão da notificação foi tocado, com o id dele | — |  |
+| `on_reply` | o usuário respondeu na própria notificação: o botão, o texto e os dados | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -43,9 +52,8 @@ E o handler, um método do form (`self.NotifyAction1` já é um `NotifyAction`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn notify_action1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.NotifyAction1.title(ui);
-        self.NotifyAction1.set_title(ui, format!("{atual}!"));
+    pub fn notify_action1_click(&mut self, _ui: &mut Ui, _sender: crate::generated::NotifyAction, valor: String) {
+        println!("{valor}");
     }
 }
 ```

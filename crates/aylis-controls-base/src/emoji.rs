@@ -217,6 +217,9 @@ pub struct EmojiPicker {
     /// pintura (veja `check_fonts`); o que falta consultar aparece.
     supported: RefCell<Option<(u64, Vec<bool>)>>,
     hover: Cell<Option<usize>>,
+    /// O emoji do teclado, contado do primeiro da grade (as seções em seguida); `None`: o
+    /// teclado está na busca.
+    cursor: Option<usize>,
     /// Da última pintura: (retângulo, emoji) das células e (retângulo, seção) da barra.
     cells: RefCell<Vec<(RectF, &'static str)>>,
     tabs: RefCell<Vec<(RectF, usize)>>,
@@ -254,6 +257,7 @@ impl Default for EmojiPicker {
             scroll: 0.0,
             supported: RefCell::default(),
             hover: Cell::new(None),
+            cursor: None,
             cells: RefCell::default(),
             tabs: RefCell::default(),
             sections: RefCell::default(),
@@ -376,6 +380,96 @@ impl EmojiPicker {
         ctx.repaint();
     }
 
+    /// As linhas da grade: o topo no conteúdo, o primeiro emoji e quantos.
+    fn grid_lines(&self) -> Vec<(f32, usize, usize)> {
+        let cols = self.columns();
+        let (mut y, mut index) = (0.0, 0);
+        let mut out = Vec::new();
+        for (_, _, items) in self.section_list().iter().filter(|(_, _, items)| !items.is_empty()) {
+            y += TITLE;
+            for line in items.chunks(cols) {
+                out.push((y, index, line.len()));
+                index += line.len();
+                y += CELL;
+            }
+        }
+        out
+    }
+
+    /// A tecla anda pela grade? Da busca, só a seta para baixo entra nela; o resto continua
+    /// do campo.
+    fn uses_key(&self, event: &KeyEvent) -> bool {
+        let m = event.modifiers;
+        if m.ctrl || m.alt || m.meta || m.shift {
+            return false;
+        }
+        match self.cursor {
+            None => event.key == Key::Down,
+            Some(_) => matches!(event.key, Key::Down | Key::Up | Key::Left | Key::Right | Key::PageUp | Key::PageDown | Key::Enter),
+        }
+    }
+
+    /// Anda pela grade (ou escolhe, no Enter). A seta para cima na primeira linha volta à busca.
+    fn grid_key(&mut self, ctx: &mut EventCtx<'_>, key: Key) {
+        let lines = self.grid_lines();
+        let Some(&(last_top, last_first, last_len)) = lines.last() else { return };
+        let count = last_first + last_len;
+        let view = (self.base.bounds().height - SEARCH - BAR).max(CELL);
+        let Some(at) = self.cursor.map(|c| c.min(count - 1)) else {
+            // Entra pela primeira linha inteira à vista.
+            let first = lines.iter().find(|l| l.0 >= self.scroll).map_or(last_first, |l| l.1);
+            self.show_cursor(ctx, &lines, first, view, last_top);
+            return;
+        };
+        let line = lines.iter().rposition(|l| l.1 <= at).unwrap_or(0);
+        let column = at - lines[line].1;
+        let in_line = |n: usize| lines[n].1 + column.min(lines[n].2 - 1);
+        let page = ((view / CELL) as usize).max(1);
+        let to = match key {
+            Key::Enter => return self.pick_at(ctx, at),
+            Key::Left => at.saturating_sub(1),
+            Key::Right => (at + 1).min(count - 1),
+            Key::Up if line == 0 => {
+                self.cursor = None;
+                self.scroll = 0.0;
+                ctx.repaint();
+                return;
+            }
+            Key::Up => in_line(line - 1),
+            Key::Down => in_line((line + 1).min(lines.len() - 1)),
+            Key::PageUp => in_line(line.saturating_sub(page)),
+            _ => in_line((line + page).min(lines.len() - 1)),
+        };
+        self.show_cursor(ctx, &lines, to, view, last_top);
+    }
+
+    /// Põe o cursor no emoji `index` e rola até a linha dele (com o título, na primeira).
+    fn show_cursor(&mut self, ctx: &mut EventCtx<'_>, lines: &[(f32, usize, usize)], index: usize, view: f32, last_top: f32) {
+        self.cursor = Some(index);
+        let line = lines.iter().rposition(|l| l.1 <= index).unwrap_or(0);
+        let top = lines[line].0;
+        let titled = line == 0 || lines[line - 1].0 + CELL < top;
+        let from = if titled { top - TITLE } else { top };
+        let max = (last_top + CELL - view).max(0.0);
+        self.scroll = self.scroll.min(from).max(top + CELL - view).clamp(0.0, max);
+        ctx.repaint();
+    }
+
+    /// Escolhe o emoji do teclado. Os recentes crescem com ele: o cursor continua no mesmo.
+    fn pick_at(&mut self, ctx: &mut EventCtx<'_>, at: usize) {
+        let recents = |p: &Self| p.section_list().iter().find(|s| s.0 == 0).map_or(0, |s| s.2.len());
+        let Some(emoji) = self.section_list().into_iter().flat_map(|(_, _, items)| items).nth(at) else { return };
+        let before = recents(self);
+        let lines = self.grid_lines().len();
+        self.pick(ctx, emoji);
+        self.cursor = Some(if at < before { 0 } else { at - before + recents(self) });
+        // Uma linha a mais nos recentes: a grade não pula debaixo de quem está escolhendo.
+        let extra = self.grid_lines().len() as f32 - lines as f32;
+        if self.scroll > 0.0 && at >= before {
+            self.scroll = (self.scroll + extra * CELL).max(0.0);
+        }
+    }
+
     /// O campo da busca (criado na primeira vez, fora do designer): fica sobre a pílula de
     /// cima, depois da lupa, e cada letra digitada vira o `filter`.
     fn search_edit(&self, ctx: &mut EventCtx<'_>) -> Option<ComponentId> {
@@ -407,7 +501,15 @@ impl EmojiPicker {
                     let _ = ui.set_prop(edit, "text", "");
                     let _ = ui.set_prop(me, "filter", "");
                 }
+                // As teclas da grade não chegam ao campo.
+                if ui.get::<EmojiPicker>(me).is_some_and(|p| p.uses_key(k)) {
+                    ui.refuse("");
+                    ui.send_message(me, &GridKey(Some(k.key)));
+                }
             }
+        });
+        ctx.ui.on(edit, "on_exit", move |ui, _, _| {
+            ui.send_message(me, &GridKey(None));
         });
         self.search.set(Some(edit));
         Some(edit)
@@ -488,10 +590,24 @@ impl Component for EmojiPicker {
         }
     }
 
+    /// Da busca: uma tecla para a grade, ou o foco que saiu (o cursor some).
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        match message.downcast_ref::<GridKey>() {
+            Some(GridKey(Some(key))) => self.grid_key(ctx, *key),
+            Some(GridKey(None)) if self.cursor.take().is_some() => ctx.repaint(),
+            _ => {}
+        }
+    }
+
+    fn captures_key(&self, event: &KeyEvent) -> bool {
+        event.key == Key::Enter && self.uses_key(event)
+    }
+
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if name == "filter" {
             // Pelo código ou pelo campo: a grade volta ao começo, e o campo mostra a busca.
             self.scroll = 0.0;
+            self.cursor = None;
             if let Some(edit) = self.search.get().filter(|&e| ctx.ui.contains(e)) {
                 if ctx.ui.get_prop(edit, "text").ok() != Some(PropValue::String(self.filter.clone())) {
                     let _ = ctx.ui.set_prop(edit, "text", self.filter.clone());
@@ -517,6 +633,11 @@ impl Component for EmojiPicker {
     }
 
     fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        if self.uses_key(event) {
+            self.grid_key(ctx, event.key);
+            ctx.set_handled();
+            return;
+        }
         match event.key {
             Key::Backspace => {
                 self.filter.pop();
@@ -668,10 +789,13 @@ impl Component for EmojiPicker {
         title.color = theme.color("text_muted");
         title.font.size = (title.font.size - 1.0).max(10.0);
         let hover = self.hover.get();
+        let mut next = 0;
         for ((name, items), start) in sections.iter().zip(&starts) {
             if items.is_empty() {
                 continue;
             }
+            let first = next;
+            next += items.len();
             let top = area.y + start - self.scroll;
             let height = TITLE + items.len().div_ceil(cols) as f32 * CELL;
             if top + height < area.y || top > area.bottom() {
@@ -685,6 +809,11 @@ impl Component for EmojiPicker {
                 }
                 if hover == Some(cells.len()) {
                     canvas.fill_rect(cell.inflate(-2.0), 8.0, &Brush::Solid(theme.color("text").with_opacity(0.08)));
+                }
+                if self.cursor == Some(first + i) {
+                    let ring = cell.inflate(-2.0);
+                    canvas.fill_rect(ring, 8.0, &Brush::Solid(theme.color("primary").with_opacity(0.15)));
+                    canvas.stroke_rect(ring, 8.0, &Stroke::new(theme.color("primary"), 2.0));
                 }
                 self.draw_emoji(canvas, emoji, cell, &et, &mut budget);
                 cells.push((cell, *emoji));
@@ -704,6 +833,9 @@ impl Component for EmojiPicker {
         }
     }
 }
+
+/// Da busca para a grade: a tecla que anda por ela, ou `None` quando o foco sai do campo.
+struct GridKey(Option<Key>);
 
 /// Quanto tempo um quadro gasta desenhando emojis ainda não guardados: passou disso, os outros
 /// ficam para os quadros seguintes (a grade aparece aos poucos, sem travar a rolagem).

@@ -72,7 +72,7 @@ impl FrmPlayer {
     fn atualizar_fila(&mut self, ui: &mut Ui) {
         let (itens, atual) = ESTADO.with(|e| {
             let e = e.borrow();
-            let itens: Vec<ListViewItem> = e.fila.iter().map(|c| ListViewItem { title: nome_do_arquivo(c).to_string(), detail: pasta(c).to_string() }).collect();
+            let itens: Vec<ListViewItem> = e.fila.iter().map(|c| ListViewItem { title: nome_do_arquivo(c).to_string(), detail: pasta(c).to_string(), ..Default::default() }).collect();
             (itens, e.atual)
         });
         self.lvFila.set_items(ui, &itens);

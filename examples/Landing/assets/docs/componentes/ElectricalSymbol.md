@@ -33,9 +33,8 @@ E o handler, um método do form (`self.ElectricalSymbol1` já é um `ElectricalS
 
 ```rust
 impl FrmPrincipal {
-    pub fn form_show(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ElectricalSymbol1.state(ui);
-        self.ElectricalSymbol1.set_state(ui, !atual);
+    pub fn form_show(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("ElectricalSymbol1: on_show");
     }
 }
 ```

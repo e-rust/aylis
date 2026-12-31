@@ -130,6 +130,8 @@ const EAN_PARITY: [&str; 10] = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG"
 /// Os dígitos, com o verificador calculado (com `len - 1` dígitos) ou conferido (com `len`).
 /// O peso 3 vai nos dígitos de posição ímpar contando da direita (antes do verificador).
 fn with_check(data: &str, len: usize, name: &str) -> Result<Vec<u8>, String> {
+    // O valor de um campo de tamanho fixo chega com espaços em volta.
+    let data = data.trim();
     if !data.bytes().all(|b| b.is_ascii_digit()) {
         return Err(tf("o {0} só tem dígitos", &[&name]));
     }

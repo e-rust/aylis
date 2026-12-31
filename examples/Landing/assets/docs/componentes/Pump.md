@@ -45,9 +45,8 @@ E o handler, um método do form (`self.Pump1` já é um `Pump`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn pump1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Pump1.running(ui);
-        self.Pump1.set_running(ui, !atual);
+    pub fn pump1_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Pump1: on_click");
     }
 }
 ```

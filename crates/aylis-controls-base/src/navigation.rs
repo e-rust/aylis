@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 
 use aylis_core::{
     Align, Brush, Canvas, Color, Component, ComponentId, ControlBase, CursorShape, EventArgs, EventCtx, FontWeight, Key, KeyEvent,
-    PaintCtx, PointF, PropKind, PointerButton, PointerEvent, RectF, Shadow, Stroke, TextAlign, Ui, WheelEvent, properties,
+    PaintCtx, PointF, PropEnum, PropKind, PointerButton, PointerEvent, RectF, Shadow, Stroke, TextAlign, Ui, WheelEvent, properties,
 };
 
 use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
@@ -54,7 +54,8 @@ fn indicator(ctx: &PaintCtx<'_>) -> (Color, Color) {
 /// Com `items`/`icons` desenha a lista de destinos (`item_index`, `on_change`); também
 /// aceita controles dentro. Destinos que não cabem rolam com a roda. Com o foco, ↑/↓ e
 /// Home/End trocam de destino. Aberta ou fechada pelo dedo (ou pelo clique fora e o Esc, com
-/// `light_dismiss`), avisa em `on_open` e `on_close`; pelo código, não.
+/// `light_dismiss`), avisa em `on_open` e `on_close`; pelo código, não. No celular, `modal` a
+/// põe por cima do conteúdo, com o fundo escurecido (com `light_dismiss`, o toque nele fecha).
 pub struct NavigationDrawer {
     pub base: ControlBase,
     /// Aberta (na largura `drawer_width`); fechada some ou, com `rail`, fica só com os ícones.
@@ -77,6 +78,11 @@ pub struct NavigationDrawer {
     /// Aberta, fecha com o clique fora dela e com o Esc (a gaveta modal do celular). Desligado
     /// por padrão: a gaveta encaixada fica aberta.
     pub light_dismiss: bool,
+    /// Aberta, fica por cima do form inteiro, com o fundo escurecido, em vez de empurrar o
+    /// conteúdo (o que está atrás não recebe o clique nem o foco): a gaveta do celular.
+    pub modal: bool,
+    /// Com `modal`, entra e sai deslizando.
+    pub animated: bool,
     rows: RefCell<Vec<RectF>>,
     /// Quanto a lista de destinos rolou (os que não cabem).
     scroll: Cell<f32>,
@@ -99,6 +105,8 @@ impl Default for NavigationDrawer {
             icons: aylis_core::texts(["home", "user", "list", "grid", "settings"]),
             item_index: 0,
             light_dismiss: false,
+            modal: false,
+            animated: false,
             rows: RefCell::new(Vec::new()),
             scroll: Cell::new(0.0),
             list_span: Cell::new((0.0, 0.0)),
@@ -135,10 +143,18 @@ impl NavigationDrawer {
             self.open = open;
             self.apply_width();
             sync_light_dismiss(ctx, self.open, self.light_dismiss);
+            self.sheet_changed(ctx, true);
             ctx.invalidate();
             ctx.fire(if open { "on_open" } else { "on_close" }, EventArgs::None);
         }
         ctx.set_handled();
+    }
+
+    /// O modo modal acompanha o que mudou (`opened`: o `open`, que desliza com `animated`). A
+    /// encaixada muda de largura na hora, como sempre.
+    fn sheet_changed(&mut self, ctx: &mut EventCtx<'_>, opened: bool) {
+        let sheet = crate::modal_sheet::Sheet { open: self.open, modal: self.modal, animated: self.modal && self.animated };
+        crate::modal_sheet::changed(ctx, &mut self.base, sheet, opened);
     }
 
     fn item_count(&self) -> usize {
@@ -188,6 +204,7 @@ impl aylis_core::Popup for NavigationDrawer {
     fn dismissed(&mut self, ctx: &mut EventCtx<'_>) -> bool {
         self.open = false;
         self.apply_width();
+        self.sheet_changed(ctx, true);
         ctx.invalidate();
         ctx.fire("on_close", EventArgs::None);
         true
@@ -230,9 +247,21 @@ impl Component for NavigationDrawer {
         items: Vec<String> => "Data",
         icons: Vec<String> => "Appearance",
         item_index: i64 [min(-1.0)] => "Data",
-        light_dismiss: bool => "Behavior";
+        light_dismiss: bool => "Behavior",
+        modal: bool => "Behavior",
+        animated: bool => "Behavior";
         events: on_change: i64, on_open: (), on_close: ();
         on_set: sync
+    }
+
+    fn message(&mut self, _ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        match message.downcast_ref::<crate::modal_sheet::SheetStep>() {
+            Some(crate::modal_sheet::SheetStep::Leaving) => {
+                self.base.set_width(self.drawer_width).set_visible(true);
+            }
+            Some(crate::modal_sheet::SheetStep::Settled) => self.apply_width(),
+            None => {}
+        }
     }
 
     fn popup(&self) -> Option<&dyn aylis_core::Popup> {
@@ -246,6 +275,9 @@ impl Component for NavigationDrawer {
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
         if matches!(name, "open" | "light_dismiss") {
             sync_light_dismiss(ctx, self.open, self.light_dismiss);
+        }
+        if matches!(name, "open" | "modal") {
+            self.sheet_changed(ctx, name == "open");
         }
     }
 
@@ -289,7 +321,7 @@ impl Component for NavigationDrawer {
         let theme = ctx.theme;
         canvas.save();
         canvas.clip_rect(r);
-        canvas.fill_rect(r, 0.0, &Brush::Solid(theme.color("surface")));
+        canvas.fill_rect(r, 0.0, &Brush::Solid(crate::looks::fill_or(ctx, "surface")));
         canvas.draw_line(PointF::new(r.right() - 0.5, r.y), PointF::new(r.right() - 0.5, r.bottom()), &Stroke::new(theme.color("border"), 1.0));
         let collapsed = self.collapsed();
         let mut y = 12.0;
@@ -369,7 +401,8 @@ impl aylis_core::AccessibleItems for NavigationDrawer {
 // ===========================================================================
 
 /// Barra de navegação do rodapé (o `v-bottom-navigation`, a "navigation bar" do Material
-/// 3): 3 a 5 destinos com ícone e nome; o escolhido ganha a pílula atrás do ícone.
+/// 3): 3 a 5 destinos com ícone e nome; o escolhido ganha a pílula atrás do ícone. Com mais
+/// destinos, `max_items` mostra só os primeiros e um "Mais" com o menu dos outros.
 pub struct BottomNavigation {
     pub base: ControlBase,
     /// Os nomes dos destinos.
@@ -381,13 +414,21 @@ pub struct BottomNavigation {
     /// O `FormStack` que mostra as telas: o destino escolhido é a aba dele, e
     /// tocar de novo no escolhido volta à primeira tela da aba.
     pub form_stack: Option<ComponentId>,
+    /// Quantos lugares a barra tem (0: um para cada destino). Com mais destinos que isso, o
+    /// último lugar vira o "Mais", com a lista dos que não couberam.
+    pub max_items: i64,
+    /// O menu do "Mais" (criado ao abrir).
+    menu: Option<ComponentId>,
 }
+
+/// O destino escolhido no menu do "Mais".
+struct PickedDestination(i64);
 
 impl Default for BottomNavigation {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 72.0);
         base.set_align(Align::Bottom).set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, items: aylis_core::texts(["Início", "Buscar", "Favoritos", "Perfil"]), icons: aylis_core::texts(["home", "search", "heart", "user"]), item_index: 0, form_stack: None }
+        Self { base, items: aylis_core::texts(["Início", "Buscar", "Favoritos", "Perfil"]), icons: aylis_core::texts(["home", "search", "heart", "user"]), item_index: 0, form_stack: None, max_items: 0, menu: None }
     }
 }
 
@@ -399,6 +440,51 @@ impl BottomNavigation {
     /// O destino lido e pintado: de -1 ao último (o código pode ter gravado fora).
     fn current(&self) -> i64 {
         self.item_index.clamp(-1, self.item_count() as i64 - 1)
+    }
+
+    /// Quantos destinos aparecem na barra (os outros ficam no "Mais").
+    fn shown_count(&self) -> usize {
+        let n = self.item_count();
+        match usize::try_from(self.max_items) {
+            Ok(max) if max > 0 && n > max => max.max(2) - 1,
+            _ => n,
+        }
+    }
+
+    /// Os lugares da barra: o nome, o ícone e se é o escolhido. O último pode ser o "Mais"
+    /// (escolhido, quando o destino é um dos dele).
+    fn places(&self) -> Vec<(String, String, bool)> {
+        let icons = split(&self.icons);
+        let (current, shown) = (self.current(), self.shown_count());
+        let mut out: Vec<_> =
+            self.items.iter().take(shown).enumerate().map(|(i, item)| (item.clone(), icons.get(i).copied().unwrap_or("").to_string(), i as i64 == current)).collect();
+        if shown < self.items.len() {
+            out.push((aylis_core::messages::t("Mais"), "more".into(), current >= shown as i64));
+        }
+        out
+    }
+
+    /// O retângulo do lugar `i` na barra.
+    fn place_rect(&self, i: usize) -> RectF {
+        let b = self.base.bounds();
+        let w = b.width / self.places().len().max(1) as f32;
+        RectF::new(i as f32 * w, 0.0, w, b.height)
+    }
+
+    /// Abre o menu com os destinos que não couberam.
+    fn open_more(&mut self, ctx: &mut EventCtx<'_>) {
+        let menu = crate::menus::reuse_menu(ctx, &mut self.menu);
+        let (bar, shown, icons) = (ctx.id, self.shown_count(), split(&self.icons));
+        for (i, name) in self.items.iter().enumerate().skip(shown) {
+            let item = ctx.ui.add(crate::MenuItem::new(name.clone()), menu);
+            let _ = ctx.ui.set_prop(item, "icon", icons.get(i).copied().unwrap_or(""));
+            let _ = ctx.ui.set_prop(item, "checked", i as i64 == self.current());
+            ctx.ui.on_click(item, move |ui, _| {
+                ui.send_message(bar, &PickedDestination(i as i64));
+            });
+        }
+        let anchor = ctx.ui.to_form(ctx.id, self.place_rect(shown).offset(self.base.bounds().x, self.base.bounds().y));
+        crate::PopupMenu::popup_beside(ctx.ui, menu, anchor, ctx.id);
     }
 
     fn select(&mut self, ctx: &mut EventCtx<'_>, i: i64) {
@@ -427,8 +513,15 @@ impl Component for BottomNavigation {
         items: Vec<String> => "Data",
         icons: Vec<String> => "Appearance",
         item_index: i64 [index(item_count)] => "Data",
-        form_stack: Option<ComponentId> => "Behavior";
+        form_stack: Option<ComponentId> => "Behavior",
+        max_items: i64 [min(0.0)] => "Behavior";
         events: on_change: i64
+    }
+
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if let Some(PickedDestination(i)) = message.downcast_ref() {
+            self.select(ctx, *i);
+        }
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
@@ -438,10 +531,14 @@ impl Component for BottomNavigation {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        let n = split(&self.items).len();
+        let n = self.places().len();
         if n > 0 && event.button == PointerButton::Primary {
             let w = self.base.bounds().width / n as f32;
             let to = (event.position.x / w) as i64;
+            if to >= self.shown_count() as i64 && self.shown_count() < self.item_count() {
+                self.open_more(ctx);
+                return;
+            }
             // De novo no escolhido: volta à primeira tela da aba.
             if let Some(stack) = self.form_stack.filter(|_| to == self.item_index) {
                 let _ = ctx.ui.invoke(stack, "pop_to_root", &[]);
@@ -480,16 +577,15 @@ impl Component for BottomNavigation {
         let r = ctx.rect;
         let theme = ctx.theme;
         canvas.fill_rect(r, 0.0, &Brush::Solid(theme.color("surface_2")));
-        let items = split(&self.items);
-        let icons = split(&self.icons);
-        if items.is_empty() {
+        let places = self.places();
+        if places.is_empty() {
             return;
         }
         let (pill, on) = indicator(ctx);
-        let w = r.width / items.len() as f32;
-        for (i, item) in items.iter().enumerate() {
+        let w = r.width / places.len() as f32;
+        for (i, (item, icon, selected)) in places.iter().enumerate() {
             let cx = r.x + w * (i as f32 + 0.5);
-            let selected = i as i64 == self.current();
+            let selected = *selected;
             let pill_r = RectF::new(cx - 32.0, r.y + 12.0, 64.0, 32.0);
             if selected {
                 canvas.fill_rect(pill_r, 16.0, &Brush::Solid(pill));
@@ -498,7 +594,7 @@ impl Component for BottomNavigation {
                 }
             }
             let fg = if selected { on } else { theme.color("text_muted") };
-            if let Some(icon) = icons.get(i).filter(|s| !s.is_empty()) {
+            if !icon.is_empty() {
                 ctx.draw_icon(canvas, icon, RectF::new(cx - 12.0, pill_r.y + 4.0, 24.0, 24.0), fg);
             }
             let mut t = ctx.text_style();
@@ -517,8 +613,7 @@ impl BottomNavigation {
     fn paint_ios(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let r = ctx.rect;
         let theme = ctx.theme;
-        let items = split(&self.items);
-        let icons = split(&self.icons);
+        let places = self.places();
         let glass = ctx.look() == aylis_core::Look::Ios26;
         let area = if glass {
             let h = (r.height - 14.0).clamp(40.0, 64.0);
@@ -530,14 +625,14 @@ impl BottomNavigation {
             canvas.draw_line(PointF::new(r.x, r.y + 0.5), PointF::new(r.right(), r.y + 0.5), &Stroke::new(theme.color("border"), 0.5));
             r
         };
-        if items.is_empty() {
+        if places.is_empty() {
             return;
         }
-        let w = area.width / items.len() as f32;
+        let w = area.width / places.len() as f32;
         let tint = theme.color("primary");
-        for (i, item) in items.iter().enumerate() {
+        for (i, (item, icon, selected)) in places.iter().enumerate() {
             let cell = RectF::new(area.x + i as f32 * w, area.y, w, area.height);
-            let selected = i as i64 == self.current();
+            let selected = *selected;
             if selected && glass {
                 let pill = cell.inflate(-4.0);
                 let bg = if theme.dark { Color::WHITE.with_opacity(0.14) } else { Color::BLACK.with_opacity(0.07) };
@@ -550,7 +645,7 @@ impl BottomNavigation {
             let icon_side = 24.0;
             let label_h = 13.0;
             let top = cell.y + (cell.height - icon_side - label_h - 2.0) / 2.0;
-            if let Some(icon) = icons.get(i).filter(|s| !s.is_empty()) {
+            if !icon.is_empty() {
                 ctx.draw_icon(canvas, icon, RectF::new(cell.x + (w - icon_side) / 2.0, top, icon_side, icon_side), fg);
             }
             let mut t = ctx.text_style();
@@ -564,16 +659,17 @@ impl BottomNavigation {
 }
 
 /// Os destinos para o leitor de tela, com o escolhido (o lugar de cada um, na largura
-/// dividida igual).
+/// dividida igual; o que está no "Mais" vem sem lugar, e pode ser escolhido assim mesmo).
 impl aylis_core::AccessibleItems for BottomNavigation {
     fn access_items(&self, _ui: &Ui, _id: ComponentId) -> Vec<AccessItem> {
-        let items = split(&self.items);
-        let b = self.base.bounds();
-        let w = b.width / items.len().max(1) as f32;
-        items
+        let shown = self.shown_count();
+        self.items
             .iter()
             .enumerate()
-            .map(|(i, name)| AccessItem::new(ItemRole::Tab, *name).selected(i as i64 == self.current()).rect(RectF::new(i as f32 * w, 0.0, w, b.height)))
+            .map(|(i, name)| {
+                let item = AccessItem::new(ItemRole::Tab, name.as_str()).selected(i as i64 == self.current());
+                if i < shown { item.rect(self.place_rect(i)) } else { item }
+            })
             .collect()
     }
 
@@ -604,6 +700,12 @@ pub struct BottomSheet {
     /// Aberta, fecha também com o clique fora dela (a folha modal); o Esc fecha sempre que o
     /// foco está nela. Desligado por padrão.
     pub light_dismiss: bool,
+    /// Aberta, fica por cima do form inteiro, com o fundo escurecido, em vez de encaixada embaixo
+    /// do conteúdo (o que está atrás não recebe o clique nem o foco). Com `light_dismiss`, o
+    /// clique no fundo e o Esc fecham.
+    pub modal: bool,
+    /// Entra e sai deslizando.
+    pub animated: bool,
     drag: Cell<Option<(f32, f32)>>,
 }
 
@@ -611,7 +713,7 @@ impl Default for BottomSheet {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 280.0);
         base.set_align(Align::Bottom).set_padding([16.0, 28.0, 16.0, 16.0]);
-        Self { base, open: true, sheet_height: 280.0, detents: String::new(), light_dismiss: false, drag: Cell::new(None) }
+        Self { base, open: true, sheet_height: 280.0, detents: String::new(), light_dismiss: false, modal: false, animated: false, drag: Cell::new(None) }
     }
 }
 
@@ -621,7 +723,7 @@ impl BottomSheet {
         let mut out: Vec<f32> = self
             .detents
             .split(';')
-            .filter_map(|d| d.trim().parse::<f32>().ok())
+            .filter_map(|d| d.trim().parse::<f32>().ok().filter(|v| v.is_finite() && *v > 0.0))
             .map(|d| if d <= 1.0 { d * parent_height } else { d })
             .collect();
         out.sort_by(|a, b| a.total_cmp(b));
@@ -650,10 +752,17 @@ impl BottomSheet {
 }
 
 impl BottomSheet {
+    /// O modo modal e o deslize acompanham o que mudou (`opened`: o `open`).
+    fn sheet_changed(&mut self, ctx: &mut EventCtx<'_>, opened: bool) {
+        let sheet = crate::modal_sheet::Sheet { open: self.open, modal: self.modal, animated: self.animated };
+        crate::modal_sheet::changed(ctx, &mut self.base, sheet, opened);
+    }
+
     /// Fecha pelo usuário (a alça, o Esc, o clique fora) e avisa em `on_close`.
     fn close_by_user(&mut self, ctx: &mut EventCtx<'_>) {
         self.open = false;
         self.base.set_visible(false);
+        self.sheet_changed(ctx, true);
         ctx.ui.forget_popup(ctx.id);
         ctx.fire("on_close", EventArgs::None);
         ctx.invalidate();
@@ -674,9 +783,24 @@ impl Component for BottomSheet {
         open: bool => "Behavior",
         sheet_height: f32 => "Layout",
         detents: String as NumberList => "Behavior",
-        light_dismiss: bool => "Behavior";
+        light_dismiss: bool => "Behavior",
+        modal: bool => "Behavior",
+        animated: bool => "Behavior";
         events: on_close: ();
         on_set: sync
+    }
+
+    fn message(&mut self, _ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        match message.downcast_ref::<crate::modal_sheet::SheetStep>() {
+            Some(crate::modal_sheet::SheetStep::Leaving) => {
+                self.base.set_visible(true);
+            }
+            // Só a visibilidade: a altura pode ser a de um arrasto da alça.
+            Some(crate::modal_sheet::SheetStep::Settled) => {
+                self.base.set_visible(self.open);
+            }
+            None => {}
+        }
     }
 
     fn popup(&self) -> Option<&dyn aylis_core::Popup> {
@@ -693,6 +817,9 @@ impl Component for BottomSheet {
         }
         if matches!(name, "open" | "sheet_height") {
             self.fit_parent(ctx);
+        }
+        if matches!(name, "open" | "modal") {
+            self.sheet_changed(ctx, name == "open");
         }
     }
 
@@ -1100,7 +1227,8 @@ impl aylis_core::AccessibleItems for Carousel {
 /// numa camada por cima do form (o serviço de popup do núcleo), acima do botão ou, sem lugar
 /// em cima, embaixo dele, sem sair do form. `on_item` com o índice da ação. Fecha com a ação,
 /// com o botão, com o clique fora e com o Esc. Só o botão pega o clique: o resto do retângulo
-/// deixa o clique passar para quem está embaixo.
+/// deixa o clique passar para quem está embaixo. Pelo teclado: Enter ou Espaço abre e escolhe,
+/// as setas, Home e End andam pelas ações.
 pub struct SpeedDial {
     pub base: ControlBase,
     /// O ícone do botão principal.
@@ -1112,15 +1240,68 @@ pub struct SpeedDial {
     pub labels: Vec<String>,
     /// Aberto: as ações aparecem perto do botão principal.
     pub open: bool,
+    /// Para que lado as ações abrem. O botão principal fica no canto oposto do controle: embaixo
+    /// à direita para `up` e `left`, em cima à direita para `down` e embaixo à esquerda para
+    /// `right`. Dos lados, os nomes ficam embaixo dos ícones.
+    pub direction: DialDirection,
     /// A camada com as ações, enquanto aberto.
     layer: Option<ComponentId>,
+    /// A ação marcada pelo teclado.
+    current: Option<usize>,
+}
+
+/// Para que lado o [`SpeedDial`] abre as ações.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DialDirection {
+    /// Para cima (embaixo, sem lugar).
+    #[default]
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+impl PropEnum for DialDirection {
+    const NAMES: &'static [&'static str] = &["up", "down", "left", "right"];
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Up, Self::Down, Self::Left, Self::Right].get(index).copied()
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+impl DialDirection {
+    /// As ações ficam lado a lado.
+    fn sideways(self) -> bool {
+        matches!(self, Self::Left | Self::Right)
+    }
+
+    /// O outro lado: a camada vai para ele quando falta lugar.
+    fn from_side(side: aylis_core::PopupSide) -> Self {
+        match side {
+            aylis_core::PopupSide::Above => Self::Up,
+            aylis_core::PopupSide::Below => Self::Down,
+            aylis_core::PopupSide::Left => Self::Left,
+            aylis_core::PopupSide::Right => Self::Right,
+        }
+    }
+
+    fn side(self) -> aylis_core::PopupSide {
+        match self {
+            Self::Up => aylis_core::PopupSide::Above,
+            Self::Down => aylis_core::PopupSide::Below,
+            Self::Left => aylis_core::PopupSide::Left,
+            Self::Right => aylis_core::PopupSide::Right,
+        }
+    }
 }
 
 impl Default for SpeedDial {
     fn default() -> Self {
         let mut base = ControlBase::new(180.0, 240.0);
-        base.set_cursor(CursorShape::Pointer);
-        Self { base, icon: "plus".into(), icons: aylis_core::texts(["edit", "upload", "trash"]), labels: aylis_core::texts(["Editar", "Enviar", "Apagar"]), open: false, layer: None }
+        base.set_cursor(CursorShape::Pointer).set_can_focus(true);
+        Self { base, icon: "plus".into(), icons: aylis_core::texts(["edit", "upload", "trash"]), labels: aylis_core::texts(["Editar", "Enviar", "Apagar"]), open: false, direction: DialDirection::Up, layer: None, current: None }
     }
 }
 
@@ -1135,9 +1316,17 @@ const PILL_STEP: f32 = 64.0;
 /// A ação escolhida na camada (para o SpeedDial).
 struct PickedAction(usize);
 
-/// O botão principal no retângulo `size` do controle.
-fn fab_rect(width: f32, height: f32) -> RectF {
-    RectF::new(width - FAB, height - FAB, FAB, FAB)
+/// O nome da ação aberta para os lados, embaixo do ícone.
+const DIAL_LABEL: f32 = 24.0;
+
+/// O núcleo fechou a camada (o clique fora, o Esc): avisa o SpeedDial.
+struct DialDismissed;
+
+/// O botão principal no retângulo `size` do controle: no canto de onde as ações saem.
+fn fab_rect(direction: DialDirection, width: f32, height: f32) -> RectF {
+    let x = if direction == DialDirection::Right { 0.0 } else { width - FAB };
+    let y = if direction == DialDirection::Down { 0.0 } else { height - FAB };
+    RectF::new(x, y, FAB, FAB)
 }
 
 /// A distância entre o botão e a primeira ação, o passo e a altura de cada uma.
@@ -1152,10 +1341,68 @@ fn stack_height(n: usize, m3: bool) -> f32 {
 }
 
 impl SpeedDial {
+    fn fab(&self, width: f32, height: f32) -> RectF {
+        fab_rect(self.direction, width, height)
+    }
+
     fn opened(&mut self, ctx: &mut EventCtx<'_>, open: bool) {
         self.open = open;
+        self.current = None;
         if open { self.open_layer(ctx) } else { self.close_layer(ctx) }
         ctx.repaint();
+    }
+
+    /// Aberto ou fechado por quem usa: também avisa o app.
+    fn toggled(&mut self, ctx: &mut EventCtx<'_>, open: bool) {
+        let before = self.open;
+        self.opened(ctx, open);
+        if before != open {
+            ctx.fire(if open { "on_open" } else { "on_close" }, EventArgs::None);
+        }
+    }
+
+    /// A ação `i` foi escolhida (o clique ou o Enter).
+    fn pick(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
+        ctx.fire("on_item", EventArgs::Value((i as i64).into()));
+        self.toggled(ctx, false);
+    }
+
+    /// Marca a ação `i` para o teclado.
+    fn mark(&mut self, ctx: &mut EventCtx<'_>, i: Option<usize>) {
+        self.current = i;
+        if let Some(l) = self.layer {
+            ctx.ui.damage(l);
+        }
+    }
+
+    /// Para que lado as ações abertas estão (a camada muda de lado quando falta lugar).
+    fn opened_to(&self, ui: &Ui) -> DialDirection {
+        self.layer.and_then(|l| ui.get::<SpeedDialActions>(l)).map_or(self.direction, |l| l.to)
+    }
+
+    /// O tamanho da fileira das ações abertas para os lados.
+    fn row_size(&self, ui: &Ui, id: ComponentId, m3: bool) -> aylis_core::SizeF {
+        let mut style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        style.font.weight = if m3 { FontWeight::Medium } else { style.font.weight };
+        let labels = split(&self.labels);
+        let n = split(&self.icons).len();
+        let (_, step, item) = stack_metrics(m3);
+        let width: f32 = (0..n)
+            .map(|i| {
+                let text = ui.measure_text(labels.get(i).copied().unwrap_or(""), &style).width;
+                if m3 { text + 68.0 } else { item.max(text + 16.0) }
+            })
+            .sum();
+        let names = !m3 && labels.iter().any(|l| !l.is_empty());
+        aylis_core::SizeF::new(width + (step - item) * n.saturating_sub(1) as f32, item + if names { DIAL_LABEL } else { 0.0 })
+    }
+
+    /// A largura da pilha das ações, com o nome mais comprido ao lado.
+    fn stack_width(&self, ui: &Ui, id: ComponentId, m3: bool) -> f32 {
+        let mut style = aylis_core::TextStyle { font: ui.font_of(id), ..Default::default() };
+        style.font.weight = if m3 { FontWeight::Medium } else { style.font.weight };
+        let beside = if m3 { 68.0 } else { 24.0 + FAB };
+        self.labels.iter().filter(|l| !l.is_empty()).map(|l| ui.measure_text(l, &style).width + beside).fold(0.0, f32::max)
     }
 
     /// Abre a camada das ações em cima do botão (embaixo, sem lugar em cima).
@@ -1170,14 +1417,23 @@ impl SpeedDial {
         }
         let m3 = ctx.ui.theme_of(ctx.id).look == aylis_core::Look::Material3;
         let b = self.base.bounds();
-        let fab = ctx.ui.to_form(ctx.id, fab_rect(b.width, b.height).offset(b.x, b.y));
-        let (gap, _, _) = stack_metrics(m3);
-        let size = aylis_core::SizeF::new(b.width.max(FAB), stack_height(n, m3));
-        let placement = aylis_core::PopupPlacement::new(aylis_core::PopupSide::Above).align(aylis_core::PopupAlign::End).gap(gap);
-        let layer = SpeedDialActions { base: ControlBase::new(size.width, size.height), owner: ctx.id, downward: false, hits: RefCell::new(Vec::new()) };
-        let (id, placed) = ctx.ui.open_popup(ctx.id, layer, fab, size, &placement, aylis_core::PopupOptions::default());
+        let fab = ctx.ui.to_form(ctx.id, self.fab(b.width, b.height).offset(b.x, b.y));
+        let (gap, _, item) = stack_metrics(m3);
+        let sideways = self.direction.sideways();
+        let size = if sideways { self.row_size(ctx.ui, ctx.id, m3) } else {
+            // O nome fica à esquerda do botão e também pega o clique: a camada vai até ele, sem
+            // passar da borda do form (senão ela sairia do lugar, e as ações com ela).
+            let named = self.stack_width(ctx.ui, ctx.id, m3).min(fab.right());
+            aylis_core::SizeF::new(b.width.max(FAB).max(named), stack_height(n, m3))
+        };
+        let align = if sideways { aylis_core::PopupAlign::Start } else { aylis_core::PopupAlign::End };
+        // A fileira fica no meio da altura do botão.
+        let anchor = if sideways { RectF::new(fab.x, fab.y + (FAB - item) / 2.0, FAB, item) } else { fab };
+        let placement = aylis_core::PopupPlacement::new(self.direction.side()).align(align).gap(gap);
+        let layer = SpeedDialActions { base: ControlBase::new(size.width, size.height), owner: ctx.id, to: self.direction, hits: RefCell::new(Vec::new()) };
+        let (id, placed) = ctx.ui.open_popup(ctx.id, layer, anchor, size, &placement, aylis_core::PopupOptions::default());
         if let Some(l) = ctx.ui.get_mut::<SpeedDialActions>(id) {
-            l.downward = placed.side == aylis_core::PopupSide::Below;
+            l.to = DialDirection::from_side(placed.side);
         }
         self.layer = Some(id);
     }
@@ -1188,15 +1444,29 @@ impl SpeedDial {
         }
     }
 
-    /// As ações na `area` (do tamanho da pilha), a primeira junto ao botão: embaixo da área
-    /// (`downward` falso, a pilha sobe) ou em cima (desce). Devolve onde cada uma pega o clique.
-    fn paint_actions(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, area: RectF, downward: bool, color: Color, fill: Option<Color>) -> Vec<RectF> {
+    /// As ações na `area` (do tamanho da pilha), a primeira junto ao botão: a pilha sobe, desce
+    /// ou vai para um dos lados (`to`). Devolve onde cada uma pega o clique.
+    fn paint_actions(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, area: RectF, to: DialDirection, color: Color, fill: Option<Color>) -> Vec<RectF> {
         let m3 = ctx.look() == aylis_core::Look::Material3;
         let (_, step, item) = stack_metrics(m3);
         let labels = split(&self.labels);
         let mut hits = Vec::new();
+        let ring = Stroke::new(ctx.theme.color("focus_ring"), 2.0);
+        // Quanto da fileira para os lados já foi usado.
+        let mut along = 0.0;
         for (i, icon) in split(&self.icons).iter().enumerate() {
-            let y = if downward { area.y + i as f32 * step } else { area.bottom() - item - i as f32 * step };
+            let marked = self.current == Some(i);
+            let y = match to {
+                DialDirection::Down => area.y + i as f32 * step,
+                DialDirection::Up => area.bottom() - item - i as f32 * step,
+                _ => area.y,
+            };
+            // Na fileira, o lugar de uma ação de largura `w`, a partir do lado do botão.
+            let mut slot = |w: f32| {
+                let x = if to == DialDirection::Right { area.x + along } else { area.right() - along - w };
+                along += w + step - item;
+                x
+            };
             if m3 {
                 let theme = ctx.theme;
                 let container = fill.or_else(|| theme.colors.get("primary_container").copied()).unwrap_or_else(|| theme.color("primary_soft"));
@@ -1206,12 +1476,37 @@ impl SpeedDial {
                 t.font.weight = FontWeight::Medium;
                 t.color = on_container;
                 let w = canvas.measure_text(label, &t).width + 24.0 + 24.0 + 12.0 + 8.0;
-                let pill = RectF::new(area.right() - w, y, w, PILL);
+                let x = if to.sideways() { slot(w) } else { area.right() - w };
+                let pill = RectF::new(x, y, w, PILL);
                 canvas.draw_shadow(pill, 28.0, &Shadow::new(Color::rgba(0, 0, 0, 40), 6.0, 0.0, 2.0));
                 canvas.fill_rect(pill, 28.0, &Brush::Solid(container));
                 ctx.draw_icon(canvas, icon, RectF::new(pill.x + 20.0, pill.y + 16.0, 24.0, 24.0), on_container);
                 canvas.draw_text(label, RectF::new(pill.x + 52.0, pill.y, w - 60.0, PILL), &t);
+                if marked {
+                    canvas.stroke_rect(pill.inflate(-1.0), 28.0, &ring);
+                }
                 hits.push(pill);
+            } else if to.sideways() {
+                let label = labels.get(i).copied().unwrap_or("");
+                let mut t = ctx.text_style();
+                let w = ACTION.max(canvas.measure_text(label, &t).width + 16.0);
+                let cell = RectF::new(slot(w), y, w, ACTION);
+                let b = RectF::new(cell.x + (w - ACTION) / 2.0, y, ACTION, ACTION);
+                canvas.draw_shadow(b, ACTION / 2.0, &Shadow::new(Color::rgba(0, 0, 0, 50), 6.0, 0.0, 2.0));
+                canvas.fill_ellipse(b, &Brush::Solid(ctx.theme.color("surface")));
+                ctx.draw_icon(canvas, icon, b.inflate(-10.0), color);
+                let mut hit = cell;
+                if !label.is_empty() {
+                    let lr = RectF::new(cell.x, cell.bottom() + 2.0, w, DIAL_LABEL - 2.0);
+                    canvas.fill_rect(lr, 6.0, &Brush::Solid(ctx.theme.color("surface_2")));
+                    t.h_align = TextAlign::Center;
+                    canvas.draw_text(label, lr, &t);
+                    hit.height = lr.bottom() - hit.y;
+                }
+                if marked {
+                    canvas.stroke_ellipse(b.inflate(1.0), &ring);
+                }
+                hits.push(hit);
             } else {
                 let b = RectF::new(area.right() - FAB + (FAB - ACTION) / 2.0, y, ACTION, ACTION);
                 canvas.draw_shadow(b, ACTION / 2.0, &Shadow::new(Color::rgba(0, 0, 0, 50), 6.0, 0.0, 2.0));
@@ -1227,6 +1522,9 @@ impl SpeedDial {
                     canvas.draw_text(label, lr, &t);
                     hit = RectF::new(lr.x, b.y, b.right() - lr.x, b.height);
                 }
+                if marked {
+                    canvas.stroke_ellipse(b.inflate(1.0), &ring);
+                }
                 hits.push(hit);
             }
         }
@@ -1236,7 +1534,10 @@ impl SpeedDial {
     /// O botão principal.
     fn paint_fab(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, color: Color) {
         let r = ctx.rect;
-        let main = fab_rect(r.width, r.height);
+        let main = self.fab(r.width, r.height);
+        if ctx.state.focused {
+            canvas.stroke_rect(main.inflate(2.0), 18.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
         if ctx.look() == aylis_core::Look::Material3 {
             let theme = ctx.theme;
             let container = ctx.colors.fill.or_else(|| theme.colors.get("primary_container").copied()).unwrap_or_else(|| theme.color("primary_soft"));
@@ -1261,7 +1562,8 @@ impl SpeedDial {
 
 impl aylis_core::PlatformHooks for SpeedDial {
     fn drawn_areas(&self, size: aylis_core::SizeF) -> Option<Vec<RectF>> {
-        Some(vec![fab_rect(size.width, size.height)])
+        // Com a folga do anel do foco.
+        Some(vec![self.fab(size.width, size.height).inflate(4.0)])
     }
 }
 
@@ -1280,14 +1582,15 @@ impl Component for SpeedDial {
         icon: String => "Appearance",
         icons: Vec<String> => "Appearance",
         labels: Vec<String> => "Appearance",
-        open: bool => "Behavior";
-        events: on_item: i64
+        open: bool => "Behavior",
+        direction: DialDirection => "Layout";
+        events: on_item: i64, on_open: (), on_close: ()
     }
 
     /// Só o botão principal pega o clique (as ações abertas ficam na camada): o resto do
     /// retângulo deixa passar para quem está embaixo.
     fn contains_point(&self, local: PointF, size: aylis_core::SizeF) -> bool {
-        fab_rect(size.width, size.height).contains(local)
+        self.fab(size.width, size.height).contains(local)
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
@@ -1297,7 +1600,7 @@ impl Component for SpeedDial {
                 self.opened(ctx, open);
             }
             // As ações mudaram com a camada aberta: refaz.
-            "icons" | "labels" if self.open => {
+            "icons" | "labels" | "direction" if self.open => {
                 self.close_layer(ctx);
                 self.open_layer(ctx);
             }
@@ -1307,16 +1610,60 @@ impl Component for SpeedDial {
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let b = self.base.bounds();
-        if fab_rect(b.width, b.height).contains(event.position) {
+        if self.fab(b.width, b.height).contains(event.position) {
             let open = !self.open;
-            self.opened(ctx, open);
+            self.toggled(ctx, open);
         }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = split(&self.icons).len();
+        if n == 0 || event.modifiers.ctrl || event.modifiers.alt || event.modifiers.meta {
+            return;
+        }
+        let to = self.opened_to(ctx.ui);
+        let (away, back) = match to {
+            DialDirection::Up => (Key::Up, Key::Down),
+            DialDirection::Down => (Key::Down, Key::Up),
+            DialDirection::Left => (Key::Left, Key::Right),
+            DialDirection::Right => (Key::Right, Key::Left),
+        };
+        match event.key {
+            Key::Enter | Key::Space => match self.current.filter(|&i| self.open && i < n) {
+                Some(i) => self.pick(ctx, i),
+                None => {
+                    let open = !self.open;
+                    self.toggled(ctx, open);
+                    if open {
+                        self.mark(ctx, Some(0));
+                    }
+                }
+            },
+            // Fechado, a seta para o lado das ações abre.
+            k if k == away && !self.open => {
+                self.toggled(ctx, true);
+                self.mark(ctx, Some(0));
+            }
+            k if k == away => self.mark(ctx, Some(self.current.map_or(0, |i| (i + 1).min(n - 1)))),
+            k if k == back && self.open => self.mark(ctx, self.current.and_then(|i| i.checked_sub(1)).or(Some(0))),
+            Key::Home if self.open => self.mark(ctx, Some(0)),
+            Key::End if self.open => self.mark(ctx, Some(n - 1)),
+            Key::Escape if self.open => self.toggled(ctx, false),
+            _ => return,
+        }
+        ctx.set_handled();
     }
 
     fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
         if let Some(PickedAction(i)) = message.downcast_ref::<PickedAction>() {
-            ctx.fire("on_item", EventArgs::Value((*i as i64).into()));
-            self.opened(ctx, false);
+            self.pick(ctx, *i);
+        }
+        if message.is::<DialDismissed>() && self.open {
+            self.layer = None;
+            self.open = false;
+            self.current = None;
+            ctx.fire("on_close", EventArgs::None);
+            ctx.repaint();
         }
     }
 
@@ -1331,15 +1678,22 @@ impl Component for SpeedDial {
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         // O fundo próprio (`fill`) vale mais que o destaque.
         let color = ctx.colors.fill.unwrap_or_else(|| accent(ctx));
-        // No designer, as ações aparecem acima do botão, dentro do controle (é o tamanho que
+        // No designer, as ações aparecem junto do botão, dentro do controle (é o tamanho que
         // ele reserva para elas); em execução, ficam na camada.
         if ctx.design {
             let r = ctx.rect;
             let m3 = ctx.look() == aylis_core::Look::Material3;
-            let (gap, _, _) = stack_metrics(m3);
+            let (gap, _, item) = stack_metrics(m3);
             let h = stack_height(split(&self.icons).len(), m3);
-            let main = fab_rect(r.width, r.height);
-            self.paint_actions(canvas, ctx, RectF::new(r.x, main.y - gap - h, r.width.max(FAB), h), false, color, ctx.colors.fill);
+            let main = self.fab(r.width, r.height);
+            let side = main.y + (FAB - item) / 2.0;
+            let area = match self.direction {
+                DialDirection::Up => RectF::new(r.x, main.y - gap - h, r.width.max(FAB), h),
+                DialDirection::Down => RectF::new(r.x, main.bottom() + gap, r.width.max(FAB), h),
+                DialDirection::Left => RectF::new(r.x, side, main.x - gap - r.x, item),
+                DialDirection::Right => RectF::new(main.right() + gap, side, r.right() - main.right() - gap, item),
+            };
+            self.paint_actions(canvas, ctx, area, self.direction, color, ctx.colors.fill);
         }
         self.paint_fab(canvas, ctx, color);
     }
@@ -1350,13 +1704,68 @@ impl Component for SpeedDial {
 struct SpeedDialActions {
     base: ControlBase,
     owner: ComponentId,
-    /// Abriu embaixo do botão (sem lugar em cima): a primeira ação fica em cima.
-    downward: bool,
+    /// Para que lado do botão ela abriu (o `direction`, ou o outro lado, sem lugar nele).
+    to: DialDirection,
     hits: RefCell<Vec<RectF>>,
+}
+
+impl aylis_core::Popup for SpeedDialActions {
+    fn dies_with(&self) -> Option<ComponentId> {
+        Some(self.owner)
+    }
+
+    fn dismissed(&mut self, ctx: &mut EventCtx<'_>) -> bool {
+        // Fechada pelo próprio SpeedDial, ele está no meio do evento dele e não recebe.
+        ctx.ui.send_message(self.owner, &DialDismissed);
+        false
+    }
+}
+
+/// As ações para o leitor de tela, com a do teclado selecionada.
+impl aylis_core::AccessibleItems for SpeedDialActions {
+    fn access_items(&self, ui: &Ui, _: ComponentId) -> Vec<AccessItem> {
+        let Some(dial) = ui.get::<SpeedDial>(self.owner) else { return Vec::new() };
+        let labels = split(&dial.labels);
+        let hits = self.hits.borrow();
+        split(&dial.icons)
+            .iter()
+            .enumerate()
+            .map(|(i, icon)| {
+                let name = labels.get(i).copied().filter(|l| !l.is_empty()).unwrap_or(icon);
+                let item = AccessItem::new(ItemRole::MenuItem, name).selected(dial.current == Some(i));
+                match hits.get(i) {
+                    Some(r) => item.rect(*r),
+                    None => item,
+                }
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        let owner = self.owner;
+        ctx.ui.send_message(owner, &PickedAction(index));
+        true
+    }
 }
 
 impl Component for SpeedDialActions {
     leaf_control!("SpeedDialActions");
+
+    fn popup(&self) -> Option<&dyn aylis_core::Popup> {
+        Some(self)
+    }
+
+    fn popup_mut(&mut self) -> Option<&mut dyn aylis_core::Popup> {
+        Some(self)
+    }
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
         let hit = self.hits.borrow().iter().position(|r| r.contains(event.position));
@@ -1375,7 +1784,7 @@ impl Component for SpeedDialActions {
             "success" | "warning" | "danger" | "info" => variant,
             _ => "primary",
         }));
-        *self.hits.borrow_mut() = dial.paint_actions(canvas, ctx, ctx.rect, self.downward, color, colors.fill);
+        *self.hits.borrow_mut() = dial.paint_actions(canvas, ctx, ctx.rect, self.to, color, colors.fill);
     }
 }
 

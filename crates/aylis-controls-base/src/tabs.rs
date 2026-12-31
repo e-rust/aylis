@@ -67,6 +67,17 @@ pub struct TabControl {
     /// Deslizar o dedo para os lados troca de página (desligado: as páginas com mapa, grade ou
     /// controles que também arrastam para os lados não brigam com ele).
     pub swipe: bool,
+    /// O × em cada aba (também o botão do meio e, com o foco nela, Ctrl+W e Ctrl+F4): dispara o
+    /// `on_close` com o índice, e o app fecha liberando a página (o `TabItem`).
+    pub closable: bool,
+    /// O × fecha a página sozinho; o `on_close` vira a pergunta, e a recusa no handler deixa a
+    /// aba.
+    pub auto_close: bool,
+    /// Arrastar uma aba com o mouse a põe noutro lugar da barra (o `on_reorder` diz de onde para
+    /// onde); com o foco nas abas, Ctrl+Shift+PageUp e PageDown fazem o mesmo.
+    pub reorder: bool,
+    /// O ▾ na ponta da barra, com a lista de todas as abas (escolher uma vai até ela).
+    pub show_list: bool,
     /// A barra das abas (da última pintura), para o clique e a roda.
     bar: Cell<RectF>,
     /// Retângulos das abas (da última pintura), para o clique.
@@ -77,7 +88,37 @@ pub struct TabControl {
     reveal: Cell<bool>,
     /// A aba tocada com o dedo, escolhida ao soltar se ele não arrastou.
     pressed: Cell<Option<usize>>,
+    /// O × de cada aba e o ▾ (da última pintura).
+    closes: RefCell<Vec<(ComponentId, RectF)>>,
+    list: Cell<Option<RectF>>,
+    /// O × sob o mouse, e o que foi apertado (fecha ao soltar em cima dele).
+    hover_close: Cell<Option<ComponentId>>,
+    pressed_close: Option<ComponentId>,
+    /// A aba arrastada.
+    drag: Option<TabDrag>,
+    /// O menu do ▾ (criado ao abrir).
+    menu: Option<ComponentId>,
 }
+
+/// Uma aba arrastada na barra do [`TabControl`].
+#[derive(Clone, Copy)]
+struct TabDrag {
+    tab: ComponentId,
+    /// O índice de antes do arrasto.
+    from: usize,
+    /// Onde o mouse apertou: só depois de andar um pouco é arrasto.
+    start: PointF,
+    moving: bool,
+}
+
+/// O lugar do × no fim da aba e o do ▾ no fim da barra.
+const TAB_CLOSE: f32 = 22.0;
+const TAB_LIST: f32 = 30.0;
+/// Quanto o mouse anda até a aba apertada virar arrasto.
+const TAB_DRAG: f32 = 5.0;
+
+/// A aba escolhida na lista do ▾.
+struct PickedTab(ComponentId);
 
 impl Default for TabControl {
     fn default() -> Self {
@@ -91,16 +132,123 @@ impl Default for TabControl {
             tab_position: TabPosition::Top,
             tab_width: 140.0,
             swipe: false,
+            closable: false,
+            auto_close: false,
+            reorder: false,
+            show_list: false,
             bar: Cell::new(RectF::new(0.0, 0.0, 0.0, 0.0)),
             headers: RefCell::default(),
             scroll: Cell::new(0.0),
             reveal: Cell::new(true),
             pressed: Cell::new(None),
+            closes: RefCell::default(),
+            list: Cell::new(None),
+            hover_close: Cell::new(None),
+            pressed_close: None,
+            drag: None,
+            menu: None,
         }
     }
 }
 
 impl TabControl {
+    /// O × da aba `tab`: pergunta (com `auto_close`) ou só avisa o app.
+    fn close(&mut self, ctx: &mut EventCtx<'_>, tab: ComponentId) {
+        use aylis_core::question::{Answer, Asked};
+        let Some(index) = Self::tabs(ctx.ui, ctx.id).iter().position(|&t| t == tab) else { return };
+        let args = EventArgs::Value((index as i64).into());
+        if !self.auto_close {
+            ctx.fire("on_close", args);
+            return;
+        }
+        // Depois do evento em curso: a página sai com o TabControl de volta na árvore, que
+        // mostra a vizinha.
+        match ctx.ui.ask(ctx.id, "on_close", &args) {
+            Asked::Answered(Answer::Refused(_)) => {}
+            Asked::Answered(_) => ctx.ui.poster().post_to(tab, move |ui| {
+                ui.free(tab);
+            }),
+            Asked::Deferred(token) => ctx.ui.on_answer(token, move |ui, answer| {
+                if !matches!(answer, Answer::Refused(_)) && ui.contains(tab) {
+                    ui.free(tab);
+                }
+            }),
+        }
+    }
+
+    /// Põe a aba `tab` no lugar de índice `to`; a página à vista continua a mesma.
+    fn move_tab(&mut self, ctx: &mut EventCtx<'_>, tab: ComponentId, to: usize) {
+        let tabs = Self::tabs(ctx.ui, ctx.id);
+        let shown = usize::try_from(self.tab_index).ok().and_then(|i| tabs.get(i)).copied();
+        let Some(place) = tabs.get(to).and_then(|t| ctx.ui.children(ctx.id).iter().position(|c| c == t)) else { return };
+        let _ = ctx.ui.set_child_index(tab, place);
+        if let Some(i) = shown.and_then(|s| Self::tabs(ctx.ui, ctx.id).iter().position(|&t| t == s)) {
+            self.tab_index = i as i64;
+        }
+        // Os lugares das abas são os da próxima pintura.
+        self.headers.borrow_mut().clear();
+        self.closes.borrow_mut().clear();
+        ctx.repaint();
+    }
+
+    /// O mouse arrasta uma aba: ela troca de lugar com a vizinha ao passar do meio dela.
+    fn drag_tab(&mut self, ctx: &mut EventCtx<'_>, p: PointF) {
+        let Some(drag) = self.drag.as_mut() else { return };
+        if !drag.moving {
+            if (p.x - drag.start.x).abs().max((p.y - drag.start.y).abs()) < TAB_DRAG {
+                return;
+            }
+            drag.moving = true;
+        }
+        let tab = drag.tab;
+        let vertical = self.tab_position.is_vertical();
+        let at = |p: PointF| if vertical { p.y } else { p.x };
+        let tabs = Self::tabs(ctx.ui, ctx.id);
+        let place = |t: ComponentId| tabs.iter().position(|&x| x == t);
+        let Some(now) = place(tab) else { return };
+        // A mais longe que o mouse já passou do meio.
+        let headers = self.headers.borrow().clone();
+        let passed = headers.iter().filter_map(|&(t, r)| place(t).map(|i| (i, at(r.center()))));
+        let to = passed.filter(|&(i, middle)| (i > now && at(p) > middle) || (i < now && at(p) < middle)).map(|(i, _)| i).max_by_key(|&i| i.abs_diff(now));
+        if let Some(to) = to {
+            self.move_tab(ctx, tab, to);
+        }
+    }
+
+    /// Acabou o arrasto: avisa o app se a aba mudou de lugar. `true` se era um arrasto.
+    fn end_drag(&mut self, ctx: &mut EventCtx<'_>, keep: bool) -> bool {
+        let Some(drag) = self.drag.take().filter(|d| d.moving) else { return false };
+        let now = Self::tabs(ctx.ui, ctx.id).iter().position(|&t| t == drag.tab);
+        if let Some(now) = now.filter(|&n| n != drag.from) {
+            if keep {
+                ctx.fire("on_reorder", crate::tab_strip::tab_move(drag.from, now));
+            } else {
+                self.move_tab(ctx, drag.tab, drag.from);
+            }
+        }
+        true
+    }
+
+    /// A lista do ▾: todas as abas da barra, com a escolhida marcada.
+    fn open_list(&mut self, ctx: &mut EventCtx<'_>, at: RectF) {
+        let menu = crate::menus::reuse_menu(ctx, &mut self.menu);
+        let me = ctx.id;
+        for (i, tab) in Self::tabs(ctx.ui, me).into_iter().enumerate() {
+            if !shown(ctx.ui, tab) {
+                continue;
+            }
+            let caption = ctx.ui.get::<TabItem>(tab).map(|t| t.caption.clone()).unwrap_or_default();
+            let item = ctx.ui.add(crate::MenuItem::new(caption), menu);
+            let _ = ctx.ui.set_prop(item, "checked", i as i64 == self.tab_index);
+            ctx.ui.on_click(item, move |ui, _| {
+                ui.send_message(me, &PickedTab(tab));
+            });
+        }
+        let b = self.base.bounds();
+        let anchor = ctx.ui.to_form(me, at.offset(b.x, b.y));
+        crate::PopupMenu::popup_beside(ctx.ui, menu, anchor, me);
+    }
+
     /// O espaço das páginas: a barra fica do lado de `tab_position` (sem `show_tabs`, nada).
     fn page_padding(&self) -> [f32; 4] {
         if !self.show_tabs {
@@ -190,6 +338,12 @@ impl TabControl {
             return;
         }
         apply_visibility(ui, &tabs, index);
+        // Logo depois, e não agora: quem cria as páginas pelo código ainda vai ligar o handler.
+        ui.poster().post_to(id, move |ui| {
+            let index = ui.get::<TabControl>(id).map_or(-1, |t| t.tab_index);
+            let tabs = Self::tabs(ui, id);
+            first_show(ui, &tabs, index);
+        });
     }
 
     /// Escolhe a aba `index` (dando a volta nas pontas); escondida (`tab_visible`), a próxima
@@ -303,8 +457,20 @@ impl Component for TabControl {
         transition: Transition => "Behavior",
         swipe: bool => "Behavior",
         tab_position: TabPosition => "Appearance",
-        tab_width: f32 [min(0.0), max(10000.0)] => "Appearance";
-        events: on_change: i64
+        tab_width: f32 [min(0.0), max(10000.0)] => "Appearance",
+        closable: bool => "Behavior",
+        auto_close: bool => "Behavior",
+        reorder: bool => "Behavior",
+        show_list: bool => "Appearance";
+        events: on_change: i64, on_close: i64, on_reorder: crate::tab_strip::TabMove
+    }
+
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if let Some(PickedTab(tab)) = message.downcast_ref::<PickedTab>()
+            && let Some(i) = Self::tabs(ctx.ui, ctx.id).iter().position(|t| t == tab)
+        {
+            self.change(ctx, i as i64, 1);
+        }
     }
 
     fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
@@ -327,6 +493,7 @@ impl Component for TabControl {
             if !tabs.iter().any(|&t| ctx.ui.in_transition(t)) {
                 apply_visibility(ctx.ui, &tabs, self.tab_index);
             }
+            first_show(ctx.ui, &tabs, self.tab_index);
             self.reveal.set(true);
             ctx.invalidate();
         }
@@ -358,13 +525,58 @@ impl Component for TabControl {
         if visible != wanted && !tabs.iter().any(|&t| ctx.ui.in_transition(t)) {
             apply_visibility(ctx.ui, &tabs, self.tab_index);
         }
+        // A página do começo, no primeiro layout.
+        first_show(ctx.ui, &tabs, self.tab_index);
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if self.drag.is_some() {
+            return self.drag_tab(ctx, event.position);
+        }
+        let over = self.closes.borrow().iter().find(|(_, r)| r.contains(event.position)).map(|(t, _)| *t);
+        if self.hover_close.replace(over) != over {
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.hover_close.take().is_some() {
+            ctx.repaint();
+        }
+    }
+
+    /// O arrasto cancelado pela plataforma: a aba volta.
+    fn pointer_cancel(&mut self, ctx: &mut EventCtx<'_>) {
+        self.pressed_close = None;
+        self.end_drag(ctx, false);
     }
 
     fn pointer_down(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
-        if !self.show_tabs || event.button != PointerButton::Primary || !self.bar.get().contains(event.position) {
+        if !self.show_tabs || !matches!(event.button, PointerButton::Primary | PointerButton::Middle) || !self.bar.get().contains(event.position) {
             return;
         }
+        if event.button == PointerButton::Primary
+            && let Some(at) = self.list.get().filter(|r| r.contains(event.position))
+        {
+            return self.open_list(ctx, at);
+        }
         let Some(i) = self.tab_at(ctx.ui, ctx.id, event.position) else { return };
+        let tab = Self::tabs(ctx.ui, ctx.id)[i];
+        if event.button == PointerButton::Middle {
+            if self.closable {
+                self.close(ctx, tab);
+                ctx.set_handled();
+            }
+            return;
+        }
+        // O × fecha ao soltar, sem escolher a aba.
+        if self.closes.borrow().iter().any(|(t, r)| *t == tab && r.contains(event.position)) {
+            self.pressed_close = Some(tab);
+            return;
+        }
+        if self.reorder && event.kind != PointerKind::Touch && !ctx.ui.design_mode() {
+            self.drag = Some(TabDrag { tab, from: i, start: event.position, moving: false });
+        }
         // Com o dedo, a aba é escolhida ao soltar: o toque pode ser o começo de uma rolagem.
         if event.kind == PointerKind::Touch {
             self.pressed.set(Some(i));
@@ -374,6 +586,15 @@ impl Component for TabControl {
     }
 
     fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if self.end_drag(ctx, true) {
+            return;
+        }
+        if let Some(tab) = self.pressed_close.take() {
+            if self.closes.borrow().iter().any(|(t, r)| *t == tab && r.contains(event.position)) {
+                self.close(ctx, tab);
+            }
+            return;
+        }
         if let Some(i) = self.pressed.take()
             && self.tab_at(ctx.ui, ctx.id, event.position) == Some(i)
         {
@@ -413,6 +634,31 @@ impl Component for TabControl {
             ctx.set_handled();
             return;
         }
+        // O Esc no meio do arrasto devolve a aba.
+        if event.key == Key::Escape && self.end_drag(ctx, false) {
+            ctx.set_handled();
+            return;
+        }
+        let m = event.modifiers;
+        if m.ctrl && !m.alt && !m.meta {
+            let tabs = Self::tabs(ctx.ui, ctx.id);
+            let active = usize::try_from(self.tab_index).ok().filter(|&i| i < tabs.len());
+            match (event.key, active) {
+                (Key::Char('w' | 'W') | Key::F(4), Some(i)) if self.closable && !m.shift => self.close(ctx, tabs[i]),
+                (Key::PageUp | Key::PageDown, Some(i)) if self.reorder && m.shift => {
+                    let step = if event.key == Key::PageUp { -1 } else { 1 };
+                    let to = Self::shown_from(ctx.ui, &tabs, i as i64 + step, step, false);
+                    if let Some(to) = to {
+                        self.move_tab(ctx, tabs[i], to as usize);
+                        self.reveal.set(true);
+                        ctx.fire("on_reorder", crate::tab_strip::tab_move(i, to as usize));
+                    }
+                }
+                _ => return,
+            }
+            ctx.set_handled();
+            return;
+        }
         if event.modifiers.ctrl || event.modifiers.alt {
             return;
         }
@@ -440,6 +686,8 @@ impl Component for TabControl {
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
+        self.closes.borrow_mut().clear();
+        self.list.set(None);
         if !self.show_tabs {
             self.headers.borrow_mut().clear();
             self.bar.set(RectF::new(0.0, 0.0, 0.0, 0.0));
@@ -450,8 +698,12 @@ impl Component for TabControl {
         let theme = ctx.theme;
         let position = self.tab_position;
         let vertical = position.is_vertical();
-        let (bar, body) = self.bar_and_body(r);
-        self.bar.set(bar);
+        let (whole, body) = self.bar_and_body(r);
+        self.bar.set(whole);
+        // O ▾ fica no fim da barra, fora da rolagem.
+        let end = if self.show_list { TAB_LIST } else { 0.0 };
+        let bar = RectF::new(whole.x, whole.y, (whole.width - if vertical { 0.0 } else { end }).max(0.0), (whole.height - if vertical { end } else { 0.0 }).max(0.0));
+        let close = if self.closable { TAB_CLOSE } else { 0.0 };
         canvas.fill_rect(body, s.radius, &Brush::Solid(s.fill));
         canvas.stroke_rect(body, s.radius, &Stroke::new(s.border_color, s.border_width.max(1.0)));
         let mut text = ctx.text_style();
@@ -464,7 +716,7 @@ impl Component for TabControl {
         // O tamanho de cada aba ao longo da barra: a largura do texto em cima e embaixo, a
         // altura da barra nas laterais.
         let sizes: Vec<f32> =
-            if vertical { vec![TAB_BAR - 2.0; captions.len()] } else { captions.iter().map(|c| canvas.measure_text(c, &text).width + 28.0).collect() };
+            if vertical { vec![TAB_BAR - 2.0; captions.len()] } else { captions.iter().map(|c| canvas.measure_text(c, &text).width + 28.0 + close).collect() };
         let along = if vertical { bar.height } else { bar.width };
         // Abas que não cabem: a barra rola (até a escolhida, quando ela muda).
         let total: f32 = sizes.iter().sum::<f32>() + 8.0;
@@ -529,7 +781,21 @@ impl Component for TabControl {
                 canvas.stroke_rect(rect.inflate(-3.0), 4.0, &Stroke::new(theme.color("focus_ring"), 1.5));
             }
             let caption_rect = if vertical { RectF::new(rect.x + 14.0, rect.y, (rect.width - 20.0).max(0.0), rect.height) } else { rect };
+            let caption_rect = RectF { width: (caption_rect.width - close).max(0.0), ..caption_rect };
             canvas.draw_text(caption, caption_rect, &style);
+            if self.closable {
+                let c = PointF::new(rect.right() - 8.0 - 8.0, rect.y + rect.height / 2.0);
+                let at = RectF::new(c.x - 8.0, c.y - 8.0, 16.0, 16.0);
+                if self.hover_close.get() == Some(tab) {
+                    canvas.fill_rect(at, 4.0, &Brush::Solid(style.color.with_opacity(0.12)));
+                }
+                let st = Stroke::new(style.color, 1.3);
+                canvas.draw_line(PointF::new(c.x - 4.0, c.y - 4.0), PointF::new(c.x + 4.0, c.y + 4.0), &st);
+                canvas.draw_line(PointF::new(c.x + 4.0, c.y - 4.0), PointF::new(c.x - 4.0, c.y + 4.0), &st);
+                if let Some(at) = at.intersect(bar) {
+                    self.closes.borrow_mut().push((tab, at));
+                }
+            }
             headers.push((tab, rect));
             at += size;
         }
@@ -555,6 +821,14 @@ impl Component for TabControl {
             fade(canvas, false);
         }
         canvas.restore();
+        if self.show_list {
+            let at = if vertical { RectF::new(whole.x, bar.bottom(), whole.width, end) } else { RectF::new(bar.right(), whole.y, end, whole.height) };
+            let c = at.center();
+            let st = Stroke::new(theme.color("text_muted"), 1.6);
+            canvas.draw_line(PointF::new(c.x - 5.0, c.y - 2.5), PointF::new(c.x, c.y + 2.5), &st);
+            canvas.draw_line(PointF::new(c.x, c.y + 2.5), PointF::new(c.x + 5.0, c.y - 2.5), &st);
+            self.list.set(Some(at));
+        }
         // Só as abas à vista recebem o clique.
         headers.retain(|(_, rect)| rect.intersects(bar));
         *self.headers.borrow_mut() = headers;
@@ -598,13 +872,15 @@ pub struct TabItem {
     /// continua contando no `tab_index`. O `visible` não serve para isso: é o `TabControl`
     /// que o liga só na página à vista.
     pub tab_visible: bool,
+    /// A página já apareceu uma vez (o `on_first_show` já saiu).
+    seen: bool,
 }
 
 impl Default for TabItem {
     fn default() -> Self {
         let mut base = ControlBase::new(200.0, 200.0);
         base.set_align(Align::Client).set_padding(8.0);
-        Self { base, caption: "Aba".into(), tab_visible: true }
+        Self { base, caption: "Aba".into(), tab_visible: true, seen: false }
     }
 }
 
@@ -620,7 +896,7 @@ impl Component for TabItem {
     properties! {
         caption: String => "Appearance",
         tab_visible: bool => "Behavior";
-        events: on_show: ()
+        events: on_show: (), on_first_show: ()
     }
 
     // A aba entrou ou saiu da barra: o `TabControl` se acerta logo depois (aqui a aba está
@@ -881,29 +1157,249 @@ impl Component for StatusBar {
 /// (use `align: left`).
 pub struct ToolBar {
     pub base: ControlBase,
+    /// Os controles encostados à esquerda que não cabem na largura vão para um "»" na ponta, que
+    /// abre um menu com eles: um botão vira um item com o texto (ou a dica) e o ícone dele, e os
+    /// outros (um campo, uma lista) aparecem inteiros no menu. Desligado, eles passam da borda.
+    pub overflow: bool,
+    /// Os que estão no "»".
+    hidden: Vec<ComponentId>,
+    menu: Option<ComponentId>,
+    hover: Cell<bool>,
 }
+
+/// O lugar do "»" na ponta da barra.
+const TOOLBAR_MORE: f32 = 28.0;
+
+impl ToolBar {
+    /// Os encostados à esquerda que não cabem na largura de agora.
+    fn left_out(&self, ui: &Ui, id: ComponentId) -> Vec<ComponentId> {
+        let size = |c: ComponentId| ui.control(c).map_or(0.0, |cb| cb.width() + cb.margins().left + cb.margins().right);
+        let wanted = |c: &ComponentId| self.hidden.contains(c) || ui.control(*c).is_some_and(|cb| cb.visible());
+        let children: Vec<ComponentId> = ui.children(id).iter().copied().filter(wanted).collect();
+        let with = |align: Align| children.iter().copied().filter(move |&c| ui.control(c).is_some_and(|cb| cb.align() == align));
+        let p = self.base.padding();
+        let room = self.base.bounds().width - p.left - p.right - with(Align::Right).map(size).sum::<f32>();
+        let total: f32 = with(Align::Left).map(size).sum();
+        if total <= room + 0.5 {
+            return Vec::new();
+        }
+        let mut used = TOOLBAR_MORE;
+        with(Align::Left)
+            .skip_while(|&c| {
+                used += size(c);
+                used <= room + 0.5
+            })
+            .collect()
+    }
+
+    /// Esconde os que não cabem e mostra de volta os que voltaram a caber.
+    fn fit(&mut self, ctx: &mut EventCtx<'_>) {
+        // Com o menu aberto, um deles pode estar emprestado a ele: fica como está.
+        let lent = self.hidden.iter().any(|&c| ctx.ui.contains(c) && ctx.ui.parent(c) != Some(ctx.id));
+        if ctx.ui.design_mode() || lent {
+            return;
+        }
+        let out = if self.overflow { self.left_out(ctx.ui, ctx.id) } else { Vec::new() };
+        if out == self.hidden {
+            return;
+        }
+        for (list, visible) in [(std::mem::take(&mut self.hidden), true), (out.clone(), false)] {
+            for c in list {
+                if let Some(cb) = ctx.ui.control_mut(c) {
+                    cb.set_visible(visible);
+                }
+            }
+        }
+        self.hidden = out;
+        // O teclado chega aos escondidos pelo "»".
+        self.base.set_can_focus(!self.hidden.is_empty());
+        ctx.invalidate();
+    }
+
+    /// O "»", na ponta direita.
+    fn more_rect(&self) -> Option<RectF> {
+        let b = self.base.bounds();
+        (!self.hidden.is_empty()).then(|| RectF::new(b.width - self.base.padding().right - TOOLBAR_MORE + 4.0, 4.0, TOOLBAR_MORE - 4.0, b.height - 8.0))
+    }
+
+    /// Abre o menu com os que não couberam.
+    fn open_more(&mut self, ctx: &mut EventCtx<'_>) {
+        let Some(at) = self.more_rect() else { return };
+        let menu = crate::menus::reuse_menu(ctx, &mut self.menu);
+        for &c in &self.hidden {
+            let text = |ui: &Ui, name: &str| ui.get_prop(c, name).ok().and_then(|v| v.to_str().ok().map(String::from)).filter(|t| !t.is_empty());
+            let plain = !ctx.ui.component(c).is_some_and(|c| c.accepts_text());
+            let hint = ctx.ui.control(c).map(|cb| cb.hint().to_string()).filter(|h| !h.is_empty());
+            let caption = text(ctx.ui, "text").or_else(|| text(ctx.ui, "caption")).or(hint).filter(|_| plain && !has_items(ctx.ui, c));
+            let mut item = crate::MenuItem::default();
+            match caption {
+                Some(caption) => {
+                    item.text = caption;
+                    item.icon = text(ctx.ui, "icon").unwrap_or_default();
+                    // Só o dele: escondido na barra, ele não está habilitado "de verdade".
+                    item.enabled = ctx.ui.control(c).is_some_and(|cb| cb.enabled());
+                    item.checked = matches!(ctx.ui.get_prop(c, "checked"), Ok(aylis_core::PropValue::Bool(true)));
+                }
+                None => item.content = Some(c),
+            }
+            let clicks = item.content.is_none();
+            let item = ctx.ui.add(item, menu);
+            if clicks {
+                ctx.ui.on_click(item, move |ui, _| {
+                    ui.click(c);
+                });
+            }
+        }
+        let b = self.base.bounds();
+        let anchor = ctx.ui.to_form(ctx.id, at.offset(b.x, b.y));
+        crate::PopupMenu::popup_beside(ctx.ui, menu, anchor, ctx.id);
+    }
+}
+
+/// O controle mostra uma lista de escolhas (`items`): no "»" ele aparece inteiro, e não como um
+/// item com o texto dele.
+fn has_items(ui: &Ui, id: ComponentId) -> bool {
+    ui.get_prop(id, "items").is_ok()
+}
+
+/// O lugar do "»" e os filhos que mudam em execução.
+impl aylis_core::LayoutHooks for ToolBar {
+    fn content_inset(&self, _size: aylis_core::SizeF) -> aylis_core::Bounds {
+        aylis_core::Bounds::new(0.0, 0.0, if self.hidden.is_empty() { 0.0 } else { TOOLBAR_MORE }, 0.0)
+    }
+
+    fn tracks_children(&self) -> bool {
+        true
+    }
+}
+
+/// O "»" para o leitor de tela.
+impl aylis_core::AccessibleItems for ToolBar {
+    fn access_items(&self, _ui: &Ui, _id: ComponentId) -> Vec<AccessItem> {
+        self.more_rect().map(|r| AccessItem::new(ItemRole::Button, aylis_core::messages::t("Mais")).rect(r).has_popup(true)).into_iter().collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, _index: usize, _: ItemAction) -> bool {
+        self.open_more(ctx);
+        true
+    }
+}
+
+/// A largura de um filho mudou sem a barra mudar: refaz a conta.
+struct FitAgain;
 
 impl Default for ToolBar {
     fn default() -> Self {
         let mut base = ControlBase::new(400.0, 44.0);
         base.set_align(Align::Top).set_padding(6.0).set_cursor(CursorShape::Default);
-        Self { base }
+        Self { base, overflow: false, hidden: Vec::new(), menu: None, hover: Cell::new(false) }
     }
 }
 
 impl Component for ToolBar {
     leaf_control!("ToolBar");
 
+    properties! {
+        overflow: bool => "Behavior"
+    }
+
+    fn layout_hooks(&self) -> Option<&dyn aylis_core::LayoutHooks> {
+        Some(self)
+    }
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "overflow" | "child_added" | "child_freed" | "padding") && (self.overflow || !self.hidden.is_empty()) {
+            self.fit(ctx);
+        }
+    }
+
+    fn resized(&mut self, ctx: &mut EventCtx<'_>) {
+        self.fit(ctx);
+    }
+
+    fn message(&mut self, ctx: &mut EventCtx<'_>, message: &dyn std::any::Any) {
+        if message.is::<FitAgain>() {
+            self.fit(ctx);
+        }
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let over = self.more_rect().is_some_and(|r| r.contains(event.position));
+        if self.hover.replace(over) != over {
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.hover.replace(false) {
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_up(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        if event.button == PointerButton::Primary && self.more_rect().is_some_and(|r| r.contains(event.position)) {
+            self.open_more(ctx);
+        }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let ours = ctx.ui.focused(ctx.ui.root_of(ctx.id)) == Some(ctx.id);
+        if ours && !self.hidden.is_empty() && matches!(event.key, Key::Enter | Key::Space | Key::Down) {
+            self.open_more(ctx);
+            ctx.set_handled();
+        }
+    }
+
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let s = ctx.style;
         let r = ctx.rect;
         canvas.fill_rect(r, 0.0, &Brush::Solid(s.fill));
         canvas.draw_line(PointF::new(r.x, r.bottom() - 0.5), PointF::new(r.right(), r.bottom() - 0.5), &Stroke::new(s.border_color, 1.0));
+        if self.overflow && !ctx.design && self.left_out(ctx.ui, ctx.id) != self.hidden {
+            let me = ctx.id;
+            ctx.ui.poster().post_to(me, move |ui| {
+                ui.send_message(me, &FitAgain);
+            });
+        }
+        let Some(more) = self.more_rect() else { return };
+        if self.hover.get() {
+            canvas.fill_rect(more, 5.0, &Brush::Solid(s.text.with_opacity(0.08)));
+        }
+        let c = more.center();
+        let st = Stroke::new(s.text, 1.5);
+        for x in [c.x - 4.0, c.x + 1.0] {
+            canvas.draw_line(PointF::new(x, c.y - 4.0), PointF::new(x + 4.0, c.y), &st);
+            canvas.draw_line(PointF::new(x + 4.0, c.y), PointF::new(x, c.y + 4.0), &st);
+        }
+        if ctx.state.focused {
+            canvas.stroke_rect(more.inflate(-1.0), 5.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
+    }
+}
+
+/// A página `index` aparece pela primeira vez: `on_first_show`, uma vez só, antes do `on_show`.
+/// É onde o app monta o conteúdo pesado (a criação adiada).
+fn first_show(ui: &mut Ui, tabs: &[ComponentId], index: i64) {
+    if ui.design_mode() {
+        return;
+    }
+    let Some(&page) = usize::try_from(index).ok().and_then(|i| tabs.get(i)) else { return };
+    if ui.get_mut::<TabItem>(page).is_some_and(|t| !std::mem::replace(&mut t.seen, true)) {
+        ui.queue_event(page, "on_first_show", EventArgs::None);
     }
 }
 
 /// A página que ficou à vista avisa: `on_show` (C18 do Tabernáculo).
 fn show_page(ui: &mut Ui, tabs: &[ComponentId], index: i64) {
+    first_show(ui, tabs, index);
     if let Some(&page) = usize::try_from(index).ok().and_then(|i| tabs.get(i)) {
         ui.queue_event(page, "on_show", EventArgs::None);
     }

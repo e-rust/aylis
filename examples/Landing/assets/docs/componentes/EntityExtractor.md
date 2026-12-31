@@ -18,11 +18,11 @@ Acha num texto os endereços, datas, telefones, valores, e-mails, links, código
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_extracted` | — | — |  |
-| `on_model` | — | — |  |
-| `on_models` | — | — |  |
-| `on_progress` | — | — |  |
-| `on_error` | — | — |  |
+| `on_extracted` | os endereços, datas, telefones e outros dados do texto foram achados | — |  |
+| `on_model` | um modelo ficou pronto, foi baixado ou apagado | — |  |
+| `on_models` | a resposta da lista de modelos já baixados | — |  |
+| `on_progress` | o andamento mudou | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -36,9 +36,8 @@ E o handler, um método do form (`self.EntityExtractor1` já é um `EntityExtrac
 
 ```rust
 impl FrmPrincipal {
-    pub fn entity_extractor1_extracted(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EntityExtractor1.language(ui);
-        self.EntityExtractor1.set_language(ui, format!("{atual}!"));
+    pub fn entity_extractor1_extracted(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("EntityExtractor1: on_extracted");
     }
 }
 ```

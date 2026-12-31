@@ -66,6 +66,15 @@ fn within(seconds: f64, duration: Option<f64>) -> f64 {
     }
 }
 
+#[test]
+fn seek_stays_inside_the_file() {
+    assert_eq!(within(-3.0, Some(10.0)), 0.0);
+    assert_eq!(within(f64::MAX, Some(10.0)), 10.0);
+    assert_eq!(within(f64::NAN, Some(10.0)), 0.0);
+    assert_eq!(within(5.0, Some(f64::NAN)), 5.0);
+    assert_eq!(within(5.0, None), 5.0);
+}
+
 fn report(ui: &mut Ui, id: ComponentId, error: &str) {
     ui.fire(id, "on_error", &EventArgs::Text(error.to_string()));
 }

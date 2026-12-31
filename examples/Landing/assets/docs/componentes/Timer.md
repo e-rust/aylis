@@ -168,6 +168,14 @@ impl FrmTimerProgress {
 | `one_shot` | Disparo único | lógico | Dispara uma vez e se desliga (`enabled` volta a `false`); ligar de novo conta outra vez. |
 | `run_hidden` | Rodar escondido | lógico | Continua disparando com o form fechado (um relógio de fundo, uma sincronização). Desligado (o padrão), o timer para quando o form fecha e volta a contar quando ele abre de novo. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `drift` | número | Quanto o último disparo atrasou, em milissegundos. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -187,8 +195,8 @@ E o handler, um método do form (`self.Timer1` já é um `Timer`):
 ```rust
 impl FrmPrincipal {
     pub fn timer1_timer(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Timer1.enabled(ui);
-        self.Timer1.set_enabled(ui, !atual);
+        let drift = self.Timer1.drift(ui);
+        println!("drift: {drift}");
     }
 }
 ```

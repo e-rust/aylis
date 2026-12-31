@@ -33,9 +33,9 @@ A captura contínua da tela (o monitor, uma janela ou uma área), com a prévia 
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_start` | — | — |  |
-| `on_stop` | — | — |  |
-| `on_error` | — | — |  |
+| `on_start` | a captura começou, com o código que a repete sem perguntar de novo (vazio onde não há) | — |  |
+| `on_stop` | a captura parou (pelo `stop` ou pelo usuário, na barra do sistema) | — |  |
+| `on_error` | a captura não começou ou caiu, com o motivo | Ao falhar |  |
 
 ## Em código
 
@@ -49,9 +49,8 @@ E o handler, um método do form (`self.ScreenCapture1` já é um `ScreenCapture`
 
 ```rust
 impl FrmPrincipal {
-    pub fn screen_capture1_start(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ScreenCapture1.area_x(ui);
-        self.ScreenCapture1.set_area_x(ui, atual + 1);
+    pub fn screen_capture1_start(&mut self, _ui: &mut Ui, _sender: crate::generated::ScreenCapture, valor: String) {
+        println!("{valor}");
     }
 }
 ```

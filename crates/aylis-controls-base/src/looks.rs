@@ -8,6 +8,16 @@ fn shadow(canvas: &mut dyn Canvas, r: RectF, radius: f32, alpha: u8, blur: f32, 
     canvas.draw_shadow(r, radius, &Shadow::new(Color::rgba(0, 0, 0, alpha), blur, 0.0, dy));
 }
 
+/// O fundo de uma barra (a gaveta, o trilho, o menu do topo): o `fill` do estilo ou do próprio
+/// controle ou, sem nenhum, o token `token` do tema.
+pub(crate) fn fill_or(ctx: &PaintCtx<'_>, token: &str) -> Color {
+    match ctx.colors.fill {
+        Some(fill) => fill,
+        None if !ctx.style.fill.is_transparent() => ctx.style.fill,
+        None => ctx.theme.color(token),
+    }
+}
+
 // ----- Switch -----------------------------------------------------------------
 
 /// Tamanho do trilho do Switch (largura, altura) no look.
@@ -141,8 +151,24 @@ fn check_mark(canvas: &mut dyn Canvas, b: RectF, color: Color, width: f32) {
     canvas.stroke_path(&path, &Stroke::new(color, width).round());
 }
 
+/// O traço do terceiro estado do CheckBox (nem marcado, nem desmarcado), no meio da caixa.
+fn dash_mark(canvas: &mut dyn Canvas, b: RectF, color: Color, width: f32) {
+    let y = b.y + b.height / 2.0;
+    let inset = b.width * 0.27;
+    canvas.draw_line(PointF::new(b.x + inset, y), PointF::new(b.right() - inset, y), &Stroke::new(color, width).round());
+}
+
 /// A caixa do CheckBox.
 pub fn paint_check(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, b: RectF, checked: bool) {
+    paint_check_mark(canvas, ctx, b, if checked { Some(check_mark) } else { None });
+}
+
+/// A caixa do CheckBox no terceiro estado: a mesma da marcada, com o traço no lugar do ✓.
+pub fn paint_check_grayed(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, b: RectF) {
+    paint_check_mark(canvas, ctx, b, Some(dash_mark));
+}
+
+fn paint_check_mark(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, b: RectF, mark: Option<fn(&mut dyn Canvas, RectF, Color, f32)>) {
     let s = ctx.style;
     let look = ctx.look();
     if look == Look::Win7 {
@@ -154,17 +180,17 @@ pub fn paint_check(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, b: RectF, checke
         };
         canvas.fill_rect(b, 0.0, &brush);
         canvas.stroke_rect(b, 0.0, &Stroke::new(s.border_color, 1.0));
-        if checked {
-            check_mark(canvas, b.inflate(-1.0), Color::rgb(0x4A, 0x5F, 0x97), 2.0);
+        if let Some(mark) = mark {
+            mark(canvas, b.inflate(-1.0), Color::rgb(0x4A, 0x5F, 0x97), 2.0);
         }
         return;
     }
     let radius = s.radius.min(b.width / 2.0);
     canvas.fill_rect(b, radius, &Brush::Solid(s.fill));
-    if s.border_width > 0.0 && !(look.is_ios() && checked) {
+    if s.border_width > 0.0 && !(look.is_ios() && mark.is_some()) {
         canvas.stroke_rect(b, radius, &Stroke::new(s.border_color, s.border_width));
     }
-    if checked {
+    if let Some(mark) = mark {
         // No Windows Phone o "visto" é preto sobre a caixa cinza; nos outros, sobre o destaque.
         let (color, width) = match look {
             Look::WinPhone => (ctx.theme.color("field_text"), 3.0),
@@ -172,7 +198,7 @@ pub fn paint_check(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>, b: RectF, checke
             // Tema com a caixa marcada clara (o Win32): o `check_mark` dele.
             _ => (ctx.theme.colors.get("check_mark").copied().unwrap_or_else(|| ctx.theme.color("on_primary")), 2.0),
         };
-        check_mark(canvas, b.inflate(-b.width * 0.08), color, width);
+        mark(canvas, b.inflate(-b.width * 0.08), color, width);
     }
 }
 

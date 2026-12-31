@@ -54,12 +54,7 @@ pub mod wmi;
 
 pub use barcode::{Barcode, AylisBarcodeProvider};
 pub use barcodes::BuiltinBarcodes;
-#[cfg(feature = "docs-sheets")]
-pub use docs::CalamineSheets;
-#[cfg(feature = "docs-pdf")]
-pub use docs::HayroPdf;
-#[cfg(feature = "docs-text")]
-pub use docs::OfficeText;
+pub use docs::{CalamineSheets, HayroPdf, OfficeText};
 pub use docs::install_documents;
 pub use export::{CsvProvider, Export, XlsxProvider};
 pub use ocr::{RecognitionError, RecognizedLine, RecognizedText, RecognizedWord, TesseractOcr, TextRecognizer, WindowsOcr};

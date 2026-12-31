@@ -3,7 +3,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use aylis_core::{Canvas, Color, Component, ControlBase, ImageFit, PaintCtx, RectF, SizeF, Stroke, properties};
+use aylis_core::messages::tf;
+use aylis_core::prop::PropType;
+use aylis_core::{Canvas, Color, Component, ControlBase, ImageFit, PaintCtx, PropInfo, PropKind, PropValue, RectF, SizeF, Stroke, properties};
 
 use crate::geom::Affine;
 use crate::lottie::Animation;
@@ -66,6 +68,8 @@ fn placeholder(canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
 ///   desligar o `playing` deixa a animação onde estava (a `position` passa a ser esse ponto);
 /// - sem `repeat`, no fim a animação para no último quadro: o `playing` desliga, a `position`
 ///   fica na duração e o `on_end` avisa;
+/// - `on_error`: a `source` não existe no projeto, não é um Lottie ou não tem camadas (uma vez
+///   por `source`; não sai no designer);
 /// - pelo código: [`Lottie::set_animation`] com uma [`Animation`] lida de qualquer lugar.
 pub struct Lottie {
     pub base: ControlBase,
@@ -173,7 +177,23 @@ impl Lottie {
         }
         let mut loaded = self.loaded.borrow_mut();
         if loaded.as_ref().is_none_or(|(s, _)| *s != self.source) {
-            let anim = ctx.resource(&lottie_path(&self.source)).and_then(|d| Animation::parse(&d).ok()).map(Rc::new);
+            let path = lottie_path(&self.source);
+            let read = match ctx.resource(&path) {
+                Some(data) => Animation::parse(&data).map_err(|_| tf("{0}: não é uma animação Lottie", &[&path])),
+                None => Err(tf("arquivo não encontrado: {0}", &[&path])),
+            };
+            let anim = match read {
+                Ok(a) => Some(Rc::new(a)),
+                Err(error) => {
+                    if !ctx.design {
+                        let id = ctx.id;
+                        ctx.ui.poster().post(move |ui| {
+                            ui.fire(id, "on_error", &aylis_core::EventArgs::Text(error));
+                        });
+                    }
+                    None
+                }
+            };
             *loaded = Some((self.source.clone(), anim));
         }
         loaded.as_ref().and_then(|(_, a)| a.clone())
@@ -190,7 +210,7 @@ impl Component for Lottie {
         speed: f32 => "Behavior",
         position: f32 => "Behavior",
         fit: ImageFit => "Appearance";
-        events: on_end: ();
+        events: on_end: (), on_error: String;
         on_set: sync
     }
 
@@ -291,6 +311,9 @@ pub struct Svg {
     loaded: RefCell<Option<(String, Option<Rc<SvgImage>>)>>,
 }
 
+/// O que o [`shared_svg`] lê: a imagem, ou por que não abriu.
+type ReadSvg = Result<Rc<SvgImage>, String>;
+
 impl Default for Svg {
     fn default() -> Self {
         let mut base = ControlBase::new(64.0, 64.0);
@@ -329,16 +352,34 @@ impl Svg {
         }
         let mut loaded = self.loaded.borrow_mut();
         if loaded.as_ref().is_none_or(|(s, _)| *s != self.source) {
-            let image = ctx.resource(&self.source).and_then(|d| shared_svg(&d));
-            *loaded = Some((self.source.clone(), image));
+            let image = match ctx.resource(&self.source) {
+                Some(data) => shared_svg(&data).map_err(|e| format!("{}: {e}", self.source)),
+                None => Err(tf("arquivo não encontrado: {0}", &[&self.source])),
+            };
+            // O motivo vai ao app uma vez por arquivo; no designer, só o quadro vazio.
+            if let Err(error) = &image
+                && !ctx.design
+            {
+                let (id, error) = (ctx.id, error.clone());
+                ctx.ui.poster().post(move |ui| {
+                    ui.fire(id, "on_error", &aylis_core::EventArgs::Text(error));
+                });
+            }
+            *loaded = Some((self.source.clone(), image.ok()));
         }
         loaded.as_ref().and_then(|(_, i)| i.clone())
+    }
+
+    /// Há uma imagem para mostrar: a do `set_svg` ou o arquivo do `source`, que já abriu. O
+    /// arquivo é lido na primeira vez que o controle aparece: antes disso, `false`.
+    pub fn loaded(&self) -> bool {
+        self.image.is_some() || self.loaded.borrow().as_ref().is_some_and(|(s, i)| *s == self.source && i.is_some())
     }
 }
 
 /// O SVG lido de um arquivo, dividido entre os `Svg` que mostram o mesmo conteúdo (o mapa
 /// do estado aparece inteiro e com zoom no município): lido uma vez só.
-fn shared_svg(data: &[u8]) -> Option<Rc<SvgImage>> {
+fn shared_svg(data: &[u8]) -> ReadSvg {
     use std::hash::{Hash, Hasher};
     thread_local! {
         static LOADED: RefCell<Vec<(u64, std::rc::Weak<SvgImage>)>> = const { RefCell::new(Vec::new()) };
@@ -350,24 +391,76 @@ fn shared_svg(data: &[u8]) -> Option<Rc<SvgImage>> {
         let mut l = l.borrow_mut();
         l.retain(|(_, w)| w.strong_count() > 0);
         if let Some(image) = l.iter().find(|(k, _)| *k == key).and_then(|(_, w)| w.upgrade()) {
-            return Some(image);
+            return Ok(image);
         }
-        let image = Rc::new(SvgImage::parse(std::str::from_utf8(data).ok()?).ok()?);
+        let text = std::str::from_utf8(data).map_err(|e| format!("SVG inválido: {e}"))?;
+        let image = Rc::new(SvgImage::parse(text)?);
         l.push((key, Rc::downgrade(&image)));
-        Some(image)
+        Ok(image)
     })
 }
 
 impl Component for Svg {
     leaf_control!("Svg");
 
-    properties! {
-        source: String => "Appearance",
-        color: Option<Color> => "Appearance",
-        fit: ImageFit => "Appearance",
-        highlight: Vec<String> => "Appearance",
-        highlight_color: Option<Color> => "Appearance",
-        zoom_to: String => "Appearance",
+    // À mão (não pelo `properties!`): `loaded` é só de leitura.
+    fn props(&self) -> &'static [PropInfo] {
+        const PROPS: &[PropInfo] = &[
+            PropInfo::new("source", <String as PropType>::KIND, "Appearance").rust_type("String"),
+            PropInfo::new("color", <Option<Color> as PropType>::KIND, "Appearance").rust_type("Option<Color>"),
+            PropInfo::new("fit", <ImageFit as PropType>::KIND, "Appearance").rust_type("ImageFit"),
+            PropInfo::new("highlight", <Vec<String> as PropType>::KIND, "Appearance").rust_type("Vec<String>"),
+            PropInfo::new("highlight_color", <Option<Color> as PropType>::KIND, "Appearance").rust_type("Option<Color>"),
+            PropInfo::new("zoom_to", <String as PropType>::KIND, "Appearance").rust_type("String"),
+            PropInfo::new("on_error", PropKind::Event, "Events").event_arg(<String as aylis_core::EventValue>::ARG).rust_type("String"),
+            PropInfo::new("loaded", PropKind::Bool, "Runtime").read_only().runtime().rust_type("bool"),
+        ];
+        PROPS
+    }
+
+    fn get_prop(&self, name: &str) -> Option<PropValue> {
+        Some(match name {
+            "source" => self.source.to_value(),
+            "color" => self.color.to_value(),
+            "fit" => self.fit.to_value(),
+            "highlight" => self.highlight.to_value(),
+            "highlight_color" => self.highlight_color.to_value(),
+            "zoom_to" => self.zoom_to.to_value(),
+            "loaded" => self.loaded().to_value(),
+            _ => return None,
+        })
+    }
+
+    fn set_prop(&mut self, name: &str, value: PropValue) -> aylis_core::Result<()> {
+        match name {
+            "source" => self.source = PropType::from_value(value)?,
+            "color" => self.color = PropType::from_value(value)?,
+            "fit" => self.fit = PropType::from_value(value)?,
+            "highlight" => self.highlight = PropType::from_value(value)?,
+            "highlight_color" => self.highlight_color = PropType::from_value(value)?,
+            "zoom_to" => self.zoom_to = PropType::from_value(value)?,
+            "loaded" => return Err(aylis_core::Error::ReadOnly(name.into())),
+            _ => return Err(aylis_core::Error::UnknownProperty(name.into())),
+        }
+        Ok(())
+    }
+
+    fn methods(&self) -> &'static [aylis_core::MethodInfo] {
+        const METHODS: &[aylis_core::MethodInfo] = &[aylis_core::MethodInfo::new("set_svg", &[PropKind::String], None).params(&["text"])];
+        METHODS
+    }
+
+    /// `set_svg(texto)`: mostra um SVG dado em texto, no lugar do `source`; o erro diz por que
+    /// não abriu.
+    fn invoke(&mut self, ctx: &mut aylis_core::EventCtx<'_>, method: &str, args: &[PropValue]) -> Result<PropValue, String> {
+        match method {
+            "set_svg" => {
+                self.set_svg(args.first().and_then(|v| v.to_str().ok()).unwrap_or_default())?;
+                ctx.repaint();
+                Ok(PropValue::Null)
+            }
+            _ => Err(format!("Svg não tem o método '{method}'")),
+        }
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {

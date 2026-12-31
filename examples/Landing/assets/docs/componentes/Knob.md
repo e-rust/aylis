@@ -2,7 +2,7 @@
 
 ![Knob](img/Knob.png)
 
-O botão giratório (`QKnob`): o valor de `min` a `max` num círculo, que se arrasta com o mouse (ou o dedo), a roda e as setas. `thickness` é a grossura do arco (de 0 a 1 do raio); `show_value` escreve o valor no meio, com `suffix` (`%`, `°C`).
+O botão giratório (`QKnob`): o valor de `min` a `max` num círculo, que se arrasta com o mouse (ou o dedo), a roda e o teclado (setas, PgUp/PgDn de 10 em 10, Home/End). `thickness` é a grossura do arco (de 0 a 1 do raio); `show_value` escreve o valor no meio, com `suffix` (`%`, `°C`).
 
 **Paleta:** Quasar · **controle visual** · também tem as [propriedades e eventos comuns a todo controle](controles.md)
 
@@ -49,9 +49,8 @@ E o handler, um método do form (`self.Knob1` já é um `Knob`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn knob1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Knob1.value(ui);
-        self.Knob1.set_value(ui, atual + 10.0);
+    pub fn knob1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::Knob, valor: f64) {
+        println!("{valor}");
     }
 }
 ```

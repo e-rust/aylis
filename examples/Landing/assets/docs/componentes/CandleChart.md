@@ -23,6 +23,15 @@ Gráfico de candles (OHLC) com volume, indicadores e ferramentas de desenho.
 | `indicators` | Indicadores | lista de `PriceIndicator` | Os indicadores sobre o preço, em JSON (`PRICE_INDICATOR`): `[{"kind": "sma", "period": 20}]`. |
 | `draw_mode` | Modo de desenho | um de: `pan`, `trend`, `fibonacci` | O que arrastar faz: `pan` (anda no tempo), `trend` (desenha uma linha de tendência) ou `fibonacci` (desenha uma retração). |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `data` | lista de `Candle` | O último JSON dado ao `data` (`CANDLE`); depois de um `push`, o `get_prop("data")` refaz o texto a partir dos candles. |
+| `drawings` | lista de `CandleDrawing` | Os desenhos feitos sobre o gráfico (linhas, retas, Fibonacci), em JSON: grave este texto e devolva-o para mostrá-los de novo. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
@@ -41,9 +50,8 @@ E o handler, um método do form (`self.CandleChart1` já é um `CandleChart`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn candle_chart1_drawing(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.CandleChart1.volume_profile(ui);
-        self.CandleChart1.set_volume_profile(ui, !atual);
+    pub fn candle_chart1_drawing(&mut self, _ui: &mut Ui, _sender: crate::generated::CandleChart, valor: i64) {
+        println!("{valor}");
     }
 }
 ```

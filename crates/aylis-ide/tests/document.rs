@@ -20,6 +20,16 @@ fn add_names_and_snaps_to_the_grid() {
     assert!(doc.modified);
 }
 
+/// Os dois nascem vazios no app; no designer entram com um exemplo gravado no form.
+#[test]
+fn wheel_picker_and_command_palette_get_a_sample_in_the_designer() {
+    let mut doc = Document::new();
+    let wheel = doc.add("WheelPicker", None).unwrap();
+    let palette = doc.add("CommandPalette", None).unwrap();
+    assert_eq!(doc.props_json(wheel)["items"].as_array().unwrap().len(), 12);
+    assert!(doc.props_json(palette)["items"].to_string().contains("copy"));
+}
+
 #[test]
 fn controls_dropped_on_a_panel_go_inside_it() {
     let mut doc = Document::new();

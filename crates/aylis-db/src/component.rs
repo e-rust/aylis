@@ -20,6 +20,8 @@ pub fn register(ui: &mut Ui) {
     ui.register_class::<PostgresDriver>("Providers");
     ui.register_class::<MySqlDriver>("Providers");
     ui.register_class::<SqlServerDriver>("Providers");
+    ui.register_class::<FirebirdDriver>("Providers");
+    ui.register_class::<OracleDriver>("Providers");
     ui.register_class::<SqliteDriver>("Providers");
 }
 
@@ -93,6 +95,21 @@ pub struct SqlServerDriver {}
 
 driver!(SqlServerDriver, "sqlserver", crate::sqlserver::SqlServer);
 
+/// O Firebird (3 ou mais novo; conferido no 5), para o `provider` do [`Database`]. O `database` é o arquivo no computador
+/// do banco (`C:/dados/loja.fdb`) ou o apelido dele no `databases.conf`. Não pede nada instalado.
+#[derive(Default)]
+pub struct FirebirdDriver {}
+
+driver!(FirebirdDriver, "firebird", crate::firebird::Firebird);
+
+/// O Oracle (12.2 ou mais novo; conferido no 26ai), para o `provider` do [`Database`]. O `database` é o serviço (`FREEPDB1`)
+/// ou, com `sid:` na frente, o SID. Quem roda o programa precisa do Instant Client da Oracle, com a pasta
+/// dele no `PATH`; ele é gratuito e não vai junto do programa.
+#[derive(Default)]
+pub struct OracleDriver {}
+
+driver!(OracleDriver, "oracle", crate::oracle::Oracle);
+
 /// O SQLite, para o `provider` do [`Database`]: um arquivo (o `database`), sem servidor. Serve para um
 /// programa pequeno numa máquina só; uma gravação por vez.
 #[derive(Default)]
@@ -109,14 +126,15 @@ driver!(SqliteDriver, "sqlite", crate::sqlite::Sqlite);
 /// A senha nunca fica aqui: vem da variável de ambiente do `password_env`, ou junto com o resto no
 /// `url_env`.
 pub struct Database {
-    /// Qual banco é: um `PostgresDriver`, `MySqlDriver`, `SqlServerDriver` ou `SqliteDriver`.
+    /// Qual banco é: um `PostgresDriver`, `MySqlDriver`, `SqlServerDriver`, `FirebirdDriver`,
+    /// `OracleDriver` ou `SqliteDriver`.
     pub provider: Option<ComponentId>,
     /// O computador do banco. No SQL Server, pode ter a instância (`servidor\SQLEXPRESS`).
     pub host: String,
     /// 0: a porta padrão do banco.
     pub port: u32,
     /// O nome do banco de dados. No SQLite, o arquivo (`dados/loja.db`): um relativo é ao lado do
-    /// executável.
+    /// executável. No Firebird, o arquivo no computador do banco ou o apelido dele; no Oracle, o serviço.
     pub database: String,
     /// Com quem o programa entra no banco.
     pub user: String,
@@ -127,13 +145,15 @@ pub struct Database {
     /// O que vier nela vale mais que o `host`, o `port`, o `database` e o `user`.
     pub url_env: String,
     /// O nome do programa que o banco vê (o `PROGRAM_NAME()` do SQL Server, o `application_name` do
-    /// PostgreSQL, o `program_name` do MySQL), para uma regra de logon ou o monitor do banco. Vazio: o
-    /// nome do executável. O SQLite não tem.
+    /// PostgreSQL, o `program_name` do MySQL, o módulo no Oracle), para uma regra de logon ou o monitor
+    /// do banco. Vazio: o nome do executável. O SQLite e o Firebird não têm.
     pub application_name: String,
     /// A criptografia da conexão. `auto`: sem, neste computador; com, e conferindo o certificado,
-    /// para fora dele.
+    /// para fora dele. O Firebird não usa certificados: a criptografia dele nasce da senha, e aqui só se
+    /// confere que está ligada.
     pub tls: DbTls,
-    /// O certificado (PEM) de quem assinou o do servidor, se não for um conhecido do sistema.
+    /// O certificado (PEM) de quem assinou o do servidor, se não for um conhecido do sistema. No Oracle,
+    /// a pasta da carteira (wallet).
     pub ca_file: String,
     /// O máximo de conexões abertas ao mesmo tempo. Com várias cópias do programa, cada uma tem o seu.
     pub pool_size: u32,
@@ -424,6 +444,8 @@ fn read_url(url: &str, dialect: &str, target: &mut DbSettings) -> Result<(), Str
         "postgres" | "postgresql" => "postgres",
         "mysql" | "mariadb" => "mysql",
         "sqlserver" | "mssql" => "sqlserver",
+        "firebird" | "fb" => "firebird",
+        "oracle" => "oracle",
         "sqlite" | "file" => "sqlite",
         other => return Err(format!("não conheço o banco '{other}'")),
     };
@@ -523,7 +545,12 @@ mod tests {
         for (text, file) in [("sqlite://dados/loja.db", "dados/loja.db"), ("sqlite:///var/loja.db", "/var/loja.db"), ("sqlite:///C:/a%20b/loja.db", "C:/a b/loja.db")] {
             assert_eq!(url(text, "sqlite").unwrap().database, file);
         }
-        for (bad, dialect) in [("db:5432/x", "postgres"), ("oracle://x/y", "postgres"), ("mysql://x/y", "postgres"), ("postgres://a:segredo%@h/d", "postgres"), ("postgres://a:segredo@h:70000/d", "postgres")] {
+        // O arquivo do Firebird tem barras, e o do Linux começa por uma.
+        for (text, file) in [("firebird://a:b@db/C:/dados/loja.fdb", "C:/dados/loja.fdb"), ("firebird://a:b@db:3051//var/loja.fdb", "/var/loja.fdb"), ("fb://a:b@db/loja", "loja")] {
+            assert_eq!(url(text, "firebird").unwrap().database, file);
+        }
+        assert_eq!(url("oracle://a:b@db:1521/FREEPDB1", "oracle").unwrap().database, "FREEPDB1");
+        for (bad, dialect) in [("db:5432/x", "postgres"), ("db2://x/y", "postgres"), ("oracle://x/y", "postgres"), ("mysql://x/y", "postgres"), ("postgres://a:segredo%@h/d", "postgres"), ("postgres://a:segredo@h:70000/d", "postgres")] {
             let e = url(bad, dialect).unwrap_err();
             assert!(!e.contains("segredo"), "{e}");
         }

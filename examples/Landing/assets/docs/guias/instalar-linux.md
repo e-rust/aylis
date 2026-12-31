@@ -100,3 +100,14 @@ O executável de um app do Linux só abre numa distribuição cuja glibc seja ig
 a de quem compilou. Para distribuir, compile num Ubuntu 22.04 (glibc 2.35), como o "Publicar →
 Linux" do Windows faz pelo WSL (`Ubuntu-22.04`), e publique o `.deb`, o `.rpm`, o AppImage ou o
 Flatpak pelo próprio Aylis.
+
+Numa distribuição mais nova, sem trocar de máquina:
+
+```bash
+aylis-tool publish app.aylisproj --installer --container
+```
+
+O `--container` compila num contêiner do Ubuntu 22.04, pelo `podman` (ou pelo `docker`), e monta o
+pacote aqui. Pede o Rust do `rustup` (o da distribuição é preso à glibc dela). Na primeira vez, baixa
+a imagem e as bibliotecas de compilação (centenas de MB); depois, só compila. Para valer em toda
+publicação desta máquina, ponha `linux_container` com o valor `on` no `~/.aylis/tools.json`.

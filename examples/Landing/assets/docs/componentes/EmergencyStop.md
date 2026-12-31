@@ -32,9 +32,8 @@ E o handler, um método do form (`self.EmergencyStop1` já é um `EmergencyStop`
 
 ```rust
 impl FrmPrincipal {
-    pub fn emergency_stop1_change(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.EmergencyStop1.pressed(ui);
-        self.EmergencyStop1.set_pressed(ui, !atual);
+    pub fn emergency_stop1_change(&mut self, _ui: &mut Ui, _sender: crate::generated::EmergencyStop, valor: bool) {
+        println!("{valor}");
     }
 }
 ```

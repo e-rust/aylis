@@ -372,6 +372,8 @@ fn wheel_picker_change_by_code_sends_the_text() {
     let (mut ui, f) = setup(800.0, 600.0);
     let wp = ui.add(WheelPicker::default(), f);
     ui.set_prop(wp, "items", ["A", "B", "C"]).unwrap();
+    ui.set_prop(wp, "item_index", 2i64).unwrap();
+    pump(&mut ui);
     let changes = log(&mut ui, wp, "on_change");
     ui.set_prop(wp, "item_index", 0i64).unwrap();
     ui.set_prop(wp, "item_index", 1i64).unwrap();
@@ -779,16 +781,18 @@ fn lists_and_dates_expose_accessible_items() {
     let pg = ui.add(Pagination::default(), f);
     place(&mut ui, pg, 0.0, 0.0, 360.0, 36.0);
     let wp = ui.add(WheelPicker::default(), f);
+    ui.set_prop(wp, "items", ["A", "B", "C"]).unwrap();
     place(&mut ui, wp, 0.0, 40.0, 200.0, 180.0);
     let tp = ui.add(TimePicker::new("10:20"), f);
     place(&mut ui, tp, 200.0, 40.0, 280.0, 340.0);
     let cp = ui.add(CommandPalette::default(), f);
+    ui.set_prop(cp, "items", r#"[{"id":"open","name":"Abrir"}]"#).unwrap();
     place(&mut ui, cp, 0.0, 400.0, 480.0, 320.0);
     let ec = ui.add(EventCalendar::default(), f);
     place(&mut ui, ec, 480.0, 400.0, 400.0, 400.0);
     let z = ui.add(FileDropZone::default(), f);
     place(&mut ui, z, 500.0, 0.0, 360.0, 200.0);
-    ui.set_prop(z, "files", "/a/um.txt").unwrap();
+    ui.set_prop(z, "files", r#"["/a/um.txt"]"#).unwrap();
     paint(&mut ui, f);
     for (id, class) in [(pg, "Pagination"), (wp, "WheelPicker"), (tp, "TimePicker"), (cp, "CommandPalette"), (ec, "EventCalendar"), (z, "FileDropZone")] {
         let items = ui.access_items(id);

@@ -13,12 +13,14 @@ Lista de mensagens de uma conversa (como um app de chat): bolhas à direita para
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `show_authors` | Mostra os autores | lógico | Nome e avatar dos outros (conversa em grupo). |
+| `scroll_bar` | Barra de rolagem | lógico | A barra de rolagem à direita, com o mouse. Desligada (o padrão): só a roda e o dedo. |
 
 ### Comportamento
 
 | Propriedade | No Object Inspector | Tipo | O que faz |
 |---|---|---|---|
 | `overscroll` | Fim da rolagem | um de: `auto`, `glow`, `stretch`, `bounce`, `none` | O efeito de fim da rolagem no toque (`auto`: o do sistema; veja `aylis_core::overscroll`). |
+| `selectable` | Selecionável | lógico | O texto das mensagens pode ser selecionado com o mouse e copiado (Ctrl+C; Ctrl+A, a mensagem inteira). O controle passa a receber o foco: o clique tira o cursor do campo de escrever, e as setas, PageUp, PageDown, Home e End rolam a conversa. |
 
 ## Eventos
 
@@ -38,9 +40,8 @@ E o handler, um método do form (`self.ChatView1` já é um `ChatView`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn chat_view1_message_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.ChatView1.show_authors(ui);
-        self.ChatView1.set_show_authors(ui, !atual);
+    pub fn chat_view1_message_click(&mut self, _ui: &mut Ui, _sender: crate::generated::ChatView, valor: String) {
+        println!("{valor}");
     }
 }
 ```

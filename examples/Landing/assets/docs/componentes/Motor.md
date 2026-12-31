@@ -45,9 +45,8 @@ E o handler, um método do form (`self.Motor1` já é um `Motor`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn motor1_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Motor1.running(ui);
-        self.Motor1.set_running(ui, !atual);
+    pub fn motor1_click(&mut self, _ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
+        println!("Motor1: on_click");
     }
 }
 ```

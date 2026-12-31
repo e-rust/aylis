@@ -337,6 +337,8 @@ pub struct CandleChart {
     /// Casas decimais dos preços.
     pub decimals: u32,
     candles: Vec<Candle>,
+    /// Os indicadores calculados, até os candles ou o `indicators` mudarem.
+    computed: RefCell<Computed>,
     /// Candles à vista e quantos do fim estão escondidos à direita.
     visible: Cell<usize>,
     from_end: Cell<f64>,
@@ -361,6 +363,7 @@ impl Default for CandleChart {
             draw_mode: DrawMode::Pan,
             decimals: 2,
             candles: Vec::new(),
+            computed: RefCell::default(),
             visible: Cell::new(60),
             from_end: Cell::new(0.0),
             mouse: Cell::new(None),
@@ -373,6 +376,29 @@ impl Default for CandleChart {
         c.sync("indicators");
         c.base.set_cursor(CursorShape::Crosshair);
         c
+    }
+}
+
+/// Uma linha sobre o preço.
+enum Overlay {
+    Average(Vec<Option<f64>>),
+    Bollinger(Vec<Option<(f64, f64, f64)>>),
+}
+
+/// Os indicadores de todos os candles (cada valor depende dos anteriores): calculados na primeira
+/// pintura que os mostra e guardados, para o mouse e a rolagem não refazerem a conta.
+#[derive(Default)]
+struct Computed {
+    overlays: Option<Vec<Overlay>>,
+    rsi: Option<Vec<Option<f64>>>,
+    macd: Option<Vec<Option<(f64, f64, f64)>>>,
+    /// Quantas vezes algo foi calculado (os testes).
+    passes: u32,
+}
+
+impl Computed {
+    fn clear(&mut self) {
+        *self = Self { passes: self.passes, ..Default::default() };
     }
 }
 
@@ -413,6 +439,40 @@ impl CandleChart {
     pub fn set_candles(&mut self, candles: Vec<Candle>) {
         self.candles = candles;
         self.data_stale = true;
+        self.computed.get_mut().clear();
+    }
+
+    /// Quantas vezes os indicadores foram calculados (os testes de desempenho).
+    #[doc(hidden)]
+    pub fn indicator_passes(&self) -> u32 {
+        self.computed.borrow().passes
+    }
+
+    /// Calcula o que falta dos indicadores que aparecem.
+    fn compute(&self) {
+        let mut done = self.computed.borrow_mut();
+        let overlays = done.overlays.is_none() && !self.overlays.is_empty();
+        let rsi_line = done.rsi.is_none() && self.lower == LowerPanel::Rsi;
+        let macd_line = done.macd.is_none() && self.lower == LowerPanel::Macd;
+        if !(overlays || rsi_line || macd_line) {
+            return;
+        }
+        let closes: Vec<f64> = self.candles.iter().map(|c| c.close).collect();
+        if overlays {
+            let line = |(kind, n): &(String, usize)| match kind.as_str() {
+                "bollinger" => Overlay::Bollinger(bollinger(&closes, *n, 2.0)),
+                "ema" => Overlay::Average(ema(&closes, *n)),
+                _ => Overlay::Average(sma(&closes, *n)),
+            };
+            done.overlays = Some(self.overlays.iter().map(line).collect());
+        }
+        if rsi_line {
+            done.rsi = Some(rsi(&closes, 14));
+        }
+        if macd_line {
+            done.macd = Some(macd(&closes));
+        }
+        done.passes += 1;
     }
 
     /// Acrescenta um candle; com o mesmo `time` do último, atualiza o último (o candle do
@@ -430,6 +490,7 @@ impl CandleChart {
             _ => self.candles.push(candle),
         }
         self.data_stale = true;
+        self.computed.get_mut().clear();
     }
 
     /// O `data` lido: o texto dado ou, depois de mudar pelo código, os candles de agora.
@@ -440,6 +501,7 @@ impl CandleChart {
     /// O `data` gravado: vazio (ou JSON sem candles) limpa o gráfico.
     fn set_data_text(&mut self, text: String) {
         self.candles = parse_list(&text);
+        self.computed.get_mut().clear();
         self.data = text;
         self.data_stale = false;
     }
@@ -456,6 +518,7 @@ impl CandleChart {
 
     fn sync(&mut self, name: &str) {
         if name == "indicators" {
+            self.computed.get_mut().clear();
             self.overlays = parse_list::<IndicatorRecord>(&self.indicators)
                 .into_iter()
                 .filter_map(|i| {
@@ -475,9 +538,6 @@ impl CandleChart {
         (start, end - start)
     }
 
-    fn overlays(&self) -> &[(String, usize)] {
-        &self.overlays
-    }
 
     /// Ponto da tela → (índice, preço).
     fn to_data(&self, p: PointF) -> (f64, f64) {
@@ -608,12 +668,13 @@ impl Component for CandleChart {
         let lower_h = if self.lower == LowerPanel::None { 0.0 } else { (r.height * 0.24).max(50.0) };
         let plot = RectF::new(r.x + 8.0, r.y + 10.0, r.width - price_w - 16.0, r.height - lower_h - 34.0);
         let lower = RectF::new(plot.x, plot.bottom() + 8.0, plot.width, (lower_h - 8.0).max(0.0));
-        let closes: Vec<f64> = self.candles.iter().map(|c| c.close).collect();
-        let overlays = self.overlays();
+        self.compute();
+        let computed = self.computed.borrow();
+        let overlays = computed.overlays.as_deref().unwrap_or_default();
         // Escala: os candles e os indicadores à vista.
         let (mut lo, mut hi) = shown.iter().fold((f64::MAX, f64::MIN), |(a, b), c| (a.min(c.low), b.max(c.high)));
-        let boll: Vec<(usize, Vec<Option<(f64, f64, f64)>>)> = overlays.iter().filter(|(k, _)| k == "bollinger").map(|(_, n)| (*n, bollinger(&closes, *n, 2.0))).collect();
-        for (_, b) in &boll {
+        let boll: Vec<_> = overlays.iter().filter_map(|o| if let Overlay::Bollinger(b) = o { Some(b) } else { None }).collect();
+        for b in &boll {
             for (_, u, l) in b[start..start + count].iter().flatten() {
                 (lo, hi) = (lo.min(*l), hi.max(*u));
             }
@@ -652,7 +713,7 @@ impl Component for CandleChart {
             }
         }
         // Bollinger (faixa) e médias.
-        for (_, b) in &boll {
+        for b in &boll {
             let mut upper = Path::new();
             let mut lower_band = Path::new();
             let mut started = false;
@@ -673,8 +734,7 @@ impl Component for CandleChart {
             canvas.stroke_path(&lower_band, &band);
         }
         let colors = ["#F59E0B", "#8B5CF6", "#06B6D4", "#EC4899"];
-        for (k, (kind, n)) in overlays.iter().filter(|(k, _)| k == "sma" || k == "ema").enumerate() {
-            let values = if kind == "ema" { ema(&closes, *n) } else { sma(&closes, *n) };
+        for (k, values) in overlays.iter().filter_map(|o| if let Overlay::Average(v) = o { Some(v) } else { None }).enumerate() {
             let mut path = Path::new();
             let mut started = false;
             for (i, v) in values.iter().enumerate().take(start + count).skip(start) {
@@ -707,7 +767,7 @@ impl Component for CandleChart {
                     }
                 }
                 LowerPanel::Rsi => {
-                    let values = rsi(&closes, 14);
+                    let values = computed.rsi.as_deref().unwrap_or_default();
                     let ly = |v: f64| lower.bottom() - (v / 100.0) as f32 * lower.height;
                     for level in [30.0, 70.0] {
                         canvas.draw_line(PointF::new(lower.x, ly(level)), PointF::new(lower.right(), ly(level)), &Stroke::new(ctx.theme.color("text_muted"), 1.0).dashed(vec![3.0, 3.0]));
@@ -724,7 +784,7 @@ impl Component for CandleChart {
                     canvas.draw_text(&aylis_core::messages::tf("IFR {0}", &[&14]), RectF::new(lower.x + 4.0, lower.y, 80.0, 16.0), &pl);
                 }
                 LowerPanel::Macd => {
-                    let values = macd(&closes);
+                    let values = computed.macd.as_deref().unwrap_or_default();
                     let range = values[start..start + count].iter().flatten().fold(1e-9f64, |a, (l, s, h)| a.max(l.abs()).max(s.abs()).max(h.abs()));
                     let ly = |v: f64| lower.y + lower.height / 2.0 - (v / range) as f32 * lower.height / 2.0;
                     let (mut line, mut signal) = (Path::new(), Path::new());
@@ -1446,8 +1506,15 @@ impl Component for Watchlist {
 // ===========================================================================
 // TimeAndSales
 
+/// O registro de um negócio (o do `on_trade_click`).
+pub const TRADE: aylis_core::RecordInfo = aylis_core::RecordInfo {
+    name: "Trade",
+    fields: &[("time", PropKind::String), ("price", PropKind::Float), ("size", PropKind::Float), ("buy", PropKind::Bool)],
+};
+
 /// Um negócio realizado.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
 pub struct Trade {
     pub time: String,
     pub price: f64,
@@ -1456,9 +1523,13 @@ pub struct Trade {
     pub buy: bool,
 }
 
+crate::records::record_event!(Trade, TRADE);
+
 /// Times & trades: os negócios do mais novo para o mais velho, verde na compra e vermelho
 /// na venda, em negrito a partir de `big_size`. O método `add` acrescenta e `clear` limpa (pelo
-/// nome; no Rust, também [`TimeAndSales::add`]).
+/// nome; no Rust, também [`TimeAndSales::add`]). A roda, as setas, PgUp, PgDn, Home e End percorrem
+/// a lista; o clique e o Enter disparam o `on_trade_click` com o negócio. Enquanto a lista está
+/// rolada, os negócios novos não tiram do lugar o que se está lendo.
 pub struct TimeAndSales {
     pub base: ControlBase,
     /// Quantos negócios a lista guarda; os mais velhos saem.
@@ -1468,11 +1539,28 @@ pub struct TimeAndSales {
     /// Casas decimais dos preços.
     pub decimals: u32,
     trades: std::collections::VecDeque<Trade>,
+    selected: Option<usize>,
+    pressed: Option<PointF>,
+    row_h: Cell<f32>,
+    /// A primeira linha à vista (a rolagem).
+    top: usize,
 }
 
 impl Default for TimeAndSales {
     fn default() -> Self {
-        Self { base: ControlBase::new(280.0, 320.0), max_rows: 200, big_size: 5000.0, decimals: 2, trades: Default::default() }
+        let mut t = Self {
+            base: ControlBase::new(280.0, 320.0),
+            max_rows: 200,
+            big_size: 5000.0,
+            decimals: 2,
+            trades: Default::default(),
+            selected: None,
+            pressed: None,
+            row_h: Cell::new(24.0),
+            top: 0,
+        };
+        t.base.set_can_focus(true);
+        t
     }
 }
 
@@ -1487,6 +1575,49 @@ impl TimeAndSales {
     fn push(&mut self, trade: Trade) {
         self.trades.push_front(trade);
         self.trades.truncate(self.max_rows.max(1) as usize);
+        // Rolada, a lista fica onde está; a escolha segue o negócio dela.
+        if self.top > 0 {
+            self.top = (self.top + 1).min(self.last_top());
+        }
+        self.selected = self.selected.map(|i| i + 1).filter(|i| *i < self.trades.len());
+    }
+
+    /// O negócio escolhido.
+    pub fn selected(&self) -> Option<&Trade> {
+        self.selected.and_then(|i| self.trades.get(i))
+    }
+
+    /// Quantas linhas cabem (sem o cabeçalho).
+    fn page(&self) -> usize {
+        ((self.base.height() / self.row_h.get().max(1.0)) as usize).saturating_sub(1).max(1)
+    }
+
+    fn last_top(&self) -> usize {
+        self.trades.len().saturating_sub(self.page())
+    }
+
+    fn row_at(&self, p: PointF) -> Option<usize> {
+        let h = self.row_h.get().max(1.0);
+        let i = ((p.y - h) / h).floor();
+        (i >= 0.0).then(|| i as usize + self.top).filter(|i| *i < self.trades.len())
+    }
+
+    fn select(&mut self, ctx: &mut EventCtx<'_>, i: usize) {
+        let page = self.page();
+        if i < self.top {
+            self.top = i;
+        } else if i >= self.top + page {
+            self.top = i + 1 - page;
+        }
+        self.selected = Some(i);
+        ctx.repaint();
+    }
+
+    fn fire_trade(&self, ctx: &mut EventCtx<'_>) {
+        if let Some(t) = self.selected() {
+            let record = serde_json::to_string(t).unwrap_or_default();
+            ctx.fire("on_trade_click", EventArgs::Text(record));
+        }
     }
 
     pub fn trades(&self) -> impl Iterator<Item = &Trade> {
@@ -1500,7 +1631,8 @@ impl Component for TimeAndSales {
     properties! {
         max_rows: u32 => "Behavior",
         big_size: f64 => "Appearance",
-        decimals: u32 => "Appearance"
+        decimals: u32 => "Appearance";
+        events: on_trade_click: Trade
     }
 
     fn methods(&self) -> &'static [MethodInfo] {
@@ -1519,11 +1651,71 @@ impl Component for TimeAndSales {
                 let buy = args.get(3).and_then(|v| v.to_bool().ok()).unwrap_or(false);
                 self.push(Trade { time, price: num(1), size: num(2), buy });
             }
-            "clear" => self.trades.clear(),
+            "clear" => {
+                self.trades.clear();
+                self.selected = None;
+                self.top = 0;
+            }
             _ => return Err(format!("TimeAndSales não tem o método '{method}'")),
         }
         ctx.repaint();
         Ok(PropValue::Null)
+    }
+
+    fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        self.pressed = Some(event.position);
+    }
+
+    fn pointer_up(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        // Apertou numa linha e soltou noutra: não escolhe nenhuma.
+        if self.pressed.is_some_and(|p| self.row_at(p) != self.row_at(event.position)) {
+            self.pressed = None;
+        }
+    }
+
+    fn click(&mut self, ctx: &mut EventCtx<'_>) {
+        let Some(i) = self.pressed.take().and_then(|p| self.row_at(p)) else { return };
+        self.select(ctx, i);
+        self.fire_trade(ctx);
+    }
+
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &WheelEvent) {
+        if event.delta.y == 0.0 {
+            return;
+        }
+        let rows = (event.delta.y / self.row_h.get().max(1.0)).round() as i64;
+        let next = (self.top as i64 - if rows == 0 { event.delta.y.signum() as i64 } else { rows }).clamp(0, self.last_top() as i64) as usize;
+        if next != self.top {
+            self.top = next;
+            ctx.set_handled();
+            ctx.repaint();
+        }
+    }
+
+    /// ↑ ↓ PgUp PgDn Home End escolhem o negócio; Enter dispara o `on_trade_click`.
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let n = self.trades.len();
+        if n == 0 {
+            return;
+        }
+        let at = self.selected;
+        let page = self.page();
+        let next = match event.key {
+            Key::Up => at.map_or(n - 1, |i| i.saturating_sub(1)),
+            Key::Down => at.map_or(0, |i| (i + 1).min(n - 1)),
+            Key::PageUp => at.map_or(0, |i| i.saturating_sub(page)),
+            Key::PageDown => at.map_or(0, |i| (i + page).min(n - 1)),
+            Key::Home => 0,
+            Key::End => n - 1,
+            Key::Enter if at.is_some() => {
+                self.fire_trade(ctx);
+                ctx.set_handled();
+                return;
+            }
+            _ => return,
+        };
+        self.select(ctx, next);
+        ctx.set_handled();
     }
 
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
@@ -1533,6 +1725,7 @@ impl Component for TimeAndSales {
         let mut t = ctx.text_style();
         t.font.size = (t.font.size - 2.0).max(9.0);
         let h = t.font.size * 1.9;
+        self.row_h.set(h);
         let cols = [r.width * 0.34, r.width * 0.33, r.width * 0.33];
         let head = small(ctx);
         for (k, label) in ["Hora", "Preço", "Qtd."].iter().enumerate() {
@@ -1543,10 +1736,14 @@ impl Component for TimeAndSales {
         }
         canvas.save();
         canvas.clip_rect(RectF::new(r.x, r.y + h, r.width, r.height - h));
-        for (i, tr) in self.trades.iter().enumerate() {
-            let y = r.y + h * (i + 1) as f32;
+        let top = self.top.min(self.last_top());
+        for (i, tr) in self.trades.iter().enumerate().skip(top) {
+            let y = r.y + h * (i - top + 1) as f32;
             if y > r.bottom() {
                 break;
+            }
+            if self.selected == Some(i) {
+                canvas.fill_rect(RectF::new(r.x, y, r.width, h), 0.0, &Brush::Solid(ctx.theme.color("primary").with_opacity(0.1)));
             }
             let mut s = t.clone();
             s.color = if tr.buy { up(ctx) } else { down(ctx) };
@@ -1563,5 +1760,8 @@ impl Component for TimeAndSales {
             canvas.draw_text(&format_number(tr.size, 0, &locale), RectF::new(r.x + cols[0] + cols[1] + 8.0, y, cols[2] - 16.0, h), &s);
         }
         canvas.restore();
+        if ctx.state.focused {
+            canvas.stroke_rect(r, 8.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+        }
     }
 }

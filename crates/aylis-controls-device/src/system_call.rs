@@ -137,8 +137,10 @@ fn arg_bool(args: &[PropValue], i: usize) -> bool {
 /// curso, e o microfone e a câmera seguem com a tela fechada.
 ///
 /// Hoje, o Android 8+ (o `ConnectionService` autogerenciado; a publicação declara o serviço e a
-/// permissão `MANAGE_OWN_CALLS` quando um form usa o componente). Nas outras plataformas não
-/// liga: `supported` fica falso e os métodos devolvem o erro.
+/// permissão `MANAGE_OWN_CALLS` quando um form usa o componente) e o iOS (o CallKit; a publicação
+/// declara os modos `voip` e `audio`, e o push de chamada vai ao `call_token` do
+/// `PushNotifications`). Nas outras plataformas não liga: `supported` fica falso e os métodos
+/// devolvem o erro.
 pub struct SystemCall {
     /// O nome da conta de chamadas do app no sistema (o que aparece nas chamadas e nos
     /// ajustes); vazio: o título do form principal.

@@ -24,6 +24,32 @@ fn the_components_catalog_matches_the_registry() {
     assert!(enums == aylis_json::catalog_enums_test(&ui), "crates/aylis/tests/catalog_enums.rs desatualizado: rode aylis-tool update-catalog");
 }
 
+/// Toda propriedade que aponta um provedor diz o assunto que espera (`PROVIDER_PROPERTIES`, no
+/// `aylis_core::providers`): sem isso, o provedor de outro assunto entrava sem aviso e o Object
+/// Inspector listava todos.
+#[test]
+fn every_provider_property_has_its_kind() {
+    let mut ui = Ui::new();
+    aylis_automation::register_all(&mut ui);
+    aylis_3d::register(&mut ui);
+    aylis_docview::register(&mut ui);
+    // O `VideoPacketDecoder` pergunta ao provedor por mensagem: ele não tem assunto no núcleo.
+    let exceptions = ["VideoPacketDecoder"];
+    let mut missing = Vec::new();
+    let classes: Vec<&'static str> = ui.registry().iter().map(|c| c.name).collect();
+    for class in classes.into_iter().filter(|c| !exceptions.contains(c)) {
+        let Ok(id) = ui.create(class, None) else { continue };
+        for info in ui.prop_infos(id) {
+            let points = info.kind == aylis_core::PropKind::Component && (info.name.ends_with("provider") || info.name == "fallback");
+            if points && ui.expected_provider(id, info.name).is_none() {
+                missing.push(format!("{class}.{}", info.name));
+            }
+        }
+        ui.free(id);
+    }
+    assert!(missing.is_empty(), "propriedades de provedor sem o assunto: {missing:?}");
+}
+
 /// Os eventos que levam o evento inteiro de propósito: o `after_intercept`, como o
 /// `on_intercept`, recebe o evento interceptado (o form, quem disparou, o nome e os argumentos
 /// dele), que não tem um tipo só.

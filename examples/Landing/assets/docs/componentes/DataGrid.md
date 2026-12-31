@@ -175,11 +175,20 @@ impl FrmDataGridOpen {
 | `columns` | Colunas | lista de `ColumnSpec` | As colunas a mostrar, na ordem: a lista de `GRID_COLUMN_RECORD` em JSON (`[{"field": "sigla", "width": 44}, {"field": "nome", "width": 170}, {"field": "regiao"}]`; no form, a lista de objetos). Vazio = todos os campos visíveis. Lida só quando muda (as colunas ficam prontas até a próxima mudança). |
 | `footer` | Rodapé | lista de `GridTotal` | O rodapé com totais: a lista de `GRID_TOTAL_RECORD` em JSON (`[{"field": "valor", "function": "sum"}, {"field": "id", "function": "count"}]`; sum, avg, min, max, count), sobre os registros carregados. Vazio: sem rodapé. |
 
+### Em execução
+
+O código lê estas; elas não aparecem no Object Inspector nem vão para o form.
+
+| Propriedade | Tipo | O que diz |
+|---|---|---|
+| `scroll_left` | número | Quanto as colunas estão roladas, em unidades (só em execução). |
+| `top_row` | inteiro | A primeira linha que aparece, a partir de 0. |
+
 ## Eventos
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 | `on_title_click` | — | — |  |
 | `on_selection_change` | — | — |  |
 | `on_column_moved` | — | — |  |
@@ -197,9 +206,8 @@ E o handler, um método do form (`self.DataGrid1` já é um `DataGrid`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn data_grid1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.DataGrid1.row_height(ui);
-        self.DataGrid1.set_row_height(ui, atual + 10.0);
+    pub fn data_grid1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::DataGrid, valor: String) {
+        println!("{valor}");
     }
 }
 ```

@@ -44,6 +44,7 @@ Editor de nós ligados por cabos: fluxos, roteamento de áudio, automações. Ar
 | `on_cable_click` | — | — |  |
 | `on_cable_delete` | — | — |  |
 | `on_node_delete` | — | — |  |
+| `on_node_restore` | o desfazer ou o refazer trouxe de volta um nó apagado, com o id dele: o app refaz o que guardava dele | Ao restaurar o nó |  |
 | `on_connect` | — | — |  |
 | `on_pane_click` | — | — |  |
 
@@ -59,9 +60,8 @@ E o handler, um método do form (`self.NodeGraph1` já é um `NodeGraph`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn node_graph1_node_click(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.NodeGraph1.snap(ui);
-        self.NodeGraph1.set_snap(ui, !atual);
+    pub fn node_graph1_node_click(&mut self, _ui: &mut Ui, _sender: crate::generated::NodeGraph, valor: String) {
+        println!("{valor}");
     }
 }
 ```

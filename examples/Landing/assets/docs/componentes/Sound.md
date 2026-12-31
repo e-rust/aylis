@@ -20,7 +20,7 @@ Som curto (efeito, alerta): toca por cima de si mesmo, na memória.
 
 | Evento | Quando | No Object Inspector | Pergunta |
 |---|---|---|---|
-| `on_error` | — | — |  |
+| `on_error` | algo falhou, com o motivo (para mostrar ou registrar) | Ao falhar |  |
 
 ## Em código
 
@@ -34,9 +34,8 @@ E o handler, um método do form (`self.Sound1` já é um `Sound`):
 
 ```rust
 impl FrmPrincipal {
-    pub fn sound1_error(&mut self, ui: &mut Ui, _sender: ComponentId, _args: &EventArgs) {
-        let atual = self.Sound1.file(ui);
-        self.Sound1.set_file(ui, format!("{atual}!"));
+    pub fn sound1_error(&mut self, _ui: &mut Ui, _sender: crate::generated::Sound, valor: String) {
+        println!("{valor}");
     }
 }
 ```

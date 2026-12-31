@@ -56,6 +56,8 @@ pub fn parse(text: &str) -> Vec<Block> {
     let mut stack: Vec<Frame> = vec![Frame::Blocks(Vec::new())];
     let mut emphasis = Emphasis::default();
     let mut links: Vec<String> = Vec::new();
+    // Dentro de um `<script>` ou `<style>` no meio do texto: o miolo não é da página.
+    let mut hidden: Option<&'static str> = None;
 
     fn push_block(stack: &mut [Frame], block: Block) {
         for frame in stack.iter_mut().rev() {
@@ -88,6 +90,17 @@ pub fn parse(text: &str) -> Vec<Block> {
     }
 
     for event in Parser::new_ext(text, options) {
+        if let Some(tag) = hidden {
+            match &event {
+                Event::InlineHtml(h) if closes(h, tag) => hidden = None,
+                // Sem a marca de fechar, vale até o fim do parágrafo.
+                Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::TableCell) => hidden = None,
+                Event::Text(_) | Event::Code(_) | Event::SoftBreak | Event::HardBreak => continue,
+                _ => {}
+            }
+        } else if let Event::InlineHtml(h) = &event {
+            hidden = opens_hidden(h);
+        }
         match event {
             Event::Start(tag) => match tag {
                 Tag::Paragraph => stack.push(Frame::Inlines(Vec::new())),
@@ -232,6 +245,16 @@ pub fn parse(text: &str) -> Vec<Block> {
         Some(Frame::Blocks(b)) => b,
         _ => Vec::new(),
     }
+}
+
+/// A marca abre um trecho que o navegador não mostra (`<script>`, `<style>`)? O nome dela.
+fn opens_hidden(html: &str) -> Option<&'static str> {
+    let name = html.strip_prefix('<')?.split(|c: char| !c.is_ascii_alphanumeric()).next()?;
+    ["script", "style"].into_iter().find(|t| name.eq_ignore_ascii_case(t))
+}
+
+fn closes(html: &str, tag: &str) -> bool {
+    html.strip_prefix("</").is_some_and(|rest| rest.trim_end_matches('>').trim().eq_ignore_ascii_case(tag))
 }
 
 #[cfg(test)]

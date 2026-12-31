@@ -28,7 +28,7 @@ fn load(server: Value, others: Value) -> Ui {
             { "class": "ApiRoute", "name": "rotSair", "methods": "post", "path": "/sair", "handler": "sair" },
             { "class": "ApiRoute", "name": "rotSairTudo", "methods": "post", "path": "/sair-de-tudo", "handler": "sair_de_tudo" },
             { "class": "ApiRoute", "name": "rotEu", "path": "/eu", "handler": "eu" },
-            { "class": "ApiRoute", "name": "rotGravar", "path": "/gravar", "handler": "eu", "permission": "gravar" } ] }),
+            { "class": "ApiRoute", "name": "rotGravar", "path": "/gravar", "handler": "eu", "permission": ["gravar"] } ] }),
     ];
     children.extend(others.as_array().unwrap().iter().cloned());
     let layout = json!({ "aylis": 1, "root": { "class": "DataModule", "name": "dmApi", "children": children } });
@@ -220,7 +220,7 @@ mod openid {
     }
 
     fn component(url: &str) -> Value {
-        json!({ "class": "ApiOpenId", "name": "oidTeste", "issuer": url, "audience": "meu-app", "permissions_claim": "roles", "user_prefix": "teste:" })
+        json!({ "class": "ApiOpenId", "name": "oidTeste", "issuer": url, "audience": ["meu-app"], "permissions_claim": "roles", "user_prefix": "teste:" })
     }
 
     #[test]

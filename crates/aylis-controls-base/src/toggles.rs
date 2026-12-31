@@ -4,7 +4,7 @@
 //! tema (estilo `checked`) e as animações com `trigger: checked` funcionam sozinhos.
 
 use aylis_core::{
-    Canvas, Component, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, RectF, TextAlign,
+    Canvas, Component, ControlBase, CursorShape, EventArgs, EventCtx, Key, KeyEvent, PaintCtx, PropEnum, RectF, TextAlign,
     properties,
 };
 
@@ -53,20 +53,55 @@ fn mark_rect(ctx: &PaintCtx<'_>, width: f32, height: f32) -> RectF {
 
 // ---------------------------------------------------------------------------
 
+/// O estado de um [`CheckBox`] (a propriedade `state`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckState {
+    /// Desmarcado.
+    #[default]
+    Unchecked,
+    /// Marcado.
+    Checked,
+    /// Nem um, nem outro: parte dos itens marcada, ou sem resposta. O `checked` lê falso.
+    Grayed,
+}
+
+impl PropEnum for CheckState {
+    const NAMES: &'static [&'static str] = &["unchecked", "checked", "grayed"];
+
+    fn from_index(index: usize) -> Option<Self> {
+        [Self::Unchecked, Self::Checked, Self::Grayed].get(index).copied()
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
 /// Caixa de marcação.
+///
+/// O terceiro estado (o "marcar todos" com só uma parte marcada, a pergunta sem resposta) é o
+/// `grayed`: a caixa mostra um traço e o `checked` lê falso. O código lê e muda os três pelo
+/// `state`; com `allow_grayed`, o clique também passa por ele (desmarcada, marcada, traço).
 pub struct CheckBox {
     pub base: ControlBase,
     /// O texto ao lado da caixinha.
     pub text: String,
     /// Marcada.
     pub checked: bool,
+    /// O terceiro estado, com o traço no lugar da marca: marcar ou desmarcar sai dele. É o que o
+    /// form guarda; mudado pelo código, não dispara o `on_change` (o `state` dispara).
+    pub grayed: bool,
+    /// O clique passa também pelo terceiro estado: desmarcada, marcada e o traço.
+    pub allow_grayed: bool,
     /// Lado da caixinha (0 = o do visual do tema).
     pub box_size: f32,
+    /// O estado mudou pelo `state`: falta o `on_change`.
+    changed: bool,
 }
 
 impl Default for CheckBox {
     fn default() -> Self {
-        Self { base: toggle_base(160.0), text: String::new(), checked: false, box_size: 0.0 }
+        Self { base: toggle_base(160.0), text: String::new(), checked: false, grayed: false, allow_grayed: false, box_size: 0.0, changed: false }
     }
 }
 
@@ -75,8 +110,32 @@ impl CheckBox {
         Self { text: text.into(), ..Default::default() }
     }
 
-    fn sync(&mut self, _name: &str) {
-        self.base.state_mut().checked = self.checked;
+    /// O estado de agora: desmarcada, marcada ou o traço.
+    pub fn check_state(&self) -> CheckState {
+        match (self.checked, self.grayed) {
+            (true, _) => CheckState::Checked,
+            (_, true) => CheckState::Grayed,
+            _ => CheckState::Unchecked,
+        }
+    }
+
+    /// Muda o estado (o mesmo que gravar o `state`).
+    pub fn set_check_state(&mut self, state: CheckState) {
+        self.changed |= state != self.check_state();
+        self.checked = state == CheckState::Checked;
+        self.grayed = state == CheckState::Grayed;
+        self.base.state_mut().checked = state != CheckState::Unchecked;
+    }
+
+    fn sync(&mut self, name: &str) {
+        match name {
+            // Marcar e desmarcar saem do traço.
+            "checked" => self.grayed = false,
+            "grayed" if self.grayed => self.checked = false,
+            _ => {}
+        }
+        // O traço usa a caixa do estado marcado do tema.
+        self.base.state_mut().checked = self.check_state() != CheckState::Unchecked;
     }
 }
 
@@ -87,7 +146,7 @@ impl Component for CheckBox {
 
     // O valor só muda a pintura: não refaz o layout da tela.
     fn paint_only_property(&self, name: &str) -> bool {
-        matches!(name, "checked")
+        matches!(name, "checked" | "grayed" | "state")
     }
 
     leaf_control!("CheckBox");
@@ -108,15 +167,37 @@ impl Component for CheckBox {
     properties! {
         text: String => "Appearance",
         checked: bool => "Data",
+        grayed: bool => "Data",
+        allow_grayed: bool => "Behavior",
         box_size: f32 => "Appearance";
         events: on_change: bool;
+        computed: state: CheckState => check_state / set_check_state;
         on_set: sync
     }
 
-    /// Inverte a marca, dispara `on_change` e depois `on_click`.
+    /// O `checked` mudado pelo código já dispara o `on_change`; o `state`, aqui.
+    fn property_changed(&mut self, ctx: &mut EventCtx<'_>, name: &str) {
+        if matches!(name, "checked" | "grayed") {
+            // Sair do traço com o `checked` já falso não conta como mudança para o núcleo.
+            ctx.repaint();
+        }
+        if std::mem::take(&mut self.changed) && ctx.ui.change_events_enabled() {
+            ctx.fire("on_change", EventArgs::Value(self.checked.into()));
+        }
+    }
+
+    /// Passa ao estado seguinte (inverte a marca; com `allow_grayed`, os três), dispara
+    /// `on_change` e depois `on_click`.
     fn click(&mut self, ctx: &mut EventCtx<'_>) {
-        self.checked = !self.checked;
-        self.sync("checked");
+        self.set_check_state(match self.check_state() {
+            CheckState::Unchecked => CheckState::Checked,
+            CheckState::Checked if self.allow_grayed => CheckState::Grayed,
+            CheckState::Checked => CheckState::Unchecked,
+            // O traço posto pelo código (o "marcar todos" com uma parte): o clique marca.
+            CheckState::Grayed if !self.allow_grayed => CheckState::Checked,
+            CheckState::Grayed => CheckState::Unchecked,
+        });
+        self.changed = false;
         ctx.fire("on_change", EventArgs::Value(self.checked.into()));
         ctx.fire("on_click", EventArgs::None);
         ctx.repaint();
@@ -129,7 +210,11 @@ impl Component for CheckBox {
     fn paint(&self, canvas: &mut dyn Canvas, ctx: &PaintCtx<'_>) {
         let side = if self.box_size > 0.0 { self.box_size } else { crate::looks::mark_size(ctx.look()) };
         let b = mark_rect(ctx, side, side);
-        crate::looks::paint_check(canvas, ctx, b, self.checked);
+        if self.check_state() == CheckState::Grayed {
+            crate::looks::paint_check_grayed(canvas, ctx, b);
+        } else {
+            crate::looks::paint_check(canvas, ctx, b, self.checked);
+        }
         paint_caption(canvas, ctx, &self.text, side + GAP);
     }
 }

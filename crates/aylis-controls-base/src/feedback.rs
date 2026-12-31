@@ -10,6 +10,8 @@ use aylis_core::{
     PaintCtx, Path, PointF, PointerEvent, RectF, Stroke, TextAlign, Ui, properties,
 };
 
+use aylis_core::automation::{AccessItem, ItemAction, ItemRole};
+
 use crate::leaf_control;
 
 fn split(items: &[String]) -> Vec<&str> {
@@ -181,6 +183,26 @@ impl Snackbar {
     }
 }
 
+/// A ação para o leitor de tela.
+impl aylis_core::AccessibleItems for Snackbar {
+    fn access_items(&self, ui: &Ui, _id: aylis_core::ComponentId) -> Vec<AccessItem> {
+        if !self.active || self.action.is_empty() {
+            return Vec::new();
+        }
+        let item = AccessItem::new(ItemRole::Button, ui.tr(&self.action).to_string());
+        let r = self.action_rect.get();
+        vec![if r.width > 0.0 { item.rect(r) } else { item }]
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, _index: usize, _: ItemAction) -> bool {
+        let on = self.active && !self.action.is_empty();
+        if on {
+            self.run_action(ctx);
+        }
+        on
+    }
+}
+
 impl aylis_core::PlatformHooks for Snackbar {
     fn drawn_areas(&self, _size: aylis_core::SizeF) -> Option<Vec<RectF>> {
         (!self.active).then(Vec::new)
@@ -188,6 +210,14 @@ impl aylis_core::PlatformHooks for Snackbar {
 }
 
 impl Component for Snackbar {
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
     fn platform_hooks(&self) -> Option<&dyn aylis_core::PlatformHooks> {
         Some(self)
     }
@@ -399,6 +429,9 @@ pub struct ToastStack {
     pub base: ControlBase,
     /// A largura máxima de um cartão (ele encolhe até o texto, e nunca passa da pilha).
     pub card_width: f32,
+    /// Quantos avisos aparecem ao mesmo tempo; os outros esperam a vez, sem perder o prazo. 0:
+    /// quantos couberem na altura.
+    pub max_visible: i64,
     entries: RefCell<Vec<ToastEntry>>,
     /// Onde cada cartão foi desenhado (o clique só vale neles; fora, passa para baixo).
     cards: RefCell<Vec<(u64, RectF)>>,
@@ -413,7 +446,7 @@ impl Default for ToastStack {
     fn default() -> Self {
         let mut base = ControlBase::new(380.0, 600.0);
         base.set_cursor(CursorShape::Pointer);
-        Self { base, card_width: TOAST_WIDTH, entries: RefCell::new(Vec::new()), cards: RefCell::new(Vec::new()), next_id: Cell::new(1), pressed: None, selected: 0 }
+        Self { base, card_width: TOAST_WIDTH, max_visible: 0, entries: RefCell::new(Vec::new()), cards: RefCell::new(Vec::new()), next_id: Cell::new(1), pressed: None, selected: 0 }
     }
 }
 
@@ -500,7 +533,8 @@ impl Component for ToastStack {
     leaf_control!("ToastStack");
 
     properties! {
-        card_width: f32 [min(0.0), max(10000.0)] => "Appearance";
+        card_width: f32 [min(0.0), max(10000.0)] => "Appearance",
+        max_visible: i64 [min(0.0)] => "Behavior";
         events: on_dismiss: i64
     }
 
@@ -631,7 +665,8 @@ impl Component for ToastStack {
             let w = text_w + 28.0;
             // Não cabe na pilha: espera (com o prazo adiado e a entrada recomeçando) até abrir
             // lugar; os de baixo também (antes, passavam da pilha).
-            if waiting || (y + h > r.bottom() && y > r.y) {
+            let full = usize::try_from(self.max_visible).is_ok_and(|max| max > 0 && cards.len() >= max);
+            if waiting || full || (y + h > r.bottom() && y > r.y) {
                 waiting = true;
                 if e.leaving.is_none() {
                     e.born = now;
@@ -1137,16 +1172,20 @@ pub struct Pagination {
     pub length: i64,
     /// Quantos botões de página aparecem no máximo (no mínimo 5); o resto vira "…".
     pub total_visible: u32,
+    /// Destaca o botão sob o mouse. Desligado (o padrão), só o cursor muda.
+    pub hover_highlight: bool,
     buttons: RefCell<Vec<(RectF, i64)>>,
     /// A página do botão apertado: vale se soltar nele.
     pressed: Option<i64>,
+    /// Onde está o mouse (com `hover_highlight`).
+    mouse: Option<PointF>,
 }
 
 impl Default for Pagination {
     fn default() -> Self {
         let mut base = ControlBase::new(360.0, 36.0);
         base.set_can_focus(true).set_cursor(CursorShape::Pointer);
-        Self { base, page: 1, length: 10, total_visible: 7, buttons: RefCell::new(Vec::new()), pressed: None }
+        Self { base, page: 1, length: 10, total_visible: 7, hover_highlight: false, buttons: RefCell::new(Vec::new()), pressed: None, mouse: None }
     }
 }
 
@@ -1183,6 +1222,11 @@ impl Pagination {
         }
     }
 
+    /// O botão em `at` (a posição nos `buttons`).
+    fn button_at(&self, at: Option<PointF>) -> Option<usize> {
+        at.and_then(|p| self.buttons.borrow().iter().position(|(r, _)| r.contains(p)))
+    }
+
     fn go(&mut self, ctx: &mut EventCtx<'_>, page: i64) {
         let page = page.clamp(1, self.length.max(1));
         if page != self.page {
@@ -1207,8 +1251,23 @@ impl Component for Pagination {
     properties! {
         page: i64 [min(1.0), read(current_page)] => "Data",
         length: i64 [min(0.0), max(1e9)] => "Data",
-        total_visible: u32 [min(1.0), max(100.0)] => "Appearance";
+        total_visible: u32 [min(1.0), max(100.0)] => "Appearance",
+        hover_highlight: bool => "Appearance";
         events: on_change: i64
+    }
+
+    fn pointer_move(&mut self, ctx: &mut EventCtx<'_>, event: &PointerEvent) {
+        let before = self.button_at(self.mouse);
+        self.mouse = self.hover_highlight.then_some(event.position);
+        if self.button_at(self.mouse) != before {
+            ctx.repaint();
+        }
+    }
+
+    fn pointer_leave(&mut self, ctx: &mut EventCtx<'_>) {
+        if self.mouse.take().is_some() {
+            ctx.repaint();
+        }
     }
 
     fn pointer_down(&mut self, _ctx: &mut EventCtx<'_>, event: &PointerEvent) {
@@ -1252,6 +1311,8 @@ impl Component for Pagination {
             let r = RectF::new(x, y, h, h);
             if current {
                 canvas.fill_rect(r, h / 2.0, &Brush::Solid(color));
+            } else if self.hover_highlight && target.is_some() && self.mouse.is_some_and(|p| r.contains(p)) {
+                canvas.fill_rect(r, h / 2.0, &Brush::Solid(ctx.theme.color("text").with_opacity(0.08)));
             }
             let fg = if current { ctx.theme.color("on_primary") } else if target.is_none() { muted } else { ctx.theme.color("text") };
             if icon.is_empty() {
@@ -1357,8 +1418,43 @@ impl Stepper {
     }
 }
 
+/// As etapas para o leitor de tela, com a atual selecionada; as que não dá para escolher ficam
+/// desligadas.
+impl aylis_core::AccessibleItems for Stepper {
+    fn access_items(&self, _ui: &Ui, _id: aylis_core::ComponentId) -> Vec<AccessItem> {
+        let hits = self.hits.borrow();
+        let current = self.current_step();
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let now = i as i64 == current;
+                let item = AccessItem::new(ItemRole::Tab, name.clone()).selected(now).disabled(!now && !self.can_go(i));
+                match hits.get(i) {
+                    Some(r) => item.rect(*r),
+                    None => item,
+                }
+            })
+            .collect()
+    }
+
+    fn access_action(&mut self, ctx: &mut EventCtx<'_>, index: usize, _: ItemAction) -> bool {
+        let can = self.can_go(index);
+        self.go(ctx, index);
+        can
+    }
+}
+
 impl Component for Stepper {
     leaf_control!("Stepper");
+
+    fn accessible_items(&self) -> Option<&dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
+
+    fn accessible_items_mut(&mut self) -> Option<&mut dyn aylis_core::AccessibleItems> {
+        Some(self)
+    }
 
     properties! {
         items: Vec<String> => "Data",
@@ -1491,6 +1587,10 @@ pub struct Timeline {
     pub items: String,
     /// A altura de cada evento na linha, em pontos.
     pub item_height: f32,
+    /// Com mais eventos que a altura, a linha do tempo rola (a roda, o dedo e, com o foco, as
+    /// setas, PageUp, PageDown, Home e End). Desligado, os que passam ficam fora da vista.
+    pub scrollable: bool,
+    scroll: f32,
     /// Os eventos lidos do `items` (refeitos só quando ele muda).
     list: Vec<TimelineRecord>,
 }
@@ -1513,6 +1613,8 @@ impl Default for Timeline {
             base,
             items: r#"[{"title":"Pedido entregue","when":"hoje, 14:20","text":"Recebido por Ana"},{"title":"Saiu para entrega","when":"hoje, 08:05"},{"title":"Pedido enviado","when":"ontem, 17:40","text":"Transportadora XPTO"},{"title":"Pagamento aprovado","when":"ontem, 10:12"}]"#.into(),
             item_height: 60.0,
+            scrollable: false,
+            scroll: 0.0,
             list: Vec::new(),
         };
         t.sync("items");
@@ -1525,8 +1627,38 @@ impl Timeline {
         if name == "items" {
             self.list = crate::records::parse_list(&self.items);
         }
+        // Só a que rola recebe o mouse e o teclado: a outra deixa passar o clique.
+        if name == "scrollable" {
+            self.base.set_hit_test(self.scrollable);
+            self.base.set_can_focus(self.scrollable);
+            self.scroll = 0.0;
+        }
+        self.scroll = self.scroll.min(self.max_scroll());
+    }
+
+    fn row(&self) -> f32 {
+        self.item_height.max(24.0)
+    }
+
+    /// O quanto rola: a altura dos eventos que não aparece (com a folga do ponto do primeiro).
+    fn max_scroll(&self) -> f32 {
+        let height = self.base.bounds().height - 2.0 * TIMELINE_PAD;
+        if self.scrollable { (self.list.len() as f32 * self.row() - height).max(0.0) } else { 0.0 }
+    }
+
+    fn scroll_to(&mut self, ctx: &mut EventCtx<'_>, y: f32) -> bool {
+        let y = y.clamp(0.0, self.max_scroll());
+        let moved = (y - self.scroll).abs() > 0.5;
+        if moved {
+            self.scroll = y;
+            ctx.repaint();
+        }
+        moved
     }
 }
+
+/// A folga em cima e embaixo da que rola (o halo do primeiro ponto não é cortado).
+const TIMELINE_PAD: f32 = 4.0;
 
 /// Um evento do `Timeline`: o título, quando (texto livre, `hoje, 14:20`) e o texto embaixo.
 pub const TIMELINE_ITEM: aylis_core::RecordInfo = aylis_core::RecordInfo { name: "TimelineItem", fields: &[("title", aylis_core::PropKind::String), ("when", aylis_core::PropKind::String), ("text", aylis_core::PropKind::String)] };
@@ -1541,8 +1673,37 @@ impl Component for Timeline {
         const PROPS: &[PropInfo] = &[
             PropInfo::new("items", PropKind::RecordList(&TIMELINE_ITEM), "Data").rust_type("String"),
             PropInfo::new("item_height", PropKind::Float, "Appearance").rust_type("f32"),
+            PropInfo::new("scrollable", PropKind::Bool, "Behavior").rust_type("bool"),
         ];
         PROPS
+    }
+
+    fn resized(&mut self, _ctx: &mut EventCtx<'_>) {
+        self.scroll = self.scroll.min(self.max_scroll());
+    }
+
+    // O dedo arrastando também chega por aqui. Nas pontas, o de fora rola.
+    fn wheel(&mut self, ctx: &mut EventCtx<'_>, event: &aylis_core::WheelEvent) {
+        if self.scroll_to(ctx, self.scroll - event.delta.y) {
+            ctx.set_handled();
+        }
+    }
+
+    fn key_down(&mut self, ctx: &mut EventCtx<'_>, event: &KeyEvent) {
+        let page = (self.base.bounds().height - self.row()).max(self.row());
+        let to = match event.key {
+            Key::Up => self.scroll - self.row(),
+            Key::Down => self.scroll + self.row(),
+            Key::PageUp => self.scroll - page,
+            Key::PageDown => self.scroll + page,
+            Key::Home => 0.0,
+            Key::End => self.max_scroll(),
+            _ => return,
+        };
+        if self.max_scroll() > 0.0 {
+            self.scroll_to(ctx, to);
+            ctx.set_handled();
+        }
     }
 
     fn get_prop(&self, name: &str) -> Option<aylis_core::PropValue> {
@@ -1550,6 +1711,7 @@ impl Component for Timeline {
         Some(match name {
             "items" => self.items.to_value(),
             "item_height" => self.item_height.to_value(),
+            "scrollable" => self.scrollable.to_value(),
             _ => return None,
         })
     }
@@ -1566,6 +1728,7 @@ impl Component for Timeline {
                 self.items = text;
             }
             "item_height" => self.item_height = f32::from_value(value)?,
+            "scrollable" => self.scrollable = bool::from_value(value)?,
             _ => return Err(aylis_core::Error::UnknownProperty(name.into())),
         }
         self.sync(name);
@@ -1577,10 +1740,20 @@ impl Component for Timeline {
         let color = accent(ctx);
         let border = ctx.theme.color("border");
         let x = 10.0;
-        let h = self.item_height.max(24.0);
+        let h = self.row();
+        let pad = if self.scrollable { TIMELINE_PAD } else { 0.0 };
+        if self.scrollable {
+            canvas.save();
+            canvas.clip_rect(ctx.rect);
+        }
+        // O lugar da barra que rola.
+        let bar = if self.max_scroll() > 0.0 { 10.0 } else { 0.0 };
         for (i, item) in items.iter().enumerate() {
             let (title, when, text) = (item.title.as_str(), item.when.as_str(), item.text.as_str());
-            let y = i as f32 * h;
+            let y = pad + i as f32 * h - self.scroll;
+            if self.scrollable && (y + h < 0.0 || y > ctx.rect.height) {
+                continue;
+            }
             if i + 1 < items.len() {
                 canvas.draw_line(PointF::new(x, y + 16.0), PointF::new(x, y + h + 2.0), &Stroke::new(border, 2.0));
             }
@@ -1596,7 +1769,7 @@ impl Component for Timeline {
             t.font.weight = FontWeight::SemiBold;
             t.trimming = aylis_core::Trimming::Character;
             let tx = x + 18.0;
-            let tw = (ctx.rect.width - tx).max(0.0);
+            let tw = (ctx.rect.width - tx - bar).max(0.0);
             // A data à direita; o título termina antes dela ("…"), sem encavalar.
             let mut title_w = tw;
             if !when.is_empty() {
@@ -1615,6 +1788,19 @@ impl Component for Timeline {
                 b.trimming = aylis_core::Trimming::Character;
                 canvas.draw_text(text, RectF::new(tx, y + 18.0, tw, 20.0), &b);
             }
+        }
+        if self.scrollable {
+            let max = self.max_scroll();
+            if max > 0.0 {
+                let track = ctx.rect.height;
+                let thumb = (track * track / (track + max)).max(24.0).min(track);
+                let at = RectF::new(ctx.rect.right() - 6.0, (track - thumb) * self.scroll / max, 4.0, thumb);
+                canvas.fill_rect(at, 2.0, &Brush::Solid(ctx.theme.color("text_muted").with_opacity(0.45)));
+            }
+            if ctx.state.focused {
+                canvas.stroke_rect(ctx.rect.inflate(-1.0), 4.0, &Stroke::new(ctx.theme.color("focus_ring"), 2.0));
+            }
+            canvas.restore();
         }
     }
 }

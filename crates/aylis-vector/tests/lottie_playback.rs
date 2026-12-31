@@ -102,3 +102,38 @@ fn zero_duration_does_not_request_frames() {
     paint_at(&mut ui, f, 2.0);
     assert!(!wants_frame(&ui), "sem duração, nada anda: {:?}", ui.next_paint_wake());
 }
+
+/// A fonte que não abre avisa uma vez pelo `on_error` (inexistente, JSON inválido, sem `layers`);
+/// no designer, nada.
+#[test]
+fn a_source_that_does_not_open_fires_on_error_once() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    aylis_vector::register(&mut ui);
+    let f = ui.add_root(Form::new("lottie", 400.0, 300.0));
+    let l = ui.add(Lottie::default(), f);
+    let errors: Rc<RefCell<Vec<String>>> = Rc::default();
+    let seen = errors.clone();
+    ui.on(l, "on_error", move |_, _, args| {
+        if let EventArgs::Text(text) = args {
+            seen.borrow_mut().push(text.clone());
+        }
+    });
+    ui.put_resource("assets/vazio.json", b"{".to_vec());
+    ui.put_resource("assets/sem.json", b"{\"w\": 10}".to_vec());
+    ui.put_resource("assets/bom.json", animation(1));
+    let sources = ["assets/vazio.json", "assets/sem.json", "assets/lottie/nao-existe.json"];
+    for (i, source) in sources.iter().enumerate() {
+        ui.set_prop(l, "source", *source).unwrap();
+        paint_at(&mut ui, f, i as f64);
+        paint_at(&mut ui, f, i as f64 + 0.5);
+        assert_eq!(errors.borrow().len(), i + 1, "{:?}", errors.borrow());
+        assert!(errors.borrow()[i].contains(*source), "{:?}", errors.borrow());
+    }
+    ui.set_prop(l, "source", "assets/bom.json").unwrap();
+    paint_at(&mut ui, f, 9.0);
+    ui.set_design_mode(true);
+    ui.set_prop(l, "source", "assets/lottie/outro.json").unwrap();
+    paint_at(&mut ui, f, 10.0);
+    assert_eq!(errors.borrow().len(), 3, "{:?}", errors.borrow());
+}

@@ -220,12 +220,14 @@ pub enum DbPlaceholder {
     AtP,
     /// `?`, na ordem
     Question,
+    /// `:p1`, pelo nome
+    Named,
 }
 
 /// O que muda de um banco para outro no texto dos comandos.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DbDialect {
-    /// `postgres`, `mysql`, `sqlserver`, `sqlite`.
+    /// `postgres`, `mysql`, `sqlserver`, `sqlite`, `firebird`, `oracle`.
     pub name: &'static str,
     pub placeholder: DbPlaceholder,
     /// O nulo vai escrito no comando: o banco não converte um parâmetro nulo sem tipo.

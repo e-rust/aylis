@@ -31,6 +31,8 @@ pub enum DocumentFailure {
     Password,
     /// Passa do limite de tamanho (o descompactado de um ZIP, uma bomba).
     TooBig,
+    /// O leitor deste formato ficou fora do app.
+    Missing,
 }
 
 /// A falha de um leitor: o tipo (o componente traduz a mensagem) e o detalhe do motor.
@@ -47,6 +49,10 @@ impl DocumentError {
 
     pub fn password(detail: impl Into<String>) -> Self {
         Self { kind: DocumentFailure::Password, detail: detail.into() }
+    }
+
+    pub fn missing(detail: impl Into<String>) -> Self {
+        Self { kind: DocumentFailure::Missing, detail: detail.into() }
     }
 
     pub fn too_big() -> Self {
