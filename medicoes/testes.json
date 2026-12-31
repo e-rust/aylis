@@ -2,9 +2,9 @@
   "_": "aylis-tool test-all: o resultado de cada alvo de teste do workspace (sem os tempos: duas rodadas boas dão o mesmo arquivo).",
   "summary": {
     "targets": 571,
-    "failed": 1,
-    "tests": 3692,
-    "skipped": 53
+    "failed": 0,
+    "tests": 3695,
+    "skipped": 47
   },
   "targets": {
     "abas/arrastar": {
@@ -483,7 +483,7 @@
     },
     "aylis-controls/band_sizes": {
       "status": "ok",
-      "passed": 4,
+      "passed": 7,
       "failed": 0,
       "ignored": 0
     },
@@ -2611,15 +2611,7 @@
       "status": "ok",
       "passed": 21,
       "failed": 0,
-      "ignored": 0,
-      "skipped": [
-        "autoplay_set_after_the_file_plays: sem saída de áudio: teste pulado",
-        "media_info_follows_a_video_player_and_clears_on_empty_file: sem saída de áudio: teste pulado",
-        "playlist_skips_a_bad_track_with_one_error: sem saída de áudio: teste pulado",
-        "seek_does_not_walk_a_large_screen: sem saída de áudio: teste pulado",
-        "seek_stays_within_the_duration: sem saída de áudio: teste pulado",
-        "stop_while_opening_does_not_play_later: sem saída de áudio: teste pulado"
-      ]
+      "ignored": 0
     },
     "aylis-media/rate": {
       "status": "ok",
@@ -2640,14 +2632,10 @@
       "ignored": 0
     },
     "aylis-media/screen_capture": {
-      "status": "falhou",
-      "passed": 1,
-      "failed": 2,
-      "ignored": 0,
-      "failures": [
-        "a_window_even_when_covered",
-        "an_area_of_the_monitor_with_the_cursor_apart"
-      ]
+      "status": "ok",
+      "passed": 3,
+      "failed": 0,
+      "ignored": 0
     },
     "aylis-media/session": {
       "status": "ok",
@@ -3013,13 +3001,10 @@
       "ignored": 0
     },
     "aylis-tools/dap": {
-      "status": "instável",
+      "status": "ok",
       "passed": 4,
       "failed": 0,
-      "ignored": 0,
-      "failures": [
-        "rust_step_reports_cpu_time_and_memory_at_the_end_of_the_line"
-      ]
+      "ignored": 0
     },
     "aylis-tools/environment": {
       "status": "ok",

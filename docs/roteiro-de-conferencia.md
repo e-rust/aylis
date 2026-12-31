@@ -4118,3 +4118,9 @@ O que precisa de Mac, celular ou outro hardware está em
 
 604. **O `McpServer` do app fecha a porta na hora** (31/12). Desligar e ligar em seguida podia achar a porta ainda ocupada. Teste `only_local_clients_with_the_token`.
      *Esperado:* mudar a porta ou o token com o servidor ligado não dá "porta em uso".
+
+605. **As colunas de um cartão centradas na mais alta** (31/12). Um `Layout` à esquerda ou à direita com `auto_size` e `self_align` ficava com a altura declarada, e o conteúdo maior saía cortado: agora fica com a do conteúdo. O `client` com os dois ligados também passa a se medir e a ir para o começo, o meio ou o fim (antes o `self_align` dele não fazia nada). Testes em `band_sizes`.
+     *Esperado:* num `Panel` em cima com `auto_size`, uma imagem à esquerda e um texto no `client`, os dois com `auto_size` e `self_align: center`: o mais baixo fica no meio do mais alto.
+
+606. **A CI chega ao fim e guarda as medidas** (31/12). A cobertura do Windows não saía: a lista dos quase 600 testes passava do tamanho máximo de um comando no Windows. As bases estão em `medicoes/cobertura.json` (Windows e Linux) e `medicoes/handler_times.json`; daqui em diante, cair mais de 1 ponto de cobertura reprova.
+     *Esperado:* a CI do último commit verde no GitHub, com a tabela de cobertura no resumo da execução.

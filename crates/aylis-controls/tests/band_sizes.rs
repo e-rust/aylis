@@ -121,3 +121,102 @@ fn an_auto_size_button_on_top_keeps_the_measured_width_when_it_does_not_stretch(
     assert_eq!(ui.control(wide).unwrap().bounds().width, measured, "em cima, sem esticar, a largura medida");
     assert_eq!(ui.control(stretched).unwrap().bounds().width, 400.0 - ui.control(stretched).unwrap().margins().horizontal());
 }
+
+/// Um painel de 100 de altura com um `Layout` que se mede (o texto dele tem `text` de altura),
+/// no `align` e no `self_align` pedidos, com a altura declarada.
+fn measured_part(align: &str, self_align: &str, declared: f32, text: f32) -> (Ui, ComponentId) {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("frmCartao", 400.0, 300.0));
+    let holder = ui.add(Panel::new(300.0, 100.0), form);
+    ui.set_prop(holder, "align", "top").unwrap();
+    ui.set_prop(holder, "padding", Bounds::all(0.0)).unwrap();
+    let part = ui.create("Layout", Some(holder)).unwrap();
+    ui.control_mut(part).unwrap().set_size(200.0, declared);
+    for (name, value) in [("align", align), ("self_align", self_align)] {
+        ui.set_prop(part, name, value).unwrap();
+    }
+    ui.set_prop(part, "auto_size", true).unwrap();
+    let label = ui.create("Label", Some(part)).unwrap();
+    ui.set_prop(label, "align", "top").unwrap();
+    ui.set_prop(label, "height", text as f64).unwrap();
+    ui.set_prop(label, "margins", Bounds::all(0.0)).unwrap();
+    ui.show(form).unwrap();
+    ui.layout();
+    (ui, part)
+}
+
+#[test]
+fn a_measured_side_or_client_takes_the_content_height_and_follows_the_self_align() {
+    for align in ["left", "right", "most_left", "most_right", "client"] {
+        for (self_align, y) in [("start", 0.0), ("center", 40.0), ("end", 80.0)] {
+            for declared in [10.0, 40.0, 100.0] {
+                let (ui, part) = measured_part(align, self_align, declared, 20.0);
+                let b = ui.control(part).unwrap().bounds();
+                assert_eq!((b.y, b.height), (y, 20.0), "{align}, {self_align}, declarada {declared}");
+                assert_eq!(float(&ui, part, "height"), 20.0, "a altura lida ({align}, {self_align})");
+                assert_eq!(b.width, if align == "client" { 400.0 } else { 200.0 }, "a largura não muda ({align})");
+            }
+        }
+        // Sem o `self_align`, preenche como sempre.
+        let (ui, part) = measured_part(align, "stretch", 40.0, 20.0);
+        let b = ui.control(part).unwrap().bounds();
+        assert_eq!((b.y, b.height), (0.0, 100.0), "{align} esticado");
+    }
+}
+
+#[test]
+fn a_measured_side_or_client_respects_the_limits_and_follows_the_content() {
+    for align in ["left", "client"] {
+        let (mut ui, part) = measured_part(align, "center", 40.0, 20.0);
+        // O máximo é só um limite: a altura continua a do conteúdo.
+        ui.set_prop(part, "max_height", 60.0).unwrap();
+        ui.layout();
+        assert_eq!(ui.bounds(part).map(|b| (b.y, b.height)), Some((40.0, 20.0)), "{align} com máximo");
+        ui.set_prop(part, "min_height", 30.0).unwrap();
+        ui.layout();
+        assert_eq!(ui.bounds(part).map(|b| (b.y, b.height)), Some((35.0, 30.0)), "{align} com mínimo");
+        // O conteúdo cresceu: até o máximo.
+        let label = ui.children(part)[0];
+        ui.set_prop(label, "height", 50.0).unwrap();
+        ui.layout();
+        assert_eq!(ui.bounds(part).map(|b| (b.y, b.height)), Some((25.0, 50.0)), "{align} maior");
+        ui.set_prop(label, "height", 80.0).unwrap();
+        ui.layout();
+        assert_eq!(ui.bounds(part).map(|b| (b.y, b.height)), Some((20.0, 60.0)), "{align} no máximo");
+        // Sem o `auto_size`, o `client` preenche até o máximo e a coluna também.
+        ui.set_prop(part, "auto_size", false).unwrap();
+        ui.layout();
+        assert_eq!(ui.bounds(part).map(|b| b.height), Some(60.0), "{align} sem medir");
+    }
+}
+
+#[test]
+fn the_columns_of_a_measured_card_are_centered_on_the_tallest() {
+    let mut ui = Ui::new();
+    aylis_controls::register(&mut ui);
+    let form = ui.add_root(Form::new("frmCartao", 400.0, 300.0));
+    let card = ui.add(Panel::new(300.0, 10.0), form);
+    ui.set_prop(card, "align", "top").unwrap();
+    ui.set_prop(card, "padding", Bounds::all(0.0)).unwrap();
+    ui.set_prop(card, "auto_size", true).unwrap();
+    let parts: Vec<ComponentId> = [("left", 60.0f64), ("client", 30.0), ("right", 40.0)]
+        .into_iter()
+        .map(|(align, height)| {
+            let part = ui.create("Layout", Some(card)).unwrap();
+            ui.set_prop(part, "align", align).unwrap();
+            ui.set_prop(part, "self_align", "center").unwrap();
+            ui.set_prop(part, "auto_size", true).unwrap();
+            let label = ui.create("Label", Some(part)).unwrap();
+            ui.set_prop(label, "align", "top").unwrap();
+            ui.set_prop(label, "height", height).unwrap();
+            ui.set_prop(label, "margins", Bounds::all(0.0)).unwrap();
+            part
+        })
+        .collect();
+    ui.show(form).unwrap();
+    ui.layout();
+    assert_eq!(ui.control(card).unwrap().bounds().height, 60.0, "o cartão fica com a mais alta");
+    let places: Vec<(f32, f32)> = parts.iter().map(|&p| ui.control(p).unwrap().bounds()).map(|b| (b.y, b.height)).collect();
+    assert_eq!(places, [(0.0, 60.0), (15.0, 30.0), (10.0, 40.0)]);
+}

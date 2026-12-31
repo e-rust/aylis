@@ -116,6 +116,9 @@ impl PropEnum for Align {
 /// fundo do tamanho do conteúdo numa pilha de campos, sem conta de margem pela largura do pai.
 /// Com a `max_width` (ou `max_height`), ocupam a faixa até a máxima e encostam do mesmo
 /// jeito: uma coluna de leitura à esquerda numa tela larga.
+///
+/// Com o `auto_size`, a coluna de lado fica com a altura do conteúdo, e o `client` também (sem
+/// ele, o `client` sempre preenche): as partes de um cartão centradas na mais alta.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SelfAlign {
     #[default]

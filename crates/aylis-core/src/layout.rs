@@ -331,9 +331,16 @@ impl Ui {
         let gap = self.component(id).and_then(|c| c.layout_hooks()).map_or(0.0, |l| l.dock_gap()) * scales.1;
         for pass in DOCK_ORDER {
             for &child in &children {
+                // A coluna de lado que se mede: a altura do conteúdo, na largura dela.
+                let content = self.cb(child).filter(|cb| cb.align() == pass && is_side(pass) && measures_in_band(cb)).map(|cb| cb.clamp_width(cb.width()));
+                let content = content.and_then(|w| self.auto_height_of(child, w));
                 if let Some(cb) = self.cb_mut(child) {
                     if cb.visible() && cb.align() == pass {
-                        dock(cb, &mut area);
+                        if let Some(h) = content {
+                            let h = cb.clamp_height(h);
+                            cb.set_measured_height(h);
+                        }
+                        dock(cb, &mut area, content);
                         // O vão depois de cada encaixado, no lado que ele consumiu.
                         if gap > 0.0 {
                             match pass {
@@ -376,9 +383,12 @@ impl Ui {
             if arranged.is_some() && free.iter().any(|f| f.id == child) {
                 continue;
             }
+            // O do meio que se mede: a altura do conteúdo, na largura que sobrou.
+            let content = self.cb(child).filter(|cb| cb.align() == Align::Client && measures_in_band(cb)).map(|cb| cb.clamp_width(area.deflate(cb.margins()).width));
+            let content = content.and_then(|w| self.auto_height_of(child, w));
             if let Some(cb) = self.cb_mut(child) {
                 if cb.visible() && !cb.align().is_dock() {
-                    place(cb, area, full);
+                    place(cb, area, full, content);
                 } else if !cb.visible() && cb.align() == Align::None {
                     // O escondido não é posto, mas a referência das âncoras nasce agora, com o
                     // pai do tamanho em que foi desenhado: ao aparecer depois de o pai crescer,
@@ -669,7 +679,6 @@ impl Ui {
     /// no cliente que têm `auto_size` (os outros acompanham a altura do pai, e contá-los daria
     /// uma volta). `inner`: a largura dentro do padding.
     fn auto_middle_height(&self, id: ComponentId, inner: f32, gap: f32) -> f32 {
-        let is_side = |a: Align| matches!(a, Align::Left | Align::Right | Align::MostLeft | Align::MostRight);
         let visible = || self.children(id).iter().filter_map(|&c| self.cb(c).filter(|cb| cb.visible()).map(|cb| (c, cb)));
         if !visible().any(|(_, cb)| cb.auto_size() && (is_side(cb.align()) || cb.align() == Align::Client)) {
             return 0.0;
@@ -679,7 +688,7 @@ impl Ui {
         for (child, cb) in visible().filter(|(_, cb)| cb.auto_size()) {
             let m = cb.margins();
             let width = match cb.align() {
-                Align::Client => (inner - sides - m.horizontal()).max(0.0),
+                Align::Client => cb.clamp_width((inner - sides - m.horizontal()).max(0.0)),
                 a if is_side(a) => self.measured_width_of(child),
                 _ => continue,
             };
@@ -702,16 +711,29 @@ fn band(cb: &ControlBase, area: &RectF) -> (f32, f32) {
     (area.x + m.left + cb.band_offset(available, w), w)
 }
 
-/// A faixa vertical de um controle à esquerda ou à direita: o y e a altura.
-fn column(cb: &ControlBase, area: &RectF) -> (f32, f32) {
+/// Encaixado à esquerda ou à direita.
+fn is_side(align: Align) -> bool {
+    matches!(align, Align::Left | Align::Right | Align::MostLeft | Align::MostRight)
+}
+
+/// De lado ou no cliente, a altura sai do conteúdo: com o `auto_size` e o `self_align` que não
+/// estica (o `stretch` acompanha a altura do pai). Com `aspect_ratio`, quem manda é a proporção.
+fn measures_in_band(cb: &ControlBase) -> bool {
+    cb.visible() && cb.auto_size() && cb.self_align() != crate::align::SelfAlign::Stretch && cb.aspect_ratio() <= 0.0
+}
+
+/// A faixa vertical de um controle à esquerda ou à direita: o y e a altura (a do conteúdo,
+/// `content`, em quem se mede).
+fn column(cb: &ControlBase, area: &RectF, content: Option<f32>) -> (f32, f32) {
     let m = cb.margins();
     let available = (area.height - m.vertical()).max(0.0);
-    let h = cb.band_height(available);
+    let h = content.map_or_else(|| cb.band_height(available), |h| cb.clamp_height(h));
     (area.y + m.top + cb.band_offset(available, h), h)
 }
 
-/// Encaixa o controle numa borda da área livre e diminui a área.
-fn dock(cb: &mut ControlBase, area: &mut RectF) {
+/// Encaixa o controle numa borda da área livre e diminui a área. `content`: a altura do conteúdo
+/// de uma coluna que se mede.
+fn dock(cb: &mut ControlBase, area: &mut RectF, content: Option<f32>) {
     let m = cb.margins();
     match cb.align() {
         Align::Top | Align::MostTop => {
@@ -731,7 +753,7 @@ fn dock(cb: &mut ControlBase, area: &mut RectF) {
             area.height = (area.height - h - m.vertical()).max(0.0);
         }
         Align::Left | Align::MostLeft => {
-            let (y, h) = column(cb, area);
+            let (y, h) = column(cb, area, content);
             let w = ratio_width(cb, h);
             cb.bounds = RectF::new(area.x + m.left, y, w, h);
             let used = w + m.horizontal();
@@ -739,7 +761,7 @@ fn dock(cb: &mut ControlBase, area: &mut RectF) {
             area.width = (area.width - used).max(0.0);
         }
         Align::Right | Align::MostRight => {
-            let (y, h) = column(cb, area);
+            let (y, h) = column(cb, area, content);
             let w = ratio_width(cb, h);
             cb.bounds = RectF::new(area.right() - m.right - w, y, w, h);
             area.width = (area.width - w - m.horizontal()).max(0.0);
@@ -748,8 +770,9 @@ fn dock(cb: &mut ControlBase, area: &mut RectF) {
     }
 }
 
-/// Posiciona os alinhamentos que não consomem espaço.
-fn place(cb: &mut ControlBase, area: RectF, full: RectF) {
+/// Posiciona os alinhamentos que não consomem espaço. `content`: a altura do conteúdo de um
+/// `client` que se mede.
+fn place(cb: &mut ControlBase, area: RectF, full: RectF, content: Option<f32>) {
     let m = cb.margins();
     let (w, h) = (cb.width(), cb.height());
     let inner = area.deflate(m);
@@ -762,7 +785,11 @@ fn place(cb: &mut ControlBase, area: RectF, full: RectF) {
         }
         Align::Client => {
             let w = cb.clamp_width(inner.width);
-            RectF::new(inner.x + ((inner.width - w) / 2.0).max(0.0), inner.y, w, cb.clamp_height(inner.height))
+            let x = inner.x + ((inner.width - w) / 2.0).max(0.0);
+            match content.map(|h| cb.clamp_height(h)) {
+                Some(h) => RectF::new(x, inner.y + cb.band_offset(inner.height, h), w, h),
+                None => RectF::new(x, inner.y, w, cb.clamp_height(inner.height)),
+            }
         }
         Align::Contents => full.deflate(m),
         Align::Center => {

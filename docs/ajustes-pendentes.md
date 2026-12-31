@@ -19,5 +19,3 @@ detalhe de cada correção, está no git (`git show d033a451:docs/ajustes-penden
 - **O Core num repositório separado** (29/12; histórico, 63), só se ele passar a mudar pouco.
 - **Ao subir o `winit`** (a 0.31 ainda é beta), conferir a janela sem barra: a marca do arrasto é limpa
   antes de cada pedido como contorno de um defeito dele (07/12).
-- **As bases do estudo de CI** (`docs/proposta-llm-ci.md`, 07/11): `medicoes/cobertura.json` e
-  `medicoes/handler_times.json` saem de uma CI que chegue ao fim.

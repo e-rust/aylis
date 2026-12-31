@@ -2176,7 +2176,8 @@ impl ControlBase {
     /// A altura sai do conteúdo, na largura que o controle tem:
     /// um Label com `wrap` fica da altura do texto quebrado; um contêiner, da
     /// altura dos filhos encaixados em cima e embaixo (mais o padding). Vale com `align`
-    /// `top`, `bottom` ou `none`.
+    /// `top`, `bottom` ou `none`; de lado ou no `client`, com o `self_align` fora do `stretch`
+    /// (esticado, acompanha a altura do pai).
     pub fn auto_size(&self) -> bool {
         self.auto_size
     }
